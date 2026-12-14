@@ -22,7 +22,7 @@
 
 ## 2. Ground truth (read before writing code)
 - The glasses are reachable ONLY through Meta's Wearables Device Access Toolkit (DAT) 1.x. Meta's mwdat-ios plugin is installed: use its skills and the search_dat_docs tool for every DAT question. Never write DAT calls from memory.
-- Target Ray-Ban Meta Gen 2 on iPhone only. No display (HUD) features.
+- Target Ray-Ban Meta Gen 2 on iPhone only. Gen 2 has no in-lens display, so visual output goes to the phone's Glance screen (mode 10), laid out so it can move to Meta Ray-Ban Display later.
 - Phase 0 deliverable, docs/DAT_NOTES.md, with doc links: registration and permissions, session lifecycle (pause/resume, thermal and battery errors), camera streaming, in-stream capturePhoto vs. standalone Camera Capture, microphones and speakers, Audio Streaming, Speech, Inputs (capture button), Voice Invocations, MockDeviceKit and the MockDevice MCP, Developer Mode limits, which features are experimental and need switching on in Wearables Developer Center, and anything tied to the signing team (such as the MWDAT TeamID key).
 - Verified in Phase 0 (details and open questions in docs/DAT_NOTES.md): streams run at 360x640, 504x896 or 720x1280 and at 2, 7, 15, 24 or 30 fps only, and the SDK lowers quality when bandwidth drops. Meta's iOS guide says streaming uses a Wi-Fi network hosted by the glasses and needs the Hotspot Configuration entitlement, which a free Apple ID may not be able to sign; the Phase 0 sideload test decides this. Standalone Camera Capture gives high-quality photos but can't run during a stream. The mic is HFP voice audio (8 or 16 kHz mono); HFP and A2DP are mutually exclusive, and HFP must be started and settled before a camera stream starts or audio can fail silently. Speech, Inputs, Voice Invocations, Camera Capture and Audio Streaming are experimental: allowed in development and testing channels, not production. That's OK; this app is only for me. Voice Invocations needs a project version on the Beta release channel, which needs a verified organization; whether the others work in Developer Mode alone is still open. Developer Mode allows one registered third-party app at a time and, since Dec 9, 2026, needs a verified developer account plus a designated test account. Closing the hinges, taking the glasses off or tapping them can pause or stop a session.
 - Build facts: the DAT iOS SDK needs Xcode 26.4+ (verified). CI uses the `macos-26` GitHub runner, which ships Xcode 26.4.1; `macos-15` stops at Xcode 26.3. Standard GitHub-hosted runners are free on public repos. A free Apple ID signs apps for 7 days and allows 3 sideloaded apps and 10 new App IDs per 7 days, so the bundle ID never changes.
@@ -65,6 +65,8 @@ Backend (Python 3.12, FastAPI, SQLite + FTS5, Pydantic):
 6. pet: "check on [pet name]". Visible observations only (coat, eyes, posture, food and water bowls), logged over time. Anything worrying -> "worth a vet visit", never a diagnosis.
 7. games: "trivia about this", "I spy", "20 questions", "quiz me on [class topic]". Audio-first, one short turn at a time, keeps score.
 8. ask (default): anything else about what I'm looking at. Spoken answer of 2 sentences max; full answer on the phone.
+9. brain (MUST-HAVE, the "second brain"): a running memory of everything I log on purpose (receipts, memory snaps, board notes, cards, commands). A nightly job asks Claude what I might have missed: return-by dates, follow-ups I said I'd do, deadlines on flyers, items running low, repeat spending. It speaks a short heads-up at my next trigger and lists everything on the phone. "What did I miss?" and "remind me about X" work any time. Uses only captured data; no ambient recording. Test: 10 fixture captures with 3 planted follow-ups; the nightly job surfaces all 3.
+10. glance (MUST-HAVE, the display): "show me X" puts the answer on a full-screen phone view built from cards (text, list, image, map, timer, lyrics) plus an iOS Live Activity on the Lock Screen. Cards are sized for a 600x600 in-lens screen so the same layouts can move to Meta Ray-Ban Display. Lyrics come only from a licensed lyrics API with its required attribution, synced to what's playing; never scraped. Test: 5 "show me" requests each render the right card.
 
 ## 5. Speed and cost targets
 - Quick modes reply within 4 s; receipts and shopping within 12 s.
@@ -87,7 +89,7 @@ Backend (Python 3.12, FastAPI, SQLite + FTS5, Pydantic):
 2. iPhone app on MockDeviceKit: CaptureSource, push-to-talk, text-to-speech, upload, offline queue, remote logs, status screen. Demo: a receipt logged end-to-end from a mocked glasses photo.
 3. Real glasses: registration through the Meta AI app, session lifecycle, stream, both photo paths, audio routing, thermal/battery/disconnect handling.
 4. Hands-free: Voice Invocations, Speech command window + wake word, capture-button trigger, router; find and inventory modes.
-5. compare, plant, pet and games modes.
+5. compare, plant, pet, games, brain and glance modes.
 6. Dashboard, CSV export, retention job, forget commands, budget page.
 7. Polish: battery and latency profiling, README "how to use", then a subagent review of the whole build against this SPEC.
 
