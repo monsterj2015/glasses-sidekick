@@ -144,6 +144,8 @@ jobs:
         run: |
           set -o pipefail
           # Parallel testing clones the simulator; on a 3-core hosted runner the clones stalled.
+          # Code signing stays ON here: simulator builds sign ad hoc with no team, and with
+          # signing off the app has no entitlements and crashed at launch in every UI test.
           xcodebuild test \
             -project "$SAMPLE_DIR/CameraAccess.xcodeproj" \
             -scheme CameraAccess \
@@ -154,7 +156,6 @@ jobs:
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
             -maximum-test-execution-time-allowance 300 \
-            CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee "$RUNNER_TEMP/xcodebuild-test.log" | xcbeautify --renderer github-actions
 
       - name: Upload the test log
