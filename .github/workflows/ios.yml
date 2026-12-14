@@ -22,7 +22,9 @@ env:
   # The DAT iOS SDK needs Xcode 26.4+; the macos-26 image ships 26.4.1, 26.5 and 26.6.
   XCODE_APP: /Applications/Xcode_26.4.app
   DAT_REPO: meta/meta-wearables-dat-ios
-  DAT_REF: "1.1.1"
+  # Meta's version tags (1.1.1 etc.) hold only the binary Swift package. The sample apps live
+  # on main, so pin the "Release 1.1.1" commit there; its project pins the SDK to exactly 1.1.1.
+  DAT_REF: 09602d1a9983a9e9635b4d582f20ca784908200f
   SAMPLE_DIR: dat/samples/CameraAccess
   # Must stay identical in Meta's Developer Center, the app and Sideloadly (SPEC section 0).
   BUNDLE_ID: com.collan.sidekick
