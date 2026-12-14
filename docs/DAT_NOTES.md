@@ -1,0 +1,206 @@
+# DAT notes
+
+What Meta's Wearables Device Access Toolkit (DAT) actually allows, as read from the official docs on 2026-12-14 with `search_dat_docs` (docs v1.1) and from the SDK repo at tag 1.1.1. Nothing here is from memory. Re-check a section before writing code against it; the experimental APIs can change between minor releases.
+
+Doc root: https://wearables.developer.meta.com/docs/develop/dat/
+API index for tools: https://wearables.developer.meta.com/llms.txt
+iOS API reference: https://wearables.developer.meta.com/docs/reference/ios_swift/dat/latest
+
+## 1. Versions and requirements
+
+- SDK: [meta/meta-wearables-dat-ios](https://github.com/meta/meta-wearables-dat-ios), latest tag **1.1.1** (2026-12-08). Added through Swift Package Manager. Modules used so far: `MWDATCore`, `MWDATCamera`, `MWDATMockDevice`, `MWDATMockDeviceTestClient`; also `MWDATSpeech`, `MWDATInputs`, `MWDATMotion`. Adding the package does not link every product, so each module must be added to the target.
+- Repo layout gotcha: the version tags (`1.1.1` and so on) contain only the prebuilt `.xcframework` files and `Package.swift`. The sample apps, plugin and skills live on the `main` branch. CI pins the sample to main's "Release 1.1.1" commit (`09602d1`), whose project pins the SDK to exactly 1.1.1.
+- iOS 17.2+, Xcode 26.4+, Swift 6.3+ ([getting started](https://wearables.developer.meta.com/docs/develop/dat/getting-started-toolkit), sample README).
+- Supported glasses include Ray-Ban Meta Gen 1 and Gen 2.
+- The Meta AI app and glasses firmware must be at least the versions on the [Version Dependencies](https://wearables.developer.meta.com/docs/develop/dat/version-dependencies) page for the SDK release. Doc search returned the rows for 1.0.0 (Meta AI V290, Ray-Ban Meta V128) and 1.0.1 (Meta AI V292, V128) but not the 1.1.x rows. **Open: read the 1.1.x row on that page before Phase 3.**
+- App Store publishing is not supported: the SDK uses the `ExternalAccessory` framework, which leads to rejection. Irrelevant for a personal sideloaded app.
+
+## 2. Registration and permissions
+
+Docs: [iOS integration](https://wearables.developer.meta.com/docs/develop/dat/build-integration-ios), [permissions and registration](https://wearables.developer.meta.com/docs/develop/dat/permissions-requests).
+
+- Call `Wearables.configure()` at launch, then use `Wearables.shared`.
+- `Wearables.shared.startRegistration()` opens the Meta AI app; Meta AI calls back into the app with a URL. Forward that URL unchanged to `Wearables.shared.handleUrl(_:)` (SwiftUI: `.onOpenURL`). It returns `false` for URLs that aren't DAT's.
+- Observe `registrationStateStream()` and `devicesStream()`.
+- `createSession(deviceSelector:)` throws `DeviceSessionError.notRegistered` until registration state is `.registered`. Unregistering stops every active session.
+- Device permissions are separate from registration and are granted in the Meta AI app ("Allow once" or "Allow always"): `checkPermissionStatus(.camera)`, `requestPermission(.camera)`. `Permission.microphone` exists and is required by Speech.
+- Without registration, permission requests fail. With registration but no camera permission, the app connects but can't use the camera.
+- `RegistrationError`: `alreadyRegistered`, `configurationInvalid`, `metaAINotInstalled`, `networkUnavailable`, `unauthorized`, `unknown`.
+
+Required `Info.plist` content:
+
+| Key | Purpose |
+|---|---|
+| `MWDAT > AppLinkURLScheme` | Callback URL Meta AI uses. Developer Mode: a custom scheme such as `sidekick://`, also registered under `CFBundleURLTypes`. Production: an HTTPS Universal Link with Associated Domains, which a free Apple ID can't sign, and which we don't need |
+| `MWDAT > MetaAppID`, `ClientToken` | From the Wearables Developer Center project. Not needed in Developer Mode (the sample leaves them empty) |
+| `MWDAT > TeamID` | Apple Team ID. Used for attestation, which Developer Mode skips |
+| `UIBackgroundModes` | Must include `bluetooth-central`. The sample also lists `processing`, `audio`, `bluetooth-peripheral` |
+| `NSBluetoothAlwaysUsageDescription` | Must be non-empty or the SDK can't use Bluetooth LE |
+| `NSLocalNetworkUsageDescription`, `NSBonjourServices` with `_bonjour._tcp` | Needed for Wi-Fi camera streaming |
+| `MWDAT > Analytics > OptOut` = true | Turns off DAT telemetry and crash reporting ([telemetry](https://wearables.developer.meta.com/docs/develop/dat/telemetry)). Plan: set it |
+
+Pre-processing `Info.plist` strips everything after `//` in the callback URL unless `-traditional-cpp` is set. Avoid pre-processing.
+
+## 3. Session lifecycle
+
+Docs: [session lifecycle](https://wearables.developer.meta.com/docs/develop/dat/lifecycle-events), [device state](https://wearables.developer.meta.com/docs/develop/dat/device-state).
+
+- Everything runs inside a `DeviceSession`. One session per device at a time.
+- `DeviceSessionState`: `idle`, `starting`, `started`, `paused`, `stopping`, `stopped`. **`stopped` is terminal**: create a new session, don't restart the old one.
+- `start()`, `pause()`, `resume()` and `stop()` return immediately; the state changes only when the glasses confirm. Wait for the observed state before the next call. `pause()` is a no-op outside `started`; `resume()` is a no-op outside `paused`.
+- Never restart a paused session; call `resume()`.
+- Things the wearer does that the app must expect:
+
+| Action | Effect |
+|---|---|
+| One-finger single tap on the touchpad | Pauses or resumes the session. The app never receives the tap |
+| One-finger tap and hold | Stops the session |
+| Closing the hinges | Disconnects Bluetooth, stops streams, forces `stopped`. Reopening restores Bluetooth but does not restart the session |
+| Taking the glasses off | Can pause or stop the session when wear detection is on |
+
+- While paused the connection stays alive, but streams deliver no data.
+- Device state: `device.addDeviceStateListener` fires at once and on every change with `batteryLevel`, `chargingState`, `donState`, `hingeState`, `thermalLevel`, `linkState`, `compatibility`. Use `addLinkStateListener` for raw connect/disconnect. Keep the returned tokens alive (for example in a `ListenerTokenBag`), or the callbacks stop.
+- Stream refusals for heat or power arrive as `StreamError.thermalHot`, `.batteryLow`, `.peakPowerLimit` (1.1.0 renamed these from the older `thermalCritical` family).
+- Other session errors worth handling: `notRegistered`, `insufficientSDKVersion` (terminal: rebuild with a newer SDK), an update-required error for the app on the glasses, and `dwaOutOfStuRange` (a non-blocking compatibility warning).
+- The sample ends its session whenever the app goes to the background.
+
+## 4. Camera streaming
+
+Docs: [streaming](https://wearables.developer.meta.com/docs/develop/dat/streaming), [stream processing](https://wearables.developer.meta.com/docs/develop/dat/camera-stream-processing).
+
+- `session.addCamera(config:)` returns a `Camera`; its `stream` child delivers frames. `StreamState`: `stopping`, `stopped`, `waitingForDevice`, `starting`, `streaming`, `paused`.
+- `StreamConfiguration(videoCodec:resolution:frameRate:)`. Resolutions: `low` 360x640, `medium` 504x896, `high` 720x1280, all 9:16 portrait and all covering the same field of view.
+- **Frame rate must be one of 2, 7, 15, 24 or 30 fps.**
+- The SDK lowers quality on its own when bandwidth drops: first resolution by one step, then frame rate, never below 15 fps. Frames can look worse than the reported resolution because per-frame compression also adapts. Asking for a lower resolution or frame rate can give a sharper image.
+- Frames: `stream.videoFramePublisher.listen { frame in frame.makeUIImage() }`.
+- 1.1.1 fixed a bug that capped streams at 500 kbps.
+
+**Transport, and the free-signing risk.** The streaming page talks about Bluetooth Classic bandwidth. The iOS integration page says that with the standard `Info.plist`, camera streaming runs over a Wi-Fi network hosted by the glasses, that the app needs the Hotspot Configuration capability (`com.apple.developer.networking.HotspotConfiguration`) to join it, and that without Wi-Fi the integration "will continue over Bluetooth LE, but without streaming". Meta's sample requests that entitlement plus `com.apple.developer.networking.wifi-info`. See section 13.
+
+## 5. Photos: in-stream vs. standalone
+
+Docs: [streaming](https://wearables.developer.meta.com/docs/develop/dat/streaming), [camera capture](https://wearables.developer.meta.com/docs/develop/dat/camera-capture).
+
+| | In-stream `stream.capturePhoto(format:)` | Standalone `camera.photo` |
+|---|---|---|
+| Status | Stable API | Experimental: usable by every developer, not publishable |
+| Needs | An active stream | The stream stopped. Stream and Photo share the camera hardware and the SDK does not arbitrate |
+| Quality | A still tied to the stream's narrower 9:16 crop | `PhotoResolution` small 480p, medium 720p (default), large 1080p, full 4032x3024; `PhotoQuality` low / medium / high |
+| Result | `stream.photoDataPublisher` | Photo publisher, with transfer progress events |
+| Timeout | `StreamError.photoCaptureFailed` after 10 s | A disconnect shows up as `captureFailure` only after a 30 s silence |
+
+Standalone capture rules:
+- iOS needs an explicit `photo.start()` after listeners are registered.
+- Keep at most one capture in flight. Results carry no request ID.
+- On iOS, photos the wearer takes with the glasses' own shutter button arrive on the same publisher.
+- Startup fails intermittently (`sessionSetupFailed`). Meta's guidance: wait for `started` under a timeout; on failure stop the camera, call `addCamera()` again (a stopped camera is invalid) and retry once; only then tell the user.
+- iOS never emits `deviceDisconnected`; treat a `captureFailure` with no transfer progress as a possible disconnect and check the session state.
+
+## 6. Microphones and speakers
+
+Doc: [microphones and speakers](https://wearables.developer.meta.com/docs/develop/dat/microphones-and-speakers).
+
+- Audio is plain iOS Bluetooth audio through `AVAudioSession`, not a DAT API.
+- **A2DP**: output only, high quality. Category `.playback`. `AVSpeechSynthesizer` works. Check `currentRoute.outputs` for `.bluetoothA2DP` before assuming the glasses are playing it.
+- **HFP**: two-way, mono voice at 16 kHz or 8 kHz as negotiated. Category `.playAndRecord` with `.allowBluetoothHFP`, then set the `.bluetoothHFP` port as preferred input. The glasses beamform to the wearer's voice in HFP, so other people and ambient sound are strongly reduced.
+- **Ordering rule:** start HFP and let the route settle (Meta's example waits 2 s, then verifies `currentRoute.inputs` has `.bluetoothHFP`) **before** starting a camera stream. Starting the stream first can make the audio route fail silently.
+- A route change can change the sample rate and stop the engine: observe `AVAudioEngineConfigurationChange`, reinstall the tap, restart.
+- To go back to A2DP, deactivate the session and reconfigure with `.playback`.
+- Needs `NSMicrophoneUsageDescription` and the iOS record permission.
+
+## 7. Audio Streaming (in-stream audio)
+
+Same doc, section "Capture audio while streaming from the camera". Experimental.
+
+- Enabled by giving `StreamConfiguration` an `audioCodec`, for example `.pcm(sampleRate: .rate16000, numberOfChannels: 1)`; frames arrive on `stream.audioFramePublisher`. Off by default.
+- It is **not** beamformed: ambient sound and other speakers come through at natural level.
+- **Sidekick does not use it** (SPEC section 6). The flag stays off and no code path sets an audio codec.
+
+## 8. Speech
+
+Doc: [speech](https://wearables.developer.meta.com/docs/develop/dat/speech). Experimental, module `MWDATSpeech`.
+
+- On-device recognition on the glasses, attached to a session in `started`. Needs `Permission.microphone` granted through the Meta AI flow before `start()`.
+- `start()` / `stop()`; `statePublisher` (`starting`, `started`, `stopping`, `stopped`), `transcriptionPublisher` (partial and final results with text, confidence and a final flag), `errorPublisher`, `locale`.
+- It can stop by itself after inactivity, a timeout or a performance limit, so watch the state and treat errors separately from normal stops. Run it only while a command window is open, to save battery. That fits the SPEC's listening rule.
+- **Open: the exact inactivity timeout and supported languages are not in the search results. Measure in Phase 4.**
+
+## 9. Inputs
+
+Doc: [inputs](https://wearables.developer.meta.com/docs/develop/dat/inputs). Experimental, module `MWDATInputs`.
+
+- Events: `.nav`, `.select`, `.back`, `.button(.action)`, `.capture(pressType)`, `.drag`. Each has a `source` and an on-glasses `timestampMs` (uptime clock; good for ordering, not wall time).
+- Capture button: `.capture` with `.shortPress`, `.hold` or `.doublePress`, one event per press, sent on release. The doc lists the glasses' default action for each (photo, start video, stop video). **Open: whether the glasses still take their own photo when Inputs consumes a short press. Test in Phase 4**; section 5 notes that wearer-initiated photos do reach the standalone photo publisher on iOS.
+- `InputsConfiguration.sources` narrows which surfaces are captured. Request only the capture button so nothing else is swallowed.
+- Reserved by the glasses and never delivered: one-finger single tap (pause/resume) and tap-and-hold (stop).
+- Current limits: `Back` isn't delivered by real glasses; volume isn't exposed; the action button isn't validated on all hardware.
+
+## 10. Voice Invocations
+
+Doc: [voice invocations](https://wearables.developer.meta.com/docs/develop/dat/voice-invocations). Experimental, in `MWDATCore`.
+
+- "Hey Meta, start Sidekick" makes Meta AI launch or foreground the phone app, cold-launching it if needed, then deliver a `LaunchApp` invocation.
+- It is a `Wearables`-level stream, not a session capability, and needs no running session and no camera or mic permission.
+- iOS: create `VoiceInvocationsStream(wearables:)`, register listeners, then `start(deviceIdentifier:)`. Keep the stream and both tokens as stored properties or invocations stop arriving. Call `start` for each device in `wearables.devices` and on each `devicesStream()` update.
+- **Answer every invocation exactly once** with `launchApp.responseHandle.sendSuccess(actionOutput:)`. Not answering leaves Meta AI waiting and may show the wearer a fallback.
+- The spoken name is the app name set in the Developer Center project, not anything in `Info.plist`.
+- Setup needed in the Developer Center: the iOS bundle ID, the app name, **Voice Invocation** ticked under experimental capabilities, and a **new version assigned to a testing release channel**. See section 12 for what that requires.
+
+## 11. MockDeviceKit and the MockDevice MCP
+
+Docs: [Mock Device Kit](https://wearables.developer.meta.com/docs/develop/dat/mock-device-kit), [iOS testing](https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios), [MockDevice MCP](https://wearables.developer.meta.com/docs/develop/dat/ai-assisted-mockdevice-mcp).
+
+- `MockDeviceKit.shared.enable()` swaps in a simulated SDK stack, including registration and permissions, so app code is unchanged. `pairGlasses(model: .rayBanMeta)`, then `powerOn()`, `don()`, `unfold()`, `fold()`, `doff()`; `setBatteryLevel`, `setThermalLevel`.
+- Camera: `setCameraFeed(fileURL:)` (a video), `setCameraFeed(cameraFacing:)` (the phone's own camera as a live feed, which needs `NSCameraUsageDescription`), `setCapturedImage(fileURL:)`.
+- Mock kits also exist for standalone capture, inputs, speech and voice invocations.
+- **UI tests in CI:** the app starts `MockDeviceKit.shared.startTestServer()` in debug builds when launched with `--ui-testing`. The XCUITest target links `MWDATMockDeviceTestClient` and drives it over localhost HTTP via `mockClient.kit`. Test resources must be in the app bundle, not the test bundle. Meta's sample tests in `CameraAccessUITests` are the reference.
+- **MockDevice MCP:** drives that same test server, which listens on the device's loopback interface only; the docs launch the app for it with `xcrun simctl` on a simulator. So it needs a simulator or emulator on the same machine. It cannot reach an app on a physical iPhone, and this Windows PC has no iOS simulator. (The MCP server also failed to connect in the Phase 0 session; the cause wasn't investigated because it is unusable here either way.) **Decision: not used.** Mock flows run as UI tests in CI (SPEC section 6).
+
+## 12. Developer Mode, verification and experimental features
+
+Docs: [getting started](https://wearables.developer.meta.com/docs/develop/dat/getting-started-toolkit), [manage projects](https://wearables.developer.meta.com/docs/develop/dat/manage-projects), [release channels](https://wearables.developer.meta.com/docs/develop/dat/set-up-release-channels), [verification](https://wearables.developer.meta.com/docs/develop/verification/).
+
+Developer Mode:
+- Turned on in the Meta AI app: Settings > App Info > tap the App version number five times > enable the toggle.
+- Lets an unpublished app register with no Developer Center credentials and no attestation.
+- **Only one third-party app can be registered at a time.** Registering another unregisters the first.
+- **Since Dec 9, 2026** it requires a Wearables Developer Center account verified by identity verification (IDV) or business verification (BV), plus a designated test account.
+
+Experimental features (Speech, Inputs, Voice Invocations, standalone Camera Capture, Audio Streaming, Motion):
+- Marked "dev and beta only": usable in development and beta release channels, never in production.
+- In the Developer Center they are under Configuration > Capabilities > **Show experimental capabilities**. Saving a change does not alter existing versions; a **new version** must be created.
+- The Voice Invocations doc explicitly requires that new version to be assigned to a testing release channel. A project gets one private channel, named Beta, with testers invited by Meta account email.
+- **Assigning a version to the private channel requires a verified organization** (Team > Verification).
+- **Open: whether Speech, Inputs and Camera Capture work in Developer Mode alone or also need the channel version.** The docs only spell this out for Voice Invocations. Test in Phase 3/4, one feature flag at a time.
+
+## 13. Things tied to the signing team
+
+| Item | Needs | Free Apple ID (Sideloadly) |
+|---|---|---|
+| `MWDAT > TeamID` | Matters only for attestation outside Developer Mode | Skipped in Developer Mode. A personal team still has a Team ID; set it once known |
+| Callback | Custom URL scheme in Developer Mode | Works; needs no entitlement |
+| Universal Link callback | Associated Domains entitlement | Not available, not needed |
+| Wi-Fi streaming | `com.apple.developer.networking.HotspotConfiguration` | **At risk.** Free personal teams get a restricted capability set; the sideload test shows whether the entitlement survives signing |
+| `com.apple.developer.networking.wifi-info` | Requested by the sample | Same risk |
+| `keychain-access-groups` | Requested by the sample | Re-signed by Sideloadly with the personal team prefix |
+| Release-channel attestation | Bundle ID and Team ID must match the Developer Center project | Untested with a personal team. Relevant only if a feature turns out to need a channel build (section 12) |
+
+A build that fails attestation or has wrong identifiers "won't connect" outside Developer Mode. Inside Developer Mode the identifiers are not checked.
+
+## 14. SPEC section 2 claims: verified or corrected
+
+| Claim | Status |
+|---|---|
+| Glasses reachable only through DAT 1.x | Verified; current is 1.1.1 |
+| Streams at 360x640, 504x896, 720x1280 | Verified |
+| 2-30 fps | **Corrected:** only 2, 7, 15, 24 or 30 |
+| SDK lowers quality when bandwidth drops | Verified; resolution first, then frame rate, floor of 15 fps |
+| Standalone Camera Capture is high quality and can't run during a stream | Verified; up to 4032x3024 |
+| Mic is HFP, 8 or 16 kHz mono; HFP must settle before a stream | Verified |
+| HFP and A2DP are mutually exclusive | Consistent with the docs: one `AVAudioSession` category is active at a time. HFP can also play audio, in mono voice quality |
+| Speech, Inputs, Voice Invocations, Camera Capture, Audio Streaming are experimental | Verified |
+| "Fine in Developer Mode and testing channels" | **Partly open:** Voice Invocations needs a version on a testing channel, which needs a verified organization. The others are unconfirmed (section 12) |
+| Developer Mode: one app; verified account and test account since Dec 9, 2026 | Verified, and already in force |
+| Hinges, taking off, tapping can pause or stop a session | Verified, with exact gestures in section 3 |
+| DAT iOS SDK needs Xcode 26.4+ | Verified. The `macos-26` GitHub runner ships Xcode 26.4.1, 26.5 and 26.6; `macos-15` stops at 26.3 |
+| Camera stream works with free signing | **Not assumed anywhere in the SPEC, but at risk:** see section 13 |

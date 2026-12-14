@@ -1,0 +1,47 @@
+# Sidekick
+
+[SPEC.md](SPEC.md) is the source of truth. [PROGRESS.md](PROGRESS.md) has status and decisions. [docs/DAT_NOTES.md](docs/DAT_NOTES.md) has what Meta's glasses SDK allows.
+
+## Commands (PowerShell, from the repo root)
+
+```powershell
+# First time
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e "backend[dev]"
+git config core.hooksPath .githooks
+
+# Backend
+.venv\Scripts\python -m ruff check backend
+.venv\Scripts\python -m pytest backend
+
+# Secret scan over every tracked file (the pre-commit hook scans staged changes)
+sh scripts/secret-scan.sh --all
+
+# iOS: builds only on GitHub Actions (there is no Mac)
+gh workflow run ios.yml
+gh run watch
+gh run download --name CameraAccess-unsigned-ipa --dir builds
+```
+
+If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\GitHub CLI\gh.exe"`.
+
+## Working rules
+
+- No Mac: never ask the user to open Xcode. iOS builds and tests run in CI.
+- One phase at a time: plan, wait for OK, build, then tests pass, PROGRESS.md updated, commit, 5-step manual test, stop.
+- One question at a time, only for real decisions. Otherwise pick a default and log it under Decisions in PROGRESS.md.
+- DAT calls come from the mwdat-ios skills and `search_dat_docs`, never from memory. Link the doc page in a comment for any non-obvious DAT call.
+- Read PRIVATE.md, but never copy its contents into a tracked file.
+
+## Hard rules (SPEC section 6)
+
+- Never identify people or run face recognition. Blur faces on-device before an image is stored or uploaded.
+- Never interfere with the glasses' capture LED or other privacy indicators.
+- Act only on speech that follows a trigger or the wake word. Drop everything else at once; never store or upload it.
+- Auto-pause in the places listed in PRIVATE.md and on "pause".
+- Don't use in-stream Audio Streaming.
+- Raw images auto-delete after 30 days (configurable). "Forget that" and "forget today" delete captures.
+- The repo is PUBLIC: never commit secrets, tokens, `.env`, `PRIVATE.md`, `data/`, logs, photos or real receipts. Fixtures are synthetic or scrubbed.
+- Tests use a FakeClaude client and cost nothing.
+- Experimental DAT features sit behind feature flags. With all of them off, the app still works with push-to-talk and the phone camera.
+- Small commits.
