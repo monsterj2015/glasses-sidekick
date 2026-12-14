@@ -1,23 +1,42 @@
 # Progress
 
-## Current phase: 0 (prove the pipeline), waiting on the sideload test
+## Current phase: 1 (backend core and receipt mode) is built; waiting for "next"
+
+Phase 0 still has two open items: manual test step 5 with the real glasses, and the sample's simulator tests in CI (see Known issues).
 
 ## Done
 
+### Phase 1
+
+- `backend/sidekick/`: config, SQLite + FTS5 storage, image handling (EXIF stripped, downscaled), Claude wrapper, budget guard, router, mode registry, `receipt` and `ask` modes, FastAPI app, CLI.
+- API: `POST /v1/command`, `POST /v1/logs`, `GET /v1/status`, all behind the bearer token.
+- CLI: `python -m sidekick ingest | serve | logs | eval receipts`.
+- 52 tests on a FakeClaude backend; no network, no cost. ruff clean.
+- 10 synthetic receipts in `backend/tests/fixtures/receipts` (drawn by `make_receipts.py`; every merchant and number is made up). One has a stained total and one has no date; the right answer for those is null.
+- Real-model check on 2026-12-14 (`eval receipts`, claude-sonnet-5-5): **10 of 10** right on total and date, $0.048 for the run. One receipt through `ingest` took 4.4 s and cost $0.0036 (target: 12 s).
+
+### Phase 0
+
 - Confirmed the mwdat-ios skills and `search_dat_docs` are available (docs v1.1).
 - `docs/DAT_NOTES.md`: what DAT allows, with doc links, open questions and a table of SPEC claims verified or corrected.
-- Scaffold: `backend/` (Python 3.12 package, ruff, pytest), `ios/` placeholder, `docs/`, `CLAUDE.md`, this file.
-- `scripts/secret-scan.sh` runs as a pre-commit hook and in CI. It blocks private paths, key-shaped strings and the literal values in the local `.env`.
-- `.github/workflows/backend.yml`: secret scan, ruff, pytest. Green.
-- `.github/workflows/ios.yml`: builds Meta's CameraAccess sample (DAT 1.1.1) on `macos-26` with Xcode 26.4 as an unsigned `.ipa` under bundle ID `com.collan.sidekick`; a second, non-blocking job runs the sample's unit and MockDeviceKit UI tests on a simulator.
-- `docs/SIDELOAD.md`: PowerShell and Sideloadly steps.
+- Scaffold, secret scan (pre-commit hook and CI), `backend.yml` (green), `ios.yml` (unsigned `.ipa` of Meta's CameraAccess sample under `com.collan.sidekick`), `docs/SIDELOAD.md`.
+- Manual test steps 1 to 4 passed on 2026-12-14 (sideloaded with a free Apple ID, launched, mock camera feed shown).
 
 ## Next
 
-1. Collan: manual test steps 1 to 4 passed on 2026-12-14 (sideloaded with a free Apple ID, launched, mock camera feed shown). Still to do: step 5 with the real glasses, and send the Sideloadly log.
-2. Store the Apple Team ID as the `APPLE_TEAM_ID` Actions secret (docs/SIDELOAD.md step 4).
-3. Start the Developer Center checklist (below); identity verification can take time, so begin it early.
-4. On "next": Phase 1, backend core and receipt mode.
+1. On "next": Phase 2, the iPhone app on MockDeviceKit. Before it starts I need the PC's Tailscale name in PRIVATE.md, and the sample's simulator tests green in CI.
+2. Collan: Phase 0 step 5 with the real glasses, and send the Sideloadly log; then store the Apple Team ID as the `APPLE_TEAM_ID` Actions secret (docs/SIDELOAD.md step 4).
+3. Collan: the Developer Center checklist (below); identity verification can take time.
+
+## Phase 1 manual test
+
+Run from the repo root in PowerShell. Steps 1 to 4 call Claude and cost about 1.5 cents in total.
+
+1. `.venv\Scripts\python -m pip install -e "backend[dev]"` then `.venv\Scripts\python -m pytest backend`: 52 passed.
+2. `.venv\Scripts\python -m sidekick ingest backend\tests\fixtures\receipts\receipt_02.jpg "log this receipt"`: it says "$10.41 at Corner Brew Cafe, dining. Saved." (the merchant's capitalisation may differ) and prints the cost.
+3. Run the same command again: "Already logged ... Not saved again."
+4. `.venv\Scripts\python -m sidekick ingest backend\tests\fixtures\receipts\receipt_08.jpg "log this receipt"`: it asks for a retake because the total is under a stain.
+5. Take a phone photo of a real receipt, copy it to the PC (outside the repo, or under `data/`, which is ignored) and ingest it. Check the total, date and merchant against the paper. This is the test the synthetic set can't do.
 
 ## Phase 0 manual test
 
@@ -52,6 +71,11 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 - **Free signing vs. Wi-Fi streaming (unresolved).** Meta's iOS guide says camera streaming runs over a Wi-Fi network hosted by the glasses and needs the Hotspot Configuration entitlement. A free Apple ID may not be able to sign that entitlement. I could not confirm Apple's rule either way from the web. Manual test step 5 and the Sideloadly log settle it. If streaming fails for this reason, the options are the paid Apple Developer Program ($99/yr) or a design built on standalone photos, and Phase 3 planning changes.
 - **Experimental features may need more than Developer Mode.** Voice Invocations needs a project version on the Beta channel, which needs a verified organization. Whether Speech, Inputs and Camera Capture work in Developer Mode alone is not stated in the docs. A release-channel build also uses attestation (bundle ID + Team ID), untested with a free personal team.
 - **Public artifacts.** CI artifacts in a public repo can be downloaded by any signed-in GitHub user. Once `META_APP_ID` and `CLIENT_TOKEN` are set as secrets they are written into the app's `Info.plist` inside that artifact. They are app identifiers that ship inside every DAT app, not server secrets, but treat this as a known exposure. Developer Mode builds leave them empty.
+- **Receipt accuracy is proven on drawn receipts only.** The 10 fixtures are clean renderings with mild tilt, blur, dimming and noise. Real thermal paper, creases and glasses photos are harder; Phase 1 manual test step 5 and Phase 3 are the real check.
+- **Photos given to `ingest` are not face-blurred.** Blurring is the phone app's job (Apple Vision, Phase 2). Feed the CLI receipts, not photos of people.
+- **Short system prompts are not cached.** Claude caches prefixes of 512 tokens or more; the router and ask prompts are shorter, so they are sent at full price (a fraction of a cent). The cache marker is in place for when prompts grow.
+- **Failed commands keep their photo.** A retake or a Claude error leaves the stored image until the 30-day retention job (Phase 6) removes it.
+- **The retention job and "forget" commands are Phase 6.** Until then nothing deletes images automatically.
 - **The sample's simulator tests do not pass in CI yet.** This job is non-blocking and separate from the `.ipa` build. Two causes are fixed (wrong simulator runtime, parallel clones). In the third run every UI test that ran (16) failed because the app crashed at launch on the simulator; the suspected cause is that the test build had code signing turned off, and a fourth run with signing on is the check. This must be green before Phase 2 depends on MockDeviceKit UI tests.
 - The DAT 1.1.x row of Meta's Version Dependencies page did not come back from doc search; read it on the site before Phase 3.
 - `gh` and `tailscale` are installed but were not on PATH in the Phase 0 session. A new PowerShell window fixes this.
@@ -66,6 +90,24 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
   - glance's lyrics card needs a licensed lyrics API, which is usually paid, and a way to know what's playing.
   - brain lists "board notes" and "cards" as capture types; no mode creates those yet.
   - brain's nightly job is a Claude call that must fit inside the $15 monthly budget guard.
+
+- Phase 1, 2026-12-14:
+  - Modes live in `backend/sidekick/modes/` (inside the Python package), not `backend/modes/` as SPEC section 3 words it.
+  - A minimal `ask` mode ships now, because the router needs a default.
+  - At 100% of the budget, `receipt` still works (it is marked essential and costs under a cent); `ask` and the router's model call are refused. Each mode sets this with one flag.
+  - Amounts are stored as integer cents. Claude returns them as printed strings and the code converts; anything that is not a clean amount or a real YYYY-MM-DD date is stored as null.
+  - Dates on receipts are read as US month/day/year.
+  - Return-by is stored only when a date is printed; "returns within 30 days" gives null.
+  - A receipt with an unreadable total is not saved at all; the reply asks for a retake.
+  - The duplicate check needs merchant, date and total all present; the merchant is compared ignoring case and punctuation.
+  - Receipts use effort `medium`, the router and ask use `low`.
+  - Sonnet calls turn on Anthropic's server-side fallback (beta `server-side-fallback-2026-07-01`): a request a safety classifier declines is retried on the previous Sonnet. Haiku has no fallback; a decline becomes "I couldn't process that one."
+  - Images sent to Claude: long edge 1568 px for receipts, 1024 px for quick looks. Stored copies are capped at 2400 px. All are re-encoded, which drops EXIF including GPS.
+  - `/v1/command` is multipart form data: `transcript`, `time`, `place`, `lat`, `lon` and up to 4 `images`. Only the first image is stored for now.
+  - `serve` binds 127.0.0.1:8787 by default; Phase 2 will bind the Tailscale address.
+  - Added `GET /v1/status` (version and spend) for the app's status screen.
+  - The fixtures are drawn with Pillow's built-in font so they can be regenerated on any machine.
+  - Model prices are in `config.py`: Sonnet 5.5 $2 / $10 and Haiku 5.5 $0.10 / $0.50 per million tokens.
 
 - CI checks out Meta's sample instead of copying it into this repo.
 - The sample is pinned to the "Release 1.1.1" commit on Meta's `main` branch, because the version tags contain only the binary package.
