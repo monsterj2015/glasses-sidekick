@@ -1,0 +1,102 @@
+{
+  "receipt_01.jpg": {
+    "merchant": "Green Basket Market",
+    "date": "2026-12-03",
+    "total": "21.59",
+    "subtotal": "21.59",
+    "tax": "0.00",
+    "tip": null,
+    "category": "groceries",
+    "item_count": 5
+  },
+  "receipt_02.jpg": {
+    "merchant": "Corner Brew Cafe",
+    "date": "2026-11-28",
+    "total": "10.41",
+    "subtotal": "8.25",
+    "tax": "0.66",
+    "tip": "1.50",
+    "category": "dining",
+    "item_count": 2
+  },
+  "receipt_03.jpg": {
+    "merchant": "Pump & Go Fuel",
+    "date": "2026-12-05",
+    "total": "33.31",
+    "subtotal": "33.31",
+    "tax": "0.00",
+    "tip": null,
+    "category": "gas",
+    "item_count": 1
+  },
+  "receipt_04.jpg": {
+    "merchant": "Maple Street Pharmacy",
+    "date": "2026-11-30",
+    "total": "22.16",
+    "subtotal": "20.86",
+    "tax": "1.30",
+    "tip": null,
+    "category": "pharmacy",
+    "item_count": 3
+  },
+  "receipt_05.jpg": {
+    "merchant": "Hammer & Nail Hardware",
+    "date": "2026-12-07",
+    "total": "84.42",
+    "subtotal": "78.90",
+    "tax": "5.52",
+    "tip": null,
+    "category": "household",
+    "item_count": 6
+  },
+  "receipt_06.jpg": {
+    "merchant": "Sunrise Diner",
+    "date": "2026-12-01",
+    "total": "36.04",
+    "subtotal": "27.75",
+    "tax": "2.29",
+    "tip": "6.00",
+    "category": "dining",
+    "item_count": 4
+  },
+  "receipt_07.jpg": {
+    "merchant": "Bright Pixel Electronics",
+    "date": "2026-12-06",
+    "total": "50.38",
+    "subtotal": "46.97",
+    "tax": "3.41",
+    "tip": null,
+    "category": "electronics",
+    "item_count": 3
+  },
+  "receipt_08.jpg": {
+    "merchant": "Harbor Fresh Foods",
+    "date": "2026-12-08",
+    "total": null,
+    "subtotal": "28.85",
+    "tax": "0.58",
+    "tip": null,
+    "category": "groceries",
+    "item_count": 4
+  },
+  "receipt_09.jpg": {
+    "merchant": "Thread & Needle",
+    "date": null,
+    "total": "74.19",
+    "subtotal": "69.99",
+    "tax": "4.20",
+    "tip": null,
+    "category": "clothing",
+    "item_count": 3
+  },
+  "receipt_10.jpg": {
+    "merchant": "City Books & Paper",
+    "date": "2026-12-10",
+    "total": "34.94",
+    "subtotal": "32.81",
+    "tax": "2.13",
+    "tip": null,
+    "category": "other",
+    "item_count": 4
+  }
+}
