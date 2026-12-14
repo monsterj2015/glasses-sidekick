@@ -1,0 +1,4 @@
+# Shell scripts must keep LF endings, or they break in Git Bash and on CI.
+*.sh text eol=lf
+.githooks/* text eol=lf
+*.yml text eol=lf
