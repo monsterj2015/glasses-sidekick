@@ -54,3 +54,35 @@ class FakeBackend:
         if isinstance(answer, BaseModel):
             return ClaudeReply(model=model, usage=self.usage, parsed=answer)
         return ClaudeReply(model=model, usage=self.usage, text=answer)
+
+
+def demo_responder(call: FakeCall) -> Answer:
+    """Canned answers for `python -m sidekick serve --fake`. No model is involved.
+
+    CI uses this so the iOS UI test can run a command end to end for free.
+    """
+    name = call.schema.__name__ if call.schema else ""
+    if name == "ReceiptExtraction":
+        return call.schema(
+            is_receipt=True,
+            merchant="Corner Brew Cafe",
+            date="2026-11-28",
+            items=[
+                {"name": "Latte 12oz", "qty": 1, "price": "4.75"},
+                {"name": "Blueberry muffin", "qty": 1, "price": "3.50"},
+            ],
+            subtotal="8.25",
+            tax="0.66",
+            tip="1.50",
+            total="10.41",
+            payment_type="credit",
+            card_last4="2290",
+            category="dining",
+            return_by=None,
+            unreadable_note=None,
+        )
+    if name == "Intent":
+        return call.schema(mode="ask")
+    if name == "AskAnswer":
+        return call.schema(speech="This is a canned answer.", full="Canned answer from --fake.")
+    return "Canned answer from --fake."

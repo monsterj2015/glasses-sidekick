@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import uuid
@@ -17,6 +18,8 @@ from .db import connect, now_iso
 from .images import load_image, store_image
 from .modes import MODES, CommandContext, Reply
 from .router import route
+
+ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
 @dataclass
@@ -50,15 +53,31 @@ def handle_command(
     place: str | None = None,
     lat: float | None = None,
     lon: float | None = None,
+    command_id: str | None = None,
 ) -> Reply:
-    """Run one command and return {speech, display, data}."""
+    """Run one command and return {speech, display, data}.
+
+    `command_id` is chosen by the phone. If a command with that ID already ran, its
+    stored reply comes back and nothing runs twice, so the offline queue can retry safely.
+    """
+    if command_id is not None and not ID_PATTERN.fullmatch(command_id):
+        raise ValueError("command_id must be 8 to 64 letters, digits or dashes")
     with deps.lock:
-        return _handle(deps, transcript.strip(), image_bytes or [], when, place, lat, lon)
+        if command_id is not None:
+            row = deps.conn.execute(
+                "SELECT speech, display, data_json FROM captures WHERE id = ?", (command_id,)
+            ).fetchone()
+            if row is not None and row["speech"]:
+                data = {**json.loads(row["data_json"]), "replayed": True}
+                return Reply(row["speech"], row["display"], data)
+        return _handle(
+            deps, transcript.strip(), image_bytes or [], when, place, lat, lon, command_id
+        )
 
 
-def _handle(deps, transcript, image_bytes, when, place, lat, lon) -> Reply:
+def _handle(deps, transcript, image_bytes, when, place, lat, lon, command_id=None) -> Reply:
     conn, settings = deps.conn, deps.settings
-    capture_id = uuid.uuid4().hex
+    capture_id = command_id or uuid.uuid4().hex
     created = now_iso()
     when = when or created
 
@@ -82,8 +101,9 @@ def _handle(deps, transcript, image_bytes, when, place, lat, lon) -> Reply:
             image_path = store_image(images[0], settings.images_dir, capture_id, created)
         # The capture row goes in first so rows a mode writes can point at it.
         conn.execute(
-            "INSERT INTO captures (id, created_at, mode, transcript, image_path, place, lat,"
-            " lon, speech, display, data_json) VALUES (?,?,?,?,?,?,?,?,'','','{}')",
+            # OR IGNORE: a retry of a command that was cut off part-way reuses its row.
+            "INSERT OR IGNORE INTO captures (id, created_at, mode, transcript, image_path,"
+            " place, lat, lon, speech, display, data_json) VALUES (?,?,?,?,?,?,?,?,'','','{}')",
             (
                 capture_id,
                 created,

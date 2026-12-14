@@ -54,7 +54,14 @@ def cmd_serve(args: argparse.Namespace) -> int:
     if not settings.bearer_token:
         print("Set SIDEKICK_BEARER_TOKEN in .env before starting the server.", file=sys.stderr)
         return 2
-    deps = _real_deps(settings, check_models=True)
+    if args.fake:
+        from .fake_claude import FakeBackend, demo_responder
+        from .pipeline import build_deps
+
+        print("FAKE MODE: replies are canned, Claude is never called. For tests only.")
+        deps = build_deps(settings, FakeBackend(responder=demo_responder))
+    else:
+        deps = _real_deps(settings, check_models=True)
     uvicorn.run(create_app(deps), host=args.host, port=args.port)
     return 0
 
@@ -128,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     # Loopback by default. Phase 2 binds the PC's Tailscale address; never a public one.
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8787)
+    p.add_argument("--fake", action="store_true", help="canned replies, no Claude (tests only)")
     p.set_defaults(func=cmd_serve)
 
     p = sub.add_parser("logs", help="show logs the app sent")

@@ -50,6 +50,7 @@ def create_app(deps: Deps) -> FastAPI:
     @app.post("/v1/command", dependencies=auth)
     def command(
         transcript: Annotated[str, Form()] = "",
+        id: Annotated[str | None, Form()] = None,
         time: Annotated[str | None, Form()] = None,
         place: Annotated[str | None, Form()] = None,
         lat: Annotated[float | None, Form()] = None,
@@ -67,7 +68,12 @@ def create_app(deps: Deps) -> FastAPI:
             blobs.append(blob)
         if not transcript.strip() and not blobs:
             raise HTTPException(422, "Send a transcript, an image or both")
-        reply = handle_command(deps, transcript, blobs, when=time, place=place, lat=lat, lon=lon)
+        try:
+            reply = handle_command(
+                deps, transcript, blobs, when=time, place=place, lat=lat, lon=lon, command_id=id
+            )
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
         return reply.to_dict()
 
     @app.post("/v1/logs", dependencies=auth)

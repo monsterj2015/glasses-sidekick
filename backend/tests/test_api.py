@@ -97,3 +97,36 @@ def test_logs_command_prints_what_the_app_sent(client, deps, capsys, monkeypatch
     monkeypatch.setattr(cli, "load_settings", lambda: deps.settings)
     assert cli.main(["logs"]) == 0
     assert "INFO    app/launch  build 7" in capsys.readouterr().out
+
+
+def test_retry_with_the_same_id_does_not_run_twice(client, fake, deps, photo):
+    fake.answers = [receipt()]
+    form = {"transcript": "log this receipt", "id": "3F2504E0-4F89-11D3-9A0C-0305E82C3301"}
+    files = {"images": ("r.jpg", photo, "image/jpeg")}
+    first = client.post("/v1/command", headers=AUTH, data=form, files=files).json()
+    again = client.post("/v1/command", headers=AUTH, data=form, files=files).json()
+
+    assert first["data"]["capture_id"] == form["id"]
+    assert again["speech"] == first["speech"]
+    assert again["data"]["replayed"] is True
+    assert len(fake.calls) == 1
+    assert deps.conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 1
+
+
+def test_bad_command_id_is_rejected(client):
+    r = client.post("/v1/command", headers=AUTH, data={"transcript": "hi", "id": "../x"})
+    assert r.status_code == 422
+
+
+def test_fake_server_mode_logs_a_receipt_without_claude(deps, photo):
+    from sidekick.claude_client import Claude
+    from sidekick.fake_claude import FakeBackend, demo_responder
+
+    deps.claude = Claude(FakeBackend(responder=demo_responder), deps.settings, deps.conn)
+    r = TestClient(create_app(deps)).post(
+        "/v1/command",
+        headers=AUTH,
+        data={"transcript": "log this receipt"},
+        files={"images": ("r.jpg", photo, "image/jpeg")},
+    )
+    assert r.json()["speech"] == "$10.41 at Corner Brew Cafe, dining. Saved."
