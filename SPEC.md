@@ -1,0 +1,94 @@
+# SPEC: "Sidekick", a personal AI assistant for my Ray-Ban Meta (Gen 2) glasses
+
+## 0. Setup facts
+- My phone: iPhone on iOS 17.2 or later (model and version are in PRIVATE.md).
+- Build setup: Windows PC, NO Mac. iOS builds run on GitHub Actions macOS runners in this public repo, and I install them with Sideloadly using a free Apple ID (7-day signing). Give me PowerShell commands.
+- GitHub repo (public): https://github.com/monsterj2015/glasses-sidekick
+- Bundle ID, identical in Meta's Developer Center, the app and Sideloadly: com.collan.sidekick
+- App name, spoken as "Hey Meta, start ___": Sidekick
+- In-app wake word: "Sidekick"
+- Backend host: my PC, reached from the phone over Tailscale
+- Monthly Claude API budget: $15
+- Personal details (phone model, auto-pause places, my PC's Tailscale name) live in PRIVATE.md, which is gitignored. Read it, but never copy its contents into tracked files.
+
+## 1. How to work with me
+- I'm a finance student. Solid in Python (I've built trading bots with you); new to mobile dev. Explain mobile-specific steps in a sentence or two, then do them.
+- I have no Mac, so never ask me to open Xcode. Every iOS build and test runs in CI. If a step seems to need a Mac, find a CI or command-line route, or tell me there isn't one.
+- Ask me ONE question at a time, and only for real decisions. Otherwise pick a sensible default and log it in PROGRESS.md under "Decisions".
+- Work phase by phase (section 7). Plan each phase first and wait for my OK before editing.
+- End of every phase: tests pass, PROGRESS.md updated (done / next / known issues / decisions), git commit, then a 5-step manual test for me. Stop and wait for "next".
+- This SPEC.md is the source of truth; update it when scope changes. Keep CLAUDE.md short: build/test commands plus the hard rules in section 6.
+- For bugs, find the root cause before patching. If something here is impossible, say so and propose the closest workaround. Never fake a feature.
+
+## 2. Ground truth (read before writing code)
+- The glasses are reachable ONLY through Meta's Wearables Device Access Toolkit (DAT) 1.x. Meta's mwdat-ios plugin is installed: use its skills and the search_dat_docs tool for every DAT question. Never write DAT calls from memory.
+- Target Ray-Ban Meta Gen 2 on iPhone only. No display (HUD) features.
+- Phase 0 deliverable, docs/DAT_NOTES.md, with doc links: registration and permissions, session lifecycle (pause/resume, thermal and battery errors), camera streaming, in-stream capturePhoto vs. standalone Camera Capture, microphones and speakers, Audio Streaming, Speech, Inputs (capture button), Voice Invocations, MockDeviceKit and the MockDevice MCP, Developer Mode limits, which features are experimental and need switching on in Wearables Developer Center, and anything tied to the signing team (such as the MWDAT TeamID key).
+- Known so far (verify, don't trust): streams run at 360x640, 504x896 or 720x1280 and 2-30 fps, and the SDK lowers quality when Bluetooth bandwidth drops. Standalone Camera Capture gives high-quality photos but can't run during a stream. The mic is HFP voice audio (8 or 16 kHz mono); HFP and A2DP are mutually exclusive, and HFP must be started and settled before a camera stream starts or audio can fail silently. Speech, Inputs, Voice Invocations, Camera Capture and Audio Streaming are experimental: fine in Developer Mode and testing channels, not production. That's OK; this app is only for me. Developer Mode allows one registered third-party app at a time and, since Dec 9, 2026, needs a verified developer account plus a designated test account. Closing the hinges, taking the glasses off or tapping them can pause or stop a session.
+- Build facts (verify): the DAT iOS SDK needs Xcode 26.4+, which needs macOS Tahoe 26.2+, so pick a GitHub macOS runner image that has it. Standard GitHub-hosted runners are free on public repos. A free Apple ID signs apps for 7 days and allows 3 sideloaded apps and 10 new App IDs per 7 days, so the bundle ID never changes.
+- Claude API: read the current docs at platform.claude.com/docs for vision, structured outputs/tool use, the web search tool and prompt caching. Get model IDs from GET /v1/models and keep them in config. Defaults: claude-haiku-5-5 for routing and quick looks; claude-sonnet-5-5 for receipts, shopping, plants and pets.
+
+## 3. Architecture
+iPhone app (Swift + SwiftUI): the glasses' eyes, ears and voice. Keep it THIN: modes, prompts, routing rules and settings live in the backend, so most changes ship without a new app build.
+- CaptureSource interface with three implementations: GlassesSource (DAT), MockGlassesSource (MockDeviceKit), PhoneCameraSource (fallback). Everything above it is source-agnostic.
+- Triggers: "Hey Meta, start Sidekick" (Voice Invocations) opens the app and a command window; a capture-button press (Inputs) means snap + listen; DAT Speech transcribes commands; an in-app push-to-talk button always works as the fallback.
+- Listening rule: act only on speech that follows a trigger or starts with the wake word. Drop everything else at once; never store or upload it.
+- Camera rule: low-res stream frames for quick looks and memory snaps; standalone high-quality photo for receipts, labels and barcodes (stop the stream first).
+- Blur faces on-device (Apple Vision) before any image is stored or uploaded.
+- Speak replies through the glasses (AVSpeechSynthesizer). Show full text, photo and links on the phone.
+- Say "On it" within 1 second of a command. Offline queue: keep captures and retry when the backend is reachable.
+- Remote logs: the app sends structured logs, every DAT state change and every error to the backend, so you can debug from my PC without Xcode. Add a `python -m sidekick logs --follow` command.
+- Status screen: connection, session state, battery/thermal warnings, last error, today's API spend, build number and days left before the signature expires.
+- First launch asks for the backend URL and bearer token and keeps them in the Keychain. No secrets are compiled into the app.
+
+Build pipeline (GitHub Actions):
+- ios.yml on a macOS runner: resolve packages, build, run unit tests and MockDeviceKit UI tests on the simulator, then upload an UNSIGNED .ipa artifact for Sideloadly to sign. Artifacts expire after 3 days.
+- backend.yml on Ubuntu: lint and pytest.
+- Meta's MetaAppID and ClientToken and my Apple Team ID come from GitHub Actions secrets and are injected into Info.plist at build time. The Team ID should match the Apple ID that Sideloadly signs with; confirm this in Phase 0.
+
+Backend (Python 3.12, FastAPI, SQLite + FTS5, Pydantic):
+- POST /v1/command takes image(s), transcript, time, GPS and place label -> router -> mode -> reply {speech, display, data}. POST /v1/logs takes app logs.
+- Router: keyword rules first; fall back to the fast model with a JSON intent schema.
+- Modes are plugins: backend/modes/<name>.py with name, example phrases, system prompt, output schema, camera path (stream or HQ photo), model tier and handle(). A new mode = one new file + one registry line.
+- Claude client wrapper: downscale images (long edge about 1024 px for quick looks; larger for receipts, within the vision docs' limits), retries with backoff, prompt caching on system prompts, structured outputs, and token + cost logging per call to a usage table.
+- Budget guard: monthly cap from config. At 80%, warn in replies; at 100%, refuse non-essential calls and say why.
+- Storage: images in data/images/YYYY/MM/, metadata in SQLite, FTS5 over captions, objects, OCR text and transcripts.
+- Web dashboard (FastAPI + Jinja + HTMX, no JS build step): timeline, receipts with CSV export, inventory, item locations, plant/pet logs, usage and costs.
+- Security: phone and backend talk only over Tailscale with a bearer token. The API key lives only in the backend .env (gitignored). No public ports.
+
+## 4. Modes and acceptance tests
+1. receipt: "log this receipt". HQ photo -> merchant, date, items (name, qty, price), subtotal, tax, tip, total, payment type (card last 4 only if printed), category, return-by date if printed. Null for anything unreadable, never a guess; ask me to retake if the total is unreadable. Duplicate check on merchant + date + total. Speaks: "$23.41 at Walmart, groceries. Saved." Test: 10 synthetic or scrubbed receipts in tests/fixtures/receipts -> total and date exactly right on at least 9.
+2. find: "remember my keys are here" saves a tagged snap. Opt-in "memory mode" keeps one low-res frame every 20 s, skips near-duplicates (perceptual hash) and labels frames on-device for free; Claude sees them only when I ask. "Where are my keys?" -> last place and time seen, with the photo on my phone. Test: remember 5 items; each query returns the right photo first.
+3. inventory: "inventory the fridge / toolbox / pantry". Item list with counts per named location; diff vs. the last snapshot ("out of eggs since Tuesday"); "add X to my shopping list". Test: 5 fixture photos; clearly visible items listed; the diff names what was added and removed.
+4. compare: "compare this" / "is this a good price?". On-device barcode read (Apple Vision) or label read -> product -> web search tool -> speak the best price, store and unit price; links on the phone; save to a watchlist. Test: 3+ priced sources with links, or a clear "couldn't find it".
+5. plant: "check my plant". Species with confidence, visible issues (water, light, pests), care steps, per-plant profile with photo history and watering reminders.
+6. pet: "check on [pet name]". Visible observations only (coat, eyes, posture, food and water bowls), logged over time. Anything worrying -> "worth a vet visit", never a diagnosis.
+7. games: "trivia about this", "I spy", "20 questions", "quiz me on [class topic]". Audio-first, one short turn at a time, keeps score.
+8. ask (default): anything else about what I'm looking at. Spoken answer of 2 sentences max; full answer on the phone.
+
+## 5. Speed and cost targets
+- Quick modes reply within 4 s; receipts and shopping within 12 s.
+- Never stream video to Claude. Send single frames on command only.
+- Show the cost of each command on the status screen and in the dashboard.
+
+## 6. Hard rules
+- Never identify people or run face recognition.
+- Never interfere with the glasses' capture LED or other privacy indicators.
+- Act only on speech after a trigger (section 3). Auto-pause in the places listed in PRIVATE.md and on "pause". Don't use in-stream Audio Streaming: it records ambient sound, not just my voice.
+- Raw images auto-delete after 30 days (configurable); extracted data stays. "Forget that" deletes the last capture; "forget today" deletes today's.
+- The repo is PUBLIC: never commit secrets, tokens, .env, PRIVATE.md, data/, logs, my photos or real receipts. Test fixtures must be synthetic or scrubbed. Add a pre-commit secret scan.
+- Tests use a FakeClaude client so they cost nothing. Mock-glasses flows run as MockDeviceKit UI tests in CI; use the MockDevice MCP only if the docs show it can reach an app on my iPhone.
+- Experimental DAT features sit behind feature flags; with all of them off, the app still works via push-to-talk and the phone camera.
+- Small commits. Link the doc page in a comment for any non-obvious DAT call.
+
+## 7. Phases
+0. Prove the pipeline: confirm the mwdat-ios skills and search_dat_docs are available; write docs/DAT_NOTES.md; scaffold the repo (backend/, ios/, docs/, .github/workflows/, CLAUDE.md, PROGRESS.md); get CI to build Meta's CameraAccess sample as an unsigned .ipa; I sideload it and it launches; list the Developer Center switches I still need to flip. If free signing breaks the DAT sample, stop and tell me why.
+1. Backend core + receipt mode, with a CLI: python -m sidekick ingest <photo> "<command>". It runs on my PC, so no iOS build is needed.
+2. iPhone app on MockDeviceKit: CaptureSource, push-to-talk, text-to-speech, upload, offline queue, remote logs, status screen. Demo: a receipt logged end-to-end from a mocked glasses photo.
+3. Real glasses: registration through the Meta AI app, session lifecycle, stream, both photo paths, audio routing, thermal/battery/disconnect handling.
+4. Hands-free: Voice Invocations, Speech command window + wake word, capture-button trigger, router; find and inventory modes.
+5. compare, plant, pet and games modes.
+6. Dashboard, CSV export, retention job, forget commands, budget page.
+7. Polish: battery and latency profiling, README "how to use", then a subagent review of the whole build against this SPEC.
+
+Start with Phase 0 in plan mode. If anything in section 0 or PRIVATE.md is still blank, ask me for it first, one question at a time.

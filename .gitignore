@@ -1,0 +1,37 @@
+# Secrets and personal data (this repo is public)
+.env
+.env.*
+!.env.example
+PRIVATE.md
+data/
+logs/
+builds/
+*.ipa
+*.mobileprovision
+*.p12
+*.cer
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+
+# Xcode / Swift
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.build/
+.swiftpm/
+*.xcarchive
+
+# OS and editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
