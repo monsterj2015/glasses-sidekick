@@ -1,3 +1,3 @@
-"""Sidekick backend. Phase 0 scaffold: the real package arrives in Phase 1."""
+"""Sidekick backend: API, router, modes and the Claude client."""
 
-__version__ = "0.0.0"
+__version__ = "0.1.0"
