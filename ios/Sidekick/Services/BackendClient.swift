@@ -32,6 +32,9 @@ struct CommandReply: Codable, Equatable {
     var replayed: Bool?
     /// True while the backend is waiting for an answer, such as during a game.
     var awaiting_reply: Bool?
+    /// Set by a forget command: the one capture deleted, and "last", "today" or "everything".
+    var forgot_id: String?
+    var forgot_scope: String?
   }
 
   /// Spoken reply made by the backend. Absent when the backend has no voice set up.

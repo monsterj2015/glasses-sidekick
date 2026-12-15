@@ -412,7 +412,10 @@ final class AppModel: ObservableObject {
     let clock = timer ?? CommandTimer()
     clock.mark("release")
     clock.id = command.id
-    Log.info("command", "start", transcript, ["id": command.id, "source": selectedSource.rawValue])
+    // Logs carry the command's ID and sizes, never the words, so "forget" has nothing to chase.
+    Log.info(
+      "command", "start", "\(transcript.count) characters",
+      ["id": command.id, "source": selectedSource.rawValue])
 
     // A camera stream started when the button went down is either used now or closed.
     let warm = warmUp
@@ -494,7 +497,10 @@ final class AppModel: ObservableObject {
         $0.display = reply.display
         $0.cost = reply.data.cost_usd
       }
-      Log.info("command", "reply", reply.speech, ["id": command.id, "mode": reply.data.mode ?? ""])
+      Log.info(
+        "command", "reply", "\(reply.speech.count) characters",
+        ["id": command.id, "mode": reply.data.mode ?? ""])
+      forgetOnPhone(reply.data, keeping: command.id)
       if lockScreenGlance, reply.data.mode == "glance" {
         let why = await lockScreen.show(title: command.transcript, body: reply.display)
         lockScreenNote = why ?? "Shown on the Lock Screen."
@@ -531,6 +537,25 @@ final class AppModel: ObservableObject {
       queued = queue.pending().count
       fail(command.id, error.localizedDescription, event: "rejected")
     }
+  }
+
+  /// A forget command also clears what the phone itself holds: the history on screen, the
+  /// log lines and anything waiting in the offline queue. The backend deletes its own copies.
+  private func forgetOnPhone(_ info: CommandReply.Info, keeping current: String) {
+    switch info.forgot_scope {
+    case "last":
+      guard let id = info.forgot_id else { return }
+      history.removeAll { $0.id == id }
+      queue.remove(id)
+      RemoteLogger.shared.forget(ids: [id])
+    case "today", "everything":
+      history.removeAll { $0.id != current }
+      for waiting in queue.pending() where waiting.id != current { queue.remove(waiting.id) }
+      RemoteLogger.shared.forgetAll()
+    default:
+      return
+    }
+    queued = queue.pending().count
   }
 
   /// Puts a command in the offline queue (or leaves it there) and says so once.

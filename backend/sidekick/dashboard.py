@@ -30,7 +30,17 @@ COOKIE = "sidekick_session"
 STATIC = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["money"] = lambda cents: "" if cents is None else money(cents)
-templates.env.filters["when"] = lambda iso: local(iso).strftime("%b %d, %I:%M %p") if iso else ""
+
+
+def _when(iso: str | None) -> str:
+    # A row with an unreadable time (stored before times were checked) must not break a page.
+    try:
+        return local(iso).strftime("%b %d, %I:%M %p") if iso else ""
+    except ValueError:
+        return str(iso)
+
+
+templates.env.filters["when"] = _when
 templates.env.filters["usd"] = lambda x: f"${x:,.4f}" if x < 1 else f"${x:,.2f}"
 
 

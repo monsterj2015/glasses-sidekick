@@ -540,4 +540,25 @@ final class SidekickTests: XCTestCase {
     XCTAssertTrue(state.body.hasSuffix("\u{2026}"))
     XCTAssertEqual(GlanceAttributes.cut("short", to: 60), "short")
   }
+
+  // MARK: - Forgetting on the phone
+
+  @MainActor
+  func testForgetRemovesAPhoneLogLineByCommandID() {
+    let logger = RemoteLogger()
+    logger.log("info", "command", "start", "12 characters", ["id": "abc-123"])
+    logger.log("info", "timing", "release", "abc-123", ["ms": "900"])
+    logger.log("info", "command", "start", "5 characters", ["id": "other-9"])
+    logger.forget(ids: ["abc-123"])
+    XCTAssertEqual(logger.recent.map { $0.data["id"] ?? $0.message }, ["other-9"])
+    logger.forgetAll()
+    XCTAssertTrue(logger.recent.isEmpty)
+  }
+
+  func testAForgetReplySaysWhatToClearOnThePhone() throws {
+    let json = #"{"speech": "Forgot the note from 2:14 PM.", "display": "", "data": {"mode": "forget", "forgot_id": "abc-123", "forgot_scope": "last"}}"#
+    let reply = try JSONDecoder().decode(CommandReply.self, from: Data(json.utf8))
+    XCTAssertEqual(reply.data.forgot_id, "abc-123")
+    XCTAssertEqual(reply.data.forgot_scope, "last")
+  }
 }

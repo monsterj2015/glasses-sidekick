@@ -15,9 +15,10 @@ from PIL import UnidentifiedImageError
 from . import brain_job, budget, forget
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
-from .db import connect, now_iso
+from .db import connect, now_iso, parse_time
 from .images import load_image, store_image
 from .modes import MODES, CommandContext, Reply
+from .modes.forget import CONFIRM
 from .modes.games import active_game
 from .router import match_keywords, route
 from .timing import Spans
@@ -77,6 +78,7 @@ def handle_command(
     """
     if command_id is not None and not ID_PATTERN.fullmatch(command_id):
         raise ValueError("command_id must be 8 to 64 letters, digits or dashes")
+    when = parse_time(when)
     with deps.lock:
         if command_id is not None:
             row = deps.conn.execute(
@@ -134,8 +136,16 @@ def _handle(
 
     spans.mark("image")
     before = budget.status(conn, settings.monthly_budget_usd)
+    # "Forget everything" asked "are you sure?". Only a plain yes, said next, answers it;
+    # any other command drops the question.
+    pending = forget.confirm_pending(conn)
+    confirming = pending and CONFIRM.match(transcript) is not None
+    if pending and not confirming:
+        forget.cancel_pending(conn)
     # Once the budget is gone, routing falls back to keyword rules, which are free.
-    if match_keywords(transcript) is None and active_game(conn) is not None:
+    if confirming:
+        mode_name = "forget"
+    elif match_keywords(transcript) is None and active_game(conn) is not None:
         # Mid-game, anything that isn't another command is the next answer or guess.
         mode_name = "games"
     else:
@@ -269,6 +279,7 @@ def store_frame(
     except (UnidentifiedImageError, OSError) as e:
         raise ValueError("The image file could not be read") from e
     fingerprint = dhash(image)
+    when = parse_time(when)
     with deps.lock:
         conn = deps.conn
         last = conn.execute(

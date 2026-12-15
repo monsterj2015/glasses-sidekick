@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, budget, controls, forget
-from .db import now_iso
+from .db import now_iso, parse_time
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
 from .router import photo_rules
 from .speech_stream import leftover, split_sentences
@@ -183,6 +183,11 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         blobs, sound = read_uploads(transcript, images, clip, buffer)
         if id is not None and not ID_PATTERN.fullmatch(id):
             raise HTTPException(422, "command_id must be 8 to 64 letters, digits or dashes")
+        try:
+            # Checked here so a bad value is a plain 422, not an error line in the stream.
+            parse_time(time)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
         events: queue.Queue = queue.Queue()
 
         def work() -> None:

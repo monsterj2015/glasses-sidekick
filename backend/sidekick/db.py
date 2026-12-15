@@ -198,6 +198,24 @@ def now_iso() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def parse_time(value: str | None) -> str | None:
+    """A time sent by the phone, as the UTC ISO 8601 text the database uses everywhere.
+
+    Stored times are compared as text (ordering, retention, "forget today"), so anything that
+    is not a real time, or is in another zone, has to be fixed or refused before it is stored.
+    Raises ValueError for text that is not a time. A time with no zone is taken as UTC.
+    """
+    if value is None or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValueError("time must be an ISO 8601 time such as 2026-12-15T14:03:00Z") from e
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC).isoformat(timespec="seconds")
+
+
 def connect(db_path: Path | str) -> sqlite3.Connection:
     """Open (and create if needed) the database."""
     if str(db_path) != ":memory:":
@@ -206,10 +224,17 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    # Deleted rows are overwritten, not just unlinked, so "forget" leaves nothing in the file.
+    conn.execute("PRAGMA secure_delete = ON")
     conn.executescript(SCHEMA)
     # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves old tables as
     # they were, so add what is missing.
-    added = [("shopping_list", "capture_id", "TEXT"), ("captures", "audio_path", "TEXT")]
+    added = [
+        ("shopping_list", "capture_id", "TEXT"),
+        ("captures", "audio_path", "TEXT"),
+        # Every capture a nightly-review finding was based on, so forgetting any one removes it.
+        ("reminders", "sources_json", "TEXT"),
+    ]
     for table, column, kind in added:
         have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:

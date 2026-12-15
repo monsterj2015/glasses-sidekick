@@ -26,12 +26,32 @@ final class RemoteLogger: ObservableObject {
   func log(_ level: String, _ source: String, _ event: String, _ message: String = "", _ data: [String: String] = [:]) {
     let entry = LogEntry(
       ts: BackendClient.isoNow(), level: level, source: source, event: event, message: message, data: data)
-    NSLog("[Sidekick] %@ %@/%@ %@", level, source, event, message)
+    // The iPhone's system log gets the event only. The message can carry details that
+    // "forget" must be able to remove, and nothing can be deleted from the system log.
+    NSLog("[Sidekick] %@ %@/%@", level, source, event)
     recent.append(entry)
     if recent.count > Self.keepRecent { recent.removeFirst(recent.count - Self.keepRecent) }
     unsent.append(entry)
     if unsent.count > Self.keepUnsent { unsent.removeFirst(unsent.count - Self.keepUnsent) }
     if level == "error" || unsent.count >= 25 { Task { await flush() } }
+  }
+
+  /// "Forget that": drops the lines about these commands, sent or not. The backend deletes
+  /// its copies itself.
+  func forget(ids: Set<String>) {
+    let about: (LogEntry) -> Bool = { entry in
+      if ids.contains(entry.message) { return true }
+      if let id = entry.data["id"] { return ids.contains(id) }
+      return false
+    }
+    recent.removeAll(where: about)
+    unsent.removeAll(where: about)
+  }
+
+  /// "Forget today" and "forget everything": drops every line held on the phone.
+  func forgetAll() {
+    recent.removeAll()
+    unsent.removeAll()
   }
 
   func flush() async {
@@ -41,7 +61,8 @@ final class RemoteLogger: ObservableObject {
     let batch = Array(unsent.prefix(200))
     do {
       try await client.sendLogs(batch)
-      unsent.removeFirst(min(batch.count, unsent.count))
+      // By value, not by position: a forget may have removed lines while this was being sent.
+      unsent.removeAll { batch.contains($0) }
     } catch {
       // Keep them for the next try. Not logged, or a dead backend would log about itself forever.
     }

@@ -120,11 +120,18 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
         if not k or k in have:
             continue
         have.add(k)
-        capture = next((c for c in item.capture_ids if c in known_ids), None)
+        sources = [c for c in item.capture_ids if c in known_ids]
         conn.execute(
-            "INSERT INTO reminders (capture_id, source, kind, text, due, created_at)"
-            " VALUES (?, 'brain', ?, ?, ?, ?)",
-            (capture, item.kind, item.text.strip(), item.due, now_iso()),
+            "INSERT INTO reminders (capture_id, source, kind, text, due, created_at,"
+            " sources_json) VALUES (?, 'brain', ?, ?, ?, ?, ?)",
+            (
+                sources[0] if sources else None,
+                item.kind,
+                item.text.strip(),
+                item.due,
+                now_iso(),
+                json.dumps(sources),
+            ),
         )
         added += 1
     conn.commit()

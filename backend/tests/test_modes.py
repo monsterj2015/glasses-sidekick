@@ -537,7 +537,8 @@ def test_forget_that_removes_the_last_capture_and_its_photo(deps, fake, photo):
     path = forget.image_file(deps.conn, deps.settings, first.data["capture_id"])
     assert path is not None and path.is_file()
     r = say(deps, "forget that")
-    assert r.speech == "Forgotten." and r.data["forgot_id"] == first.data["capture_id"]
+    assert r.speech.startswith("Forgot the receipt from ") and r.speech.endswith("and its photo.")
+    assert r.data["forgot_id"] == first.data["capture_id"]
     assert not path.exists()
     for table in ("receipts", "receipt_items"):
         assert deps.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
