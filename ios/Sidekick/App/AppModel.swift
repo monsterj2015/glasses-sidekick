@@ -1014,7 +1014,7 @@ final class AppModel: ObservableObject {
 
   /// Settings: learn which gyroscope axis a nod or a shake moves, by watching one.
   func learnAxis(for gesture: HeadGesture) async -> String {
-    guard flags.headGestures, controls.healthy(for: flags) else {
+    guard flags.headGestures, controls.healthy(for: flags, needs: inputNeeds) else {
       return "Head gestures aren't running. Turn the switch on and connect the glasses first."
     }
     guard let axis = await controls.learnAxis() else {
