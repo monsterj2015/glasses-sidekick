@@ -131,6 +131,8 @@ final class SidekickUITests: XCTestCase {
     glasses = try await mockClient.kit.pairGlasses()
     try await glasses.powerOn()
     try await glasses.don()
+    try await glasses.services.camera.setCameraFeed(resourceName: "plant", ext: "mp4")
+    try await glasses.services.camera.setCapturedImage(resourceName: "mock_receipt", ext: "png")
     XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
     try await glasses.services.input.capture(pressType: .shortPress)
     XCTAssertTrue(
@@ -149,6 +151,8 @@ final class SidekickUITests: XCTestCase {
     glasses = try await mockClient.kit.pairGlasses()
     try await glasses.powerOn()
     try await glasses.don()
+    try await glasses.services.camera.setCameraFeed(resourceName: "plant", ext: "mp4")
+    try await glasses.services.camera.setCapturedImage(resourceName: "mock_receipt", ext: "png")
     XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
 
     app.tabBars.buttons["Settings"].tap()
