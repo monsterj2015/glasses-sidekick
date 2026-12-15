@@ -13,9 +13,15 @@ from .db import connect
 
 
 def _real_deps(settings: Settings, check_models: bool = False):
-    from .claude_client import AnthropicBackend
+    from .claude_client import AnthropicBackend, price_for
     from .pipeline import build_deps
 
+    unpriced = [
+        m for m in (settings.fast_model, settings.smart_model) if not price_for(m, settings.prices)
+    ]
+    if unpriced:
+        # Without a price the budget guard cannot count the spending, so nothing is called.
+        sys.exit(f"No price is configured for: {', '.join(unpriced)}. Add it in config.py.")
     backend = AnthropicBackend()
     if check_models:
         missing = backend.check_models([settings.fast_model, settings.smart_model])

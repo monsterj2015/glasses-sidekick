@@ -135,7 +135,7 @@ def _handle(
         return Reply("I couldn't open that photo.", "The image file could not be read.")
 
     spans.mark("image")
-    before = budget.status(conn, settings.monthly_budget_usd)
+    before = budget.status(conn, settings)
     # "Forget everything" asked "are you sure?". Only a plain yes, said next, answers it;
     # any other command drops the question.
     pending = forget.confirm_pending(conn)
@@ -157,7 +157,10 @@ def _handle(
 
     image_path = None
     news = ""
-    if before.blocked and not (mode.essential or mode.free(transcript)):
+    if before.hard and not mode.free(transcript):
+        # 120% of a cap: essentials stop too. This is the ceiling on receipts.
+        reply = Reply(before.hard_refusal(), before.hard_refusal(), {"refused": "budget"})
+    elif before.blocked and not (mode.essential or mode.free(transcript)):
         reply = Reply(before.refusal(), before.refusal(), {"refused": "budget"})
     else:
         if images:
@@ -225,7 +228,7 @@ def _handle(
                     reply.speech = f"{news} {reply.speech}"
                     reply.display = f"{news}\n\n{reply.display}"
 
-    after = budget.status(conn, settings.monthly_budget_usd)
+    after = budget.status(conn, settings)
     reply.data = {
         "capture_id": capture_id,
         "mode": mode_name,

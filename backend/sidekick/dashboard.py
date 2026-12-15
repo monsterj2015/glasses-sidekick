@@ -160,8 +160,9 @@ def timeline_rows(conn, q: str = "", limit: int = 100) -> list[dict]:
     return out
 
 
-def usage_summary(conn, cap: float) -> dict:
-    month = budget.status(conn, cap)
+def usage_summary(conn, settings) -> dict:
+    month = budget.status(conn, settings)
+    cap = settings.monthly_budget_usd
     since = (datetime.now(UTC) - timedelta(days=14)).isoformat(timespec="seconds")
     days = conn.execute(
         "SELECT substr(ts, 1, 10) AS day, COUNT(*) AS calls, SUM(cost_usd) AS cost,"
@@ -178,7 +179,8 @@ def usage_summary(conn, cap: float) -> dict:
     return {
         "month": month,
         "percent": min(100, round(100 * month.spent_usd / cap)) if cap else 0,
-        "today": budget.today_spend(conn),
+        "today": month.today_usd,
+        "daily_cap": month.daily_cap_usd,
         "days": days,
         "purposes": purposes,
     }
@@ -420,7 +422,7 @@ def create_dashboard(deps: Deps) -> APIRouter:
     @router.get("/usage", response_class=HTMLResponse, dependencies=auth)
     def usage(request: Request):
         with deps.lock:
-            summary = usage_summary(conn, deps.settings.monthly_budget_usd)
+            summary = usage_summary(conn, deps.settings)
             recent = [r for r in timeline_rows(conn, limit=200) if r["cost"]][:30]
         return page(
             request,

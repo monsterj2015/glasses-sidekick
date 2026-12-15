@@ -38,6 +38,8 @@ DEFAULT_PRICES: dict[str, Price] = {
 class Settings:
     bearer_token: str = ""
     monthly_budget_usd: float = 15.0
+    # A bad day (a retry storm, a loop) stops here instead of eating the month. 0 turns it off.
+    daily_budget_usd: float = 1.50
     fast_model: str = "claude-haiku-5-5"  # routing and quick looks
     smart_model: str = "claude-sonnet-5-5"  # receipts, shopping, plants, pets
     data_dir: Path = REPO_ROOT / "data"
@@ -79,6 +81,9 @@ def load_settings(env_file: Path | None = None) -> Settings:
         bearer_token=os.environ.get("SIDEKICK_BEARER_TOKEN", ""),
         monthly_budget_usd=float(
             os.environ.get("SIDEKICK_MONTHLY_BUDGET_USD", defaults.monthly_budget_usd)
+        ),
+        daily_budget_usd=float(
+            os.environ.get("SIDEKICK_DAILY_BUDGET_USD", defaults.daily_budget_usd)
         ),
         fast_model=os.environ.get("SIDEKICK_FAST_MODEL", defaults.fast_model),
         smart_model=os.environ.get("SIDEKICK_SMART_MODEL", defaults.smart_model),

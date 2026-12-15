@@ -17,7 +17,9 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 @pytest.fixture
 def settings(tmp_path) -> Settings:
-    return Settings(bearer_token="test-token", data_dir=tmp_path / "data")
+    # The daily cap is off here so tests of the monthly budget can spend freely; it has
+    # its own tests.
+    return Settings(bearer_token="test-token", data_dir=tmp_path / "data", daily_budget_usd=0)
 
 
 @pytest.fixture

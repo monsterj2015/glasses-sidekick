@@ -344,13 +344,13 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     @app.get("/v1/status", dependencies=auth)
     def status() -> dict:
         with deps.lock:
-            month = budget.status(deps.conn, deps.settings.monthly_budget_usd)
-            today = budget.today_spend(deps.conn)
+            month = budget.status(deps.conn, deps.settings)
         return {
             "version": __version__,
-            "spend_today_usd": round(today, 4),
+            "spend_today_usd": round(month.today_usd, 4),
             "spend_month_usd": round(month.spent_usd, 4),
             "budget_usd": month.cap_usd,
+            "daily_budget_usd": month.daily_cap_usd,
         }
 
     from .dashboard import create_dashboard

@@ -2,7 +2,8 @@
 {% block title %}Usage · Sidekick{% endblock %}
 {% block main %}
 <h1>Budget</h1>
-<p><strong>{{ month.spent_usd | usd }}</strong> of ${{ "%.0f" | format(month.cap_usd) }} used this month ({{ percent }}%). Today: {{ today | usd }}.</p>
+<p><strong>{{ month.spent_usd | usd }}</strong> of ${{ "%.0f" | format(month.cap_usd) }} used this month ({{ percent }}%). Today: {{ today | usd }}{% if daily_cap %} of a ${{ "%.2f" | format(daily_cap) }} daily limit{% endif %}.</p>
+<p class="dim">At a limit, only essentials such as receipts and notes still run. At 120% of a limit everything that costs money stops.</p>
 <div class="bar {{ 'over' if month.blocked else ('warn' if month.warn else '') }}"><div style="width: {{ percent }}%"></div></div>
 <p class="dim">At 80% replies carry a warning. At 100% only free commands and receipts still run. Photos are deleted after {{ retention_days }} days; what was read from them stays.</p>
 

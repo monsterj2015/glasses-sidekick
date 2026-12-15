@@ -16,6 +16,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
 
+from . import budget
 from .config import Price, Settings
 from .db import now_iso
 from .images import EncodedImage
@@ -101,7 +102,25 @@ def price_for(model: str, prices: dict[str, Price]) -> Price | None:
 # The web search tool is billed per search on top of tokens.
 WEB_SEARCH_USD = 0.01
 MAX_WEB_SEARCHES = 3
+MAX_CONTINUATIONS = 3
 BATCH_DISCOUNT = 0.5
+
+
+def dearest(prices: dict[str, Price]) -> Price:
+    """The most expensive known price. A model with no price of its own is costed at this,
+    so the budget guard over-counts instead of counting nothing."""
+    return max(prices.values(), key=lambda p: (p.output, p.input))
+
+
+def total(usages: list[Usage]) -> Usage:
+    """Tokens and searches over every response of one call, continuations included."""
+    return Usage(
+        input_tokens=sum(u.input_tokens for u in usages),
+        output_tokens=sum(u.output_tokens for u in usages),
+        cache_write_tokens=sum(u.cache_write_tokens for u in usages),
+        cache_read_tokens=sum(u.cache_read_tokens for u in usages),
+        web_searches=sum(u.web_searches for u in usages),
+    )
 
 
 def cost_of(usage: Usage, price: Price | None, discount: float = 1.0) -> float:
@@ -193,6 +212,7 @@ class AnthropicBackend:
         else:
             messages = self._client.messages
 
+        earlier: list[Usage] = []
         try:
             if schema is not None and on_text is not None and not web_search:
                 # Streaming: the same structured answer, but its text arrives piece by piece.
@@ -206,9 +226,11 @@ class AnthropicBackend:
             else:
                 response = messages.create(**kwargs)
                 # A long search can stop part-way; sending the turn back makes it continue.
-                for _ in range(3):
+                # Every one of these is a billed request, so each one's usage is kept.
+                for _ in range(MAX_CONTINUATIONS):
                     if response.stop_reason != "pause_turn":
                         break
+                    earlier.append(_usage(response.usage))
                     kwargs["messages"] = [
                         *kwargs["messages"],
                         {"role": "assistant", "content": response.content},
@@ -230,7 +252,7 @@ class AnthropicBackend:
         except anthropic.APIConnectionError as e:
             raise ClaudeError("I couldn't reach Claude. Check the PC's internet.") from e
 
-        usage = _usage(response.usage)
+        usage = total([*earlier, _usage(response.usage)])
         refused = response.stop_reason == "refusal"
         truncated = response.stop_reason == "max_tokens"
         ok = not refused and not truncated
@@ -320,9 +342,11 @@ class Claude:
         on_text: Callable[[str], None] | None = None,
     ) -> ClaudeReply:
         """One request. Raises ClaudeError if there is no usable answer."""
+        model = self.settings.model_for(tier)
+        self._check(model)
         extra = {"on_text": on_text} if on_text is not None else {}
         reply = self.backend.complete(
-            model=self.settings.model_for(tier),
+            model=model,
             system=system,
             text=text,
             images=images or [],
@@ -355,8 +379,10 @@ class Claude:
         max_tokens: int = 8000,
         effort: str = "medium",
     ) -> str:
+        model = self.settings.model_for(tier)
+        self._check(model)
         return self.backend.submit_batch(
-            model=self.settings.model_for(tier),
+            model=model,
             system=system,
             text=text,
             schema=schema,
@@ -374,12 +400,30 @@ class Claude:
         cost = self._log(reply, purpose, None, discount=BATCH_DISCOUNT)
         return ClaudeReply(model=reply.model, usage=reply.usage, parsed=reply.parsed, cost_usd=cost)
 
+    def _check(self, model: str) -> None:
+        """Refuse a call the budget guard could not count, or that is past the hard stop.
+
+        This runs before every single request, so a mode that makes several calls, or a
+        command that is retried again and again, is stopped part-way too.
+        """
+        if price_for(model, self.settings.prices) is None:
+            raise ClaudeError(
+                "I don't know what that Claude model costs, so I won't call it. "
+                "Check the model name and the price list on the backend.",
+                f"no price configured for model {model}",
+            )
+        state = budget.status(self.conn, self.settings)
+        if state.hard:
+            raise ClaudeError(state.hard_refusal(), "hard budget stop")
+
     def _log(
         self, reply: ClaudeReply, purpose: str, capture_id: str | None, discount: float = 1.0
     ) -> float:
-        # If a fallback model answered, this prices the whole call at that model's rate,
-        # which is close enough for a budget guard.
-        cost = cost_of(reply.usage, price_for(reply.model, self.settings.prices), discount)
+        # The model that answered can differ from the one asked for (a fallback). If it has
+        # no price of its own it is costed at the dearest known rate: over-counting is safe,
+        # counting nothing would switch the guard off.
+        price = price_for(reply.model, self.settings.prices) or dearest(self.settings.prices)
+        cost = cost_of(reply.usage, price, discount)
         self.conn.execute(
             "INSERT INTO usage (ts, capture_id, purpose, model, input_tokens, output_tokens,"
             " cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?,?,?,?,?,?,?,?,?)",

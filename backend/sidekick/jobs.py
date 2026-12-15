@@ -20,7 +20,7 @@ def run_once(deps: Deps) -> dict:
         done["photos_deleted"] = forget.run_retention(deps.conn, deps.settings)
         try:
             done["findings"] = brain_job.collect(deps.conn, deps.claude)
-            over = budget.status(deps.conn, deps.settings.monthly_budget_usd).blocked
+            over = budget.status(deps.conn, deps.settings).blocked
             has_data = deps.conn.execute("SELECT 1 FROM captures LIMIT 1").fetchone() is not None
             # The review is not essential, so it stops when the monthly budget is used up.
             if has_data and not over and brain_job.due_tonight(deps.conn):
