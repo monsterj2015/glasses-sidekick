@@ -22,6 +22,7 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m sidekick eval receipts    # real-model accuracy check, about 5 cents; never in CI
 .venv\Scripts\python -m sidekick eval router      # routing check, under a cent (eval brain: about a cent)
 .venv\Scripts\python -m sidekick eval photos      # my own photos in data\eval_photos through the real model; a few cents
+.venv\Scripts\python -m sidekick eval latency     # reply speed, old way against new, real model and voice; under a cent
 .venv\Scripts\python -m sidekick brain digest     # what the nightly review would send; free
 .venv\Scripts\python -m sidekick retention --dry-run
 .venv\Scripts\python -m sidekick voice setup      # one time: download the Kokoro speech model (340 MB)

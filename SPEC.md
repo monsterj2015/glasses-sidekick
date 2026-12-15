@@ -47,7 +47,13 @@ iPhone app (Swift + SwiftUI): the glasses' eyes, ears and voice. Keep it THIN: m
 - Camera rule: low-res stream frames for quick looks and memory snaps; standalone high-quality photo for receipts, labels and barcodes (stop the stream first).
 - Blur faces on-device (Apple Vision) before any image is stored or uploaded.
 - Speak replies through the glasses. The backend makes the audio with Kokoro TTS (local and free) and returns it with the reply; the app plays it. When there is no backend audio (offline, or Kokoro not set up) the app uses AVSpeechSynthesizer with the best installed Premium or Enhanced en-US voice. Settings has a voice picker. Show full text, photo and links on the phone.
-- Say "On it" within 1 second of a command. Offline queue: keep captures and retry when the backend is reachable.
+- Acknowledge a command at once: a tick when the talk button goes down and another when it is let go (these replaced the spoken "On it", which delayed the reply). Offline queue: keep captures and retry when the backend is reachable.
+- Speed: the goal is the first spoken word about 1.5 seconds after a quick question.
+  - The reply is streamed: the backend sends each sentence with its audio as soon as it exists, and the app plays them in order. The first sentence is kept very short so it can be spoken while the rest is written.
+  - Pressing the talk button starts the glasses' camera and opens the connection, so the photo is ready when the button is let go. The capture LED is on from the press, as for any capture.
+  - The backend's keyword rules are also applied on the phone. A command that needs no photo takes none; a quick look sends a small photo (the backend reads quick looks at 768 px); receipts and labels stay full size.
+  - A plain question about what is in view ("what is this?") goes straight to ask mode on the fast model, with no routing call.
+  - Every command records how long each stage took, on the phone and on the backend. The dashboard's Speed page shows them.
 - Remote logs: the app sends structured logs, every DAT state change and every error to the backend, so you can debug from my PC without Xcode. Add a `python -m sidekick logs --follow` command.
 - Status screen: connection, session state, battery/thermal warnings, last error, today's API spend, build number and days left before the signature expires.
 - First launch asks for the backend URL and bearer token and keeps them in the Keychain. No secrets are compiled into the app.

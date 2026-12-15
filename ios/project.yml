@@ -28,6 +28,7 @@ targets:
     platform: iOS
     sources:
       - path: Sidekick
+      - path: Shared
     settings:
       base:
         # Must stay identical in Meta's Developer Center, the app and Sideloadly (SPEC section 0).
@@ -35,6 +36,8 @@ targets:
         INFOPLIST_FILE: Sidekick/Info.plist
         GENERATE_INFOPLIST_FILE: NO
     dependencies:
+      # The Lock Screen card (a trial). CI also builds an .ipa without it.
+      - target: SidekickWidget
       - package: MetaWearablesDAT
         product: MWDATCore
       - package: MetaWearablesDAT
@@ -46,6 +49,21 @@ targets:
         product: MWDATInputs
       - package: MetaWearablesDAT
         product: MWDATMotion
+
+  # Draws the glance Live Activity. An extension is a second signed target, with its own
+  # App ID under free signing.
+  SidekickWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: SidekickWidget
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.collan.sidekick.widget
+        INFOPLIST_FILE: SidekickWidget/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        SKIP_INSTALL: YES
 
   SidekickTests:
     type: bundle.unit-test

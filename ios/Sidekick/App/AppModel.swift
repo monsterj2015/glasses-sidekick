@@ -114,6 +114,16 @@ final class AppModel: ObservableObject {
   @Published private(set) var backendStatus: BackendStatus?
   @Published private(set) var lastError: String?
   @Published var attachPhoto = true
+  /// Trial: show glance replies on the Lock Screen as a Live Activity. Off by default.
+  @Published var lockScreenGlance = UserDefaults.standard.bool(forKey: "flag.lockScreenGlance") {
+    didSet {
+      UserDefaults.standard.set(lockScreenGlance, forKey: "flag.lockScreenGlance")
+      if !lockScreenGlance { Task { await lockScreen.clear() } }
+    }
+  }
+  /// Why the last Lock Screen card could not be shown, if it could not.
+  @Published private(set) var lockScreenNote = ""
+  private let lockScreen = LockScreenCard()
   /// Voices the backend can speak with. Empty when it has no voice set up.
   @Published private(set) var voices: [VoiceList.Option] = []
   /// The chosen backend voice. Empty means the backend's default.
@@ -485,6 +495,15 @@ final class AppModel: ObservableObject {
         $0.cost = reply.data.cost_usd
       }
       Log.info("command", "reply", reply.speech, ["id": command.id, "mode": reply.data.mode ?? ""])
+      if lockScreenGlance, reply.data.mode == "glance" {
+        let why = await lockScreen.show(title: command.transcript, body: reply.display)
+        lockScreenNote = why ?? "Shown on the Lock Screen."
+        if let why {
+          Log.error("glance", "lock_screen_failed", why, ["id": command.id])
+        } else {
+          Log.info("glance", "lock_screen_shown", "", ["id": command.id])
+        }
+      }
       // The sentences were said as they arrived. They are kept so "repeat" can say them again.
       let pieces = arriving.isEmpty ? [Speaker.Piece(wav: nil, text: reply.speech)] : arriving
       let unsaid = arriving.isEmpty

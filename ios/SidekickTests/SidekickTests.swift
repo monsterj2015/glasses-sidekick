@@ -530,4 +530,14 @@ final class SidekickTests: XCTestCase {
     XCTAssertLessThan(press.reduce(0) { $0 + $1.seconds }, 0.1)
     XCTAssertLessThan(release.reduce(0) { $0 + $1.seconds }, 0.15)
   }
+
+  // MARK: - Lock Screen card
+
+  func testLockScreenCardTextIsCutToFit() {
+    let state = GlanceAttributes.state(title: "  show me my shopping list ", body: String(repeating: "milk, ", count: 100))
+    XCTAssertEqual(state.title, "show me my shopping list")
+    XCTAssertEqual(state.body.count, 300)
+    XCTAssertTrue(state.body.hasSuffix("\u{2026}"))
+    XCTAssertEqual(GlanceAttributes.cut("short", to: 60), "short")
+  }
 }

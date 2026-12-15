@@ -129,6 +129,15 @@ struct SettingsView: View {
           Text("Control Sidekick without speaking: hand signs, the capture button, the touchpad, a nod or a head shake. Choose what each one does. Experimental, and off until you turn it on.")
         }
         Section {
+          Toggle("Show glances on the Lock Screen", isOn: $model.lockScreenGlance)
+            .accessibilityIdentifier("lock_screen_glance")
+          if !model.lockScreenNote.isEmpty {
+            Text(model.lockScreenNote).font(.footnote).foregroundStyle(.secondary)
+          }
+        } footer: {
+          Text("A trial. After a \"show me\u{2026}\" command the answer also appears on the Lock Screen for 15 minutes. It needs the build that includes the widget.")
+        }
+        Section {
           Toggle("See through the phone's camera", isOn: $mock.liveCamera)
           if !mock.liveCamera {
             PhotosPicker("Choose what the mock glasses see", selection: $picked, matching: .images)

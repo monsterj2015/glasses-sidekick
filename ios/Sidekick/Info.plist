@@ -60,6 +60,8 @@
 		<string>bluetooth-peripheral</string>
 		<string>audio</string>
 	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
 	<string>Needed to connect to your Meta glasses.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>

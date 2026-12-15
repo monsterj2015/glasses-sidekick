@@ -7,7 +7,8 @@
 - Silent controls are built behind feature flags (all off by default): a context-sensitive mapping stored on the backend, editable in the app (Settings > Controls) and on the dashboard. Proven on mock glasses in CI for the capture button; everything about real glasses and real hands is untested. See "Silent controls" under Done and the list just below.
 - "Save that" now keeps the audio clip as well as the text, on the backend side. The phone does not record or send a clip yet, because the listening pipeline is not built.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
-- Real-model spend on checks so far: about 7 cents in total (limit: $1).
+- The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
+- Real-model spend on checks so far: about 8 cents in total (limit: $1).
 
 ## Waiting on Collan
 
@@ -37,7 +38,7 @@ Silent controls, to test on real glasses and with real hands (each has its own s
 Decided on 2026-12-15 (these were the open questions):
 
 - **Lyrics: skipped for now.** "Show me the lyrics" keeps replying that it isn't set up.
-- **Lock Screen Live Activity: try it.** Not started yet. It needs a widget extension with a second App ID; if Sideloadly can't sign it, I log that and move on.
+- **Lock Screen Live Activity: built, needs your sideload to prove it.** The app now contains a widget extension (`com.collan.sidekick.widget`), which is a second App ID under free signing. I can't test signing from here. Sideload `builds\Sidekick-unsigned.ipa` as usual. If Sideloadly reports an error about the extension or an App ID, sideload `builds\Sidekick-unsigned-nowidget.ipa` instead (the same app without the widget) and send me Sideloadly's message; I then log it as not possible and leave it. If it installs: Settings > turn on **Show glances on the Lock Screen**, send `show me my shopping list`, lock the phone, and tell me whether the card is there.
 - **"Save that" keeps the audio too.** Done on the backend; see Done.
 - **Real-photo check: yes.** The command is ready. Take these five photos with your phone, with no people in them (the PC does not blur faces; the phone app does), and put them in `data\eval_photos\` with these names:
   1. `fridge.jpg`: your open fridge, straight on, shelves visible.
@@ -50,6 +51,39 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Latency pass (2026-12-15)
+
+Measured on the PC with the real model and the real voice (`python -m sidekick eval latency`, 5 runs each, "what is this?" with a photo, milliseconds from the command arriving at the PC, medians):
+
+| | mode known | first sentence known | first audio ready | all audio ready |
+|---|---|---|---|---|
+| Before | 864 | 2737 | 7316 | 7316 |
+| After | 3 | 973 | 1472 | 1597 |
+
+"After" ranged from 1109 to 1560 ms over the five runs. This is the PC's share only. The three measuring runs cost 0.8 cents together.
+
+Where the time went, and what changed:
+- The routing call cost about 0.8 s. A plain question about what is in view now goes straight to ask mode. Other commands with no keyword still use the routing call.
+- The app waited for the whole answer (2.7 s). The answer is now streamed and the first sentence is known after about 1 s.
+- Kokoro was the biggest part: it needs about a third of the audio's length to make it, and it made the whole reply (4.5 s for a typical two-sentence answer) before anything played. Now it makes one sentence at a time, the model is asked to open with a sentence of five words or fewer, and a long opening sentence is cut at a comma. The first piece takes about 0.5 s.
+- Quick-look photos are read at 768 px instead of 1024 px.
+- Kokoro is loaded when the server starts, and the server keeps the phone's connection open for 120 s instead of 5 s.
+
+Built on the backend: `POST /v1/command/stream` (one line of JSON per sentence with its audio, then the whole reply), `GET /v1/router` (the photo rules for the phone), stage timings on every command, the dashboard's **Speed** page, and `eval latency`.
+
+Built in the app (compiled and unit-tested in CI, never run on a phone):
+- The reply plays a sentence at a time as it arrives, and its text fills in on screen.
+- Pressing the talk button plays a tick, opens the connection and starts the mock glasses' camera. Letting go plays a second tick. The spoken "On it" is gone.
+- The phone applies the backend's rules itself: no photo for commands that need none, a 1024 px photo for quick-look modes, 1600 px when the backend still has to choose the mode, full size for receipts and labels.
+- Push-to-talk used to wait a fixed 0.7 s after the button was let go. It now stops as soon as the recognizer has its final words.
+- The phone logs press, release, photo, upload, first reply line, first audio and end of playback for every command. They show on the Speed page next to the backend's stages.
+
+Not done, and why:
+- No measurement from button press to first sound. It needs the phone; step 6 of the manual test below reads it off the Speed page. The 1.5 s goal is met for the PC's share only, and the phone adds the photo, the upload and the trip back.
+- The camera warm-up only exists for mock glasses. Real glasses get it with Phase 3. The phone camera screen needs a tap on its shutter, so there is nothing to warm up.
+- Kokoro runs on the CPU. This PC has an NVIDIA GPU that could make audio several times faster, but that means swapping a dependency (`onnxruntime-gpu`), so I left it until the phone numbers show whether it is needed.
+- Tailscale: `tailscale ping` to the phone reported a direct path, not a relay (DERP). The one ping took 106 ms, which is slow for a direct path; the phone may have been asleep or on mobile data. Worth repeating on home Wi-Fi.
 
 ### Silent controls and "save that" audio (2026-12-15)
 
@@ -131,10 +165,21 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 
 1. Collan: the combined manual test below.
 2. Collan: the "Waiting on Collan" list above.
-3. The latency pass (asked for on 2026-12-15, not started): timing per stage, streaming replies sentence by sentence, on-device routing to skip the photo, earcons, and a before/after measurement.
-4. The Lock Screen Live Activity trial.
+3. Collan: the latency check on the phone (in "Latency manual test" below), so the phone's share is measured.
+4. Collan: the Lock Screen Live Activity sideload trial (under "Waiting on Collan").
 5. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
+
+## Latency manual test
+
+Needs the new build (see "Current state" for the run number) and the server restarted (`.venv\Scripts\python -m sidekick serve`).
+
+1. On the PC, open the dashboard and click **Speed**. It says there are no timed commands yet.
+2. On the phone, set **Photo from** to **Mock glasses**. Hold the talk button, say "what is this", let go. Expect a tick on press, a tick on release, and the answer starting within about 2 seconds, one sentence after another.
+3. Hold the button and say "how many calories are in a banana". Expect an answer with no photo in the history row.
+4. Type `log this receipt` and tap **Send**. Expect one tick, then the usual receipt reply.
+5. Optional, needs the "Capture button and touchpad" switch on in Settings > Controls: under the list of inputs to try on mock glasses, tap **Touchpad: Double tap**. Expect the whole last reply again, every sentence.
+6. Refresh **Speed** on the PC. Each command has a row; tell me the numbers in the "first audio" column. That is the time from press to first sound.
 
 ## Combined manual test (2026-12-15)
 
@@ -240,6 +285,13 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 - PRIVATE.md still lacks the iPhone model.
 
 ## Decisions
+
+- 2026-12-15, latency pass, my choices:
+  - A tick on press and on release replaces the spoken "On it". Saying it took half a second and would have delayed the first sentence. SPEC section 3 is changed to match.
+  - "What is this?"-style questions (a question word followed by this, that, these or those) skip the routing call. A keyword rule still wins, so "is this a good price?" goes to compare. The risk is a question that should have gone to another mode and has no keyword; the routing check's phrases showed one ("what do other shops charge for this", which already missed the compare keywords).
+  - The camera starts on press even though some commands turn out to need no photo. The LED shows it, and the stream is closed straight away when no photo is needed. No frame is kept.
+  - When no keyword rule matches, the phone sends a 1600 px photo: small enough to upload quickly, large enough that a receipt still reads if the backend routes there.
+  - The streamed command runs to the end on the backend even if the phone hangs up, so a retry with the same ID gets the stored reply and nothing runs twice.
 
 - 2026-12-15, from Collan: "save that" keeps the audio clip too (this reverses the text-only decision below). Clips go under `data/audio/`, follow the 30-day retention, are playable on the dashboard and are covered by the forget commands. Audio is never sent to Claude; a rich on-device transcript is.
 - 2026-12-15, silent controls, my choices:

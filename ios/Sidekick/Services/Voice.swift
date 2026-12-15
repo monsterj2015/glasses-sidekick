@@ -1,9 +1,6 @@
 import AVFoundation
 import Speech
 
-/// Plays replies. The backend makes the audio (Kokoro, on the PC); when there is none,
-/// for example offline, the phone's own best voice speaks the text instead.
-/// Sound comes from the phone speaker for now; routing to the glasses comes in Phase 3.
 /// Tells the speaker when one piece of speech has ended, so the next can start.
 @MainActor
 private final class PlaybackEnds: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
@@ -20,6 +17,9 @@ private final class PlaybackEnds: NSObject, AVAudioPlayerDelegate, AVSpeechSynth
   }
 }
 
+/// Plays replies. The backend makes the audio (Kokoro, on the PC); when there is none,
+/// for example offline, the phone's own best voice speaks the text instead.
+/// Sound comes from the phone speaker for now; routing to the glasses comes in Phase 3.
 @MainActor
 final class Speaker {
   /// Phrases the app says on its own. Their audio is fetched once per voice and kept.

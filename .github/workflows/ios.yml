@@ -76,13 +76,21 @@ jobs:
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Sidekick-unsigned.ipa" Payload)
-          ls -lh "$GITHUB_WORKSPACE/Sidekick-unsigned.ipa"
+          echo "Extensions: $(ls "$APP/PlugIns" 2>/dev/null | tr '\n' ' ')"
+          test -d "$APP/PlugIns/SidekickWidget.appex"
+          # The same app without the Lock Screen widget extension, in case free signing
+          # cannot sign a second target. Everything else works without it.
+          rm -rf "$RUNNER_TEMP/ipa/Payload/Sidekick.app/PlugIns"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Sidekick-unsigned-nowidget.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE"/Sidekick-unsigned*.ipa
 
       - name: Upload the .ipa
         uses: actions/upload-artifact@v7
         with:
           name: Sidekick-unsigned-ipa
-          path: Sidekick-unsigned.ipa
+          path: |
+            Sidekick-unsigned.ipa
+            Sidekick-unsigned-nowidget.ipa
           retention-days: 3
           if-no-files-found: error
 
