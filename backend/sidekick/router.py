@@ -28,6 +28,22 @@ QUICK_ASK = (
     r"\b(?:this|that|these|those)\b|\bwhat am i (?:looking at|holding|seeing)\b"
 )
 
+# Words that mean a question with "this" in it may still belong to another mode ("what do other
+# shops charge for this" is a price check). With one of these the shortcut stands aside and the
+# routing model decides, as it did before the shortcut existed.
+NOT_QUICK = (
+    r"\b(?:prices?|costs?|charges?|cheap(?:er|est)?|deals?|worth|shops?|stores?|sells?|"
+    r"remember|where|receipts?|plants?|pets?|dog|cat|inventory|lists?|save|log)\b"
+)
+
+
+def quick_ask(transcript: str) -> bool:
+    return bool(
+        re.search(QUICK_ASK, transcript, re.IGNORECASE)
+        and not re.search(NOT_QUICK, transcript, re.IGNORECASE)
+    )
+
+
 # Words that mean the question is about something in view. A command that matches no keyword
 # rule is only given a photo if it has one of these: "what is this?" does, "how many calories
 # are in a banana?" does not. Skipping the photo saves the slowest step of a command.
@@ -108,7 +124,7 @@ def route(
     hit = match_keywords(transcript, modes)
     if hit:
         return hit
-    if shortcut and DEFAULT_MODE in modes and re.search(QUICK_ASK, transcript, re.IGNORECASE):
+    if shortcut and DEFAULT_MODE in modes and quick_ask(transcript):
         return DEFAULT_MODE
     # With only one candidate there is nothing to decide, so don't pay for a call.
     if not transcript or not allow_model or len(modes) < 2:

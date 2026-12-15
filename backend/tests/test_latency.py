@@ -295,3 +295,25 @@ def test_latency_check_times_both_ways_without_touching_real_data(settings, fake
     assert voice.spoken.count((ANSWER.speech, None)) == 2
     assert voice.spoken.count(("That's a monstera.", None)) == 2
     assert not settings.data_dir.exists()
+
+
+def test_the_quick_question_shortcut_stands_aside_for_other_modes_words(deps, fake, photo):
+    """Found by the routing check: "what do other shops charge for this" is a price check, but
+    the shortcut sent it to ask because it has a question word and "this"."""
+    from sidekick import router
+
+    assert router.quick_ask("what is this?")
+    assert router.quick_ask("what does that sign say")
+    for question in (
+        "what do other shops charge for this",
+        "how much does this cost elsewhere",
+        "where did I put that",
+        "what plant is this",
+    ):
+        assert not router.quick_ask(question), question
+    # With the shortcut aside, the routing model is asked, as before the shortcut existed.
+    from .test_core import intent
+
+    fake.answers = [intent("compare")]
+    assert router.route("what do other shops charge for this", deps.claude) == "compare"
+    assert len(fake.calls) == 1
