@@ -2,7 +2,7 @@
 
 ## Current state (2026-12-15)
 
-- Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49480543411.
+- Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - Real-model spend on checks so far: about 7 cents in total (limit: $1).
@@ -106,7 +106,7 @@ Steps 1 to 4 are on the PC and cost nothing. Step 5 is on the iPhone and costs a
    Every one should show `Cost: $0.0000`.
 3. Dashboard. Start the backend with `.venv\Scripts\python -m sidekick serve` (it should print "Reply audio: Kokoro, default voice af_heart"). Open http://127.0.0.1:8787/ and sign in with the token from `.env`. Check: the timeline shows step 2's commands and the search box finds "passport"; Receipts has your earlier receipts and **Download as CSV** opens in Excel; Inventory shows the shopping list and the passport; Reminders shows "Call mom" and its **Done** button removes it; Usage shows this month's spend.
 4. Forget. On the timeline, press **Forget** on the passport row and confirm. Then run `.venv\Scripts\python -m sidekick say "where is my passport"` in a second window: "I don't have a spot saved for passport."
-5. iPhone. Download the new build with `gh run download 49480543411 --name Sidekick-unsigned-ipa --dir builds` (delete the old `builds\Sidekick-unsigned.ipa` first) and sideload it. With `serve` and `tailscale serve --bg 8787` running:
+5. iPhone. Download the new build with `gh run download 49484653038 --name Sidekick-unsigned-ipa --dir builds` (delete the old `builds\Sidekick-unsigned.ipa` first) and sideload it. With `serve` and `tailscale serve --bg 8787` running:
    - **Photo from: Mock glasses**, type `log this receipt`, Send. The photo shown should be the sample receipt, not your desk, and the reply should be spoken in the new voice.
    - Hold **Hold to talk**, say "what is the tallest mountain", let go. Then check the dashboard timeline: the row shows your words.
    - Settings > Voice: pick another voice, tap **Play a sample**.
@@ -165,7 +165,7 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 
 - **The app does not use most of the new backend features yet.** It speaks and shows every reply, but it does not draw glance cards, show the photo for "where are my keys?", read barcodes, or listen in the background. See Next, item 3.
 - **The new vision modes are untested against a real model.** Inventory, find, plant, pet, compare and games were checked with FakeClaude only, to stay inside the $1 limit and because there are no real photos to check against. Expect prompt tuning once real photos go through.
-- **The nightly review only runs while `serve` is running.** It is queued the first time the backend is up after 3 AM and collected when the batch finishes, usually within the hour. `brain now` runs one at once at full price (about a cent).
+- **The nightly review only runs while `serve` is running.** It is queued the first time the backend is up after 3 AM and collected when the batch finishes, usually within the hour. `brain now` runs one at once at full price (about a cent). The nightly run costs about half a cent a night, inside the $15 monthly guard.
 - **Kokoro reply audio is not exercised in CI.** CI uses a silent stand-in; the real voice was checked on the PC only (0.3 s for "On it", 1 s for a receipt reply). Playback on the iPhone is in the manual test.
 - **A price check cannot read a barcode yet.** The backend accepts one; the app does not send one.
 - **Dashboard sign-in lasts 30 days** in that browser. The cookie holds a hash of the token, not the token.
