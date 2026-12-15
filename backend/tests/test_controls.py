@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -29,31 +30,60 @@ def api(deps) -> TestClient:
 def test_defaults_are_what_was_asked_for():
     b = controls.defaults()["bindings"]
     idle = {k: v["idle"]["action"] for k, v in b.items()}
-    assert idle["finger_1"] == "mode:ask"
-    assert idle["finger_2"] == "save_that"
-    assert idle["finger_3"] == "push_to_talk"
-    assert idle["finger_4"] == "mode:receipt"
-    assert idle["open_palm"] == "stop"
-    assert (idle["thumbs_up"], idle["thumbs_down"]) == ("volume_up", "volume_down")
-    assert idle["point"] == "point_ask"
-    assert idle["frame"] == "hq_photo"
-    assert idle["lens_cover"] == "privacy_pause"
-    assert idle["capture_short"] == "gesture_window"
+    # The capture button, a double tap and the head: inputs the glasses are known to deliver.
+    assert idle["capture_short"] == "mode:ask"
     assert idle["capture_double"] == "save_that"
     assert idle["capture_hold"] == "push_to_talk"
-    assert (idle["touch_tap"], idle["touch_double"]) == ("stop", "repeat")
+    assert idle["touch_double"] == "stop"
+    assert idle["shake"] == "stop"
     assert idle["donned"] == "brief"
+    # Swipes may never arrive, so they only carry extras.
+    assert (idle["swipe_up"], idle["swipe_down"]) == ("volume_up", "volume_down")
+    assert (idle["swipe_left"], idle["swipe_right"]) == ("privacy_pause", "repeat")
+    # Hand signs are seen only during a photo, so by default they only do quick things.
+    assert idle["open_palm"] == "stop"
+    assert (idle["thumbs_up"], idle["thumbs_down"]) == ("volume_up", "volume_down")
+    assert all(idle[s] == "none" for s in ("finger_1", "finger_2", "point", "frame"))
     answering = {k: v["answering"]["action"] for k, v in b.items()}
-    assert [answering[f"finger_{n}"] for n in range(1, 5)] == [f"option_{n}" for n in range(1, 5)]
-    assert answering["open_palm"] == "option_5"
-    assert (answering["thumbs_up"], answering["thumbs_down"]) == ("yes", "no")
     assert (answering["nod"], answering["shake"]) == ("yes", "no")
+    assert answering["touch_double"] == "stop"
     # A nod means nothing while idle, so nodding along in conversation does nothing.
     assert b["nod"]["idle"]["on"] is False
-    assert controls.conflicts(controls.defaults()) == [
-        "While idle: “One finger up” and “Pointing at something” are both on. "
-        "They look alike and will sometimes be mistaken for each other."
-    ]
+    # The only warning on a fresh mapping is the honest one about swipes.
+    notes = controls.conflicts(controls.defaults())
+    assert len(notes) == 1 and notes[0].startswith("Swipes are on.")
+
+
+def test_nothing_is_bound_to_what_the_glasses_keep_or_forbid():
+    """No hand over the lens (it covers the capture LED), no single tap, no tap-and-hold, and
+    no gesture window that switches the camera on just to look for a sign."""
+    ids = {i["id"] for i in controls.INPUTS}
+    assert not ids & {"lens_cover", "touch_tap", "touch_hold"}
+    assert "gesture_window" not in {a["id"] for a in controls.actions()}
+    assert "window_seconds" not in controls.defaults()
+    assert {"swipe_up", "swipe_down", "swipe_left", "swipe_right"} <= ids
+    assert all(i["via"] == "unverified" for i in controls.INPUTS if i["id"].startswith("swipe_"))
+
+
+def test_a_mapping_saved_by_the_old_version_keeps_what_still_exists(deps):
+    old = controls.defaults()
+    old["window_seconds"] = 5.0
+    old["hold_seconds"] = 0.9
+    gone = {"on": True, "action": "gesture_window", "text": "", "photo": False}
+    old["bindings"]["capture_short"]["idle"] = gone
+    old["bindings"]["touch_tap"] = {"idle": gone, "answering": gone}
+    old["bindings"]["lens_cover"] = {"idle": gone, "answering": gone}
+    old["bindings"]["capture_double"]["idle"]["action"] = "repeat"
+    deps.conn.execute(
+        "INSERT INTO settings_kv (key, value_json, updated_at) VALUES ('controls', ?, 'x')",
+        (json.dumps(old),),
+    )
+    doc = controls.load(deps.conn)
+    assert doc["hold_seconds"] == 0.9, "the rest of the saved mapping survives"
+    assert doc["bindings"]["capture_double"]["idle"]["action"] == "repeat"
+    assert doc["bindings"]["capture_short"]["idle"] == controls._bind()
+    assert "touch_tap" not in doc["bindings"] and "lens_cover" not in doc["bindings"]
+    assert "window_seconds" not in doc
 
 
 def test_every_mode_is_offered_as_an_action_without_being_listed_by_hand():
@@ -81,7 +111,6 @@ def test_phone_reads_edits_and_resets_the_mapping(api):
 
     doc = got["mapping"]
     doc["hold_seconds"] = 0.8
-    doc["window_seconds"] = 7
     doc["bindings"]["finger_3"]["idle"] = {
         "on": True,
         "action": "say",
@@ -91,7 +120,7 @@ def test_phone_reads_edits_and_resets_the_mapping(api):
     doc["bindings"]["thumbs_up"]["idle"]["on"] = False
     saved = api.put("/v1/controls", headers=AUTH, json=doc).json()["mapping"]
     assert saved["updated_at"]
-    assert saved["hold_seconds"] == 0.8 and saved["window_seconds"] == 7
+    assert saved["hold_seconds"] == 0.8
     assert saved["bindings"]["finger_3"]["idle"]["text"] == "add milk to my shopping list"
     assert saved["bindings"]["thumbs_up"]["idle"]["on"] is False
     # It is stored, not just echoed.
@@ -126,18 +155,23 @@ def test_an_older_app_cannot_wipe_inputs_it_does_not_know(deps):
 
 def test_conflicts_are_explained():
     doc = controls.defaults()
-    doc["bindings"]["capture_short"]["idle"] = {
+    doc["bindings"]["finger_4"]["idle"] = {
         "on": True,
-        "action": "stop",
+        "action": "mode:receipt",
         "text": "",
         "photo": 0,
     }
-    doc["bindings"]["touch_tap"]["idle"]["action"] = "repeat"
     doc["bindings"]["nod"]["idle"] = {"on": True, "action": "yes", "text": "", "photo": False}
     notes = " ".join(controls.conflicts(controls.clean(doc)))
-    assert "nothing opens the gesture window" in notes
-    assert "single tap also pauses" in notes
+    assert "“Four fingers” would start a new command" in notes
+    assert "only looked for while the camera is already on" in notes
+    assert "may never reach Sidekick" in notes
     assert "Nodding in conversation" in notes
+    quiet = controls.defaults()
+    for swipe in ("swipe_up", "swipe_down", "swipe_left", "swipe_right"):
+        for context in controls.CONTEXTS:
+            quiet["bindings"][swipe][context] = controls._bind()
+    assert controls.conflicts(quiet) == []
 
 
 def test_false_trigger_rate_comes_from_the_phones_log(api, deps):
@@ -166,7 +200,7 @@ def test_dashboard_edits_the_same_mapping(deps):
     assert "Two-hand frame" in page.text and "Answering a question" in page.text
     assert "http://" not in page.text and "https://" not in page.text
 
-    form = {"hold_seconds": "1.0", "window_seconds": "6", "brief_hours": "4", "silent_mode": "on"}
+    form = {"hold_seconds": "1.0", "brief_hours": "4", "silent_mode": "on"}
     for input_id, contexts in controls.defaults()["bindings"].items():
         for context, b in contexts.items():
             form[f"action.{input_id}.{context}"] = b["action"]

@@ -108,6 +108,43 @@ final class SidekickTests: XCTestCase {
     XCTAssertEqual(rect.maxY, 300, accuracy: 0.5)
   }
 
+  func testABoxFoundInAQuarterIsPlacedInTheWholePhoto() {
+    // The bottom-right quarter of a 1000x1000 photo; a face in the middle of that quarter.
+    let tile = CGRect(x: 400, y: 400, width: 600, height: 600)
+    let rect = FaceBlur.pixelRect(
+      for: CGRect(x: 0.4, y: 0.4, width: 0.2, height: 0.2), inTile: tile, width: 1000, height: 1000)
+    // 120 px wide in the quarter, grown by a quarter on each side: 180 px, centred on 700,700.
+    XCTAssertEqual(rect.midX, 700, accuracy: 0.5)
+    XCTAssertEqual(rect.midY, 700, accuracy: 0.5)
+    XCTAssertEqual(rect.width, 180, accuracy: 0.5)
+  }
+
+  func testQuartersOverlapAndCoverTheWholePhoto() {
+    let tiles = FaceBlur.tiles(width: 2000, height: 1000)
+    XCTAssertEqual(tiles.count, 4)
+    let whole = tiles.reduce(CGRect.null) { $0.union($1) }
+    XCTAssertEqual(whole, CGRect(x: 0, y: 0, width: 2000, height: 1000))
+    // The middle of the photo is inside every quarter, so a face there is never cut in two.
+    XCTAssertTrue(tiles.allSatisfy { $0.contains(CGPoint(x: 1000, y: 500)) })
+    XCTAssertTrue(tiles.allSatisfy { $0.width == 1200 && $0.height == 600 })
+    XCTAssertTrue(FaceBlur.tiles(width: 500, height: 2000).isEmpty)  // too small to be worth it
+  }
+
+  func testTheHeadAreaOfAPersonIsTheTopMiddleOfTheirBox() {
+    let head = FaceBlur.headRect(forUpperBody: CGRect(x: 100, y: 200, width: 200, height: 400))
+    XCTAssertEqual(head, CGRect(x: 130, y: 200, width: 140, height: 200))
+  }
+
+  func testTheSameFaceFoundTwiceIsBlurredOnce() {
+    let big = CGRect(x: 100, y: 100, width: 200, height: 200)
+    let again = CGRect(x: 150, y: 140, width: 180, height: 180)  // centre inside `big`
+    let other = CGRect(x: 600, y: 600, width: 50, height: 50)
+    let merged = FaceBlur.merged([other, again, big, CGRect(x: 5, y: 5, width: 0.5, height: 0.5)])
+    XCTAssertEqual(merged.count, 2)
+    XCTAssertEqual(merged[0], big.union(again))
+    XCTAssertEqual(merged[1], other)
+  }
+
   func testPhotoWithNoFacesComesBackAsAJPEGWithinTheSizeLimit() throws {
     let size = CGSize(width: 3000, height: 1500)
     let format = UIGraphicsImageRendererFormat()
@@ -166,7 +203,7 @@ final class SidekickTests: XCTestCase {
   private static let bundleJSON = #"""
     {"inputs":[
        {"id":"finger_1","group":"Hand signs","title":"One finger up","via":"phone"},
-       {"id":"touch_tap","group":"Touchpad","title":"Single tap","via":"indirect","note":"Kept by the glasses."},
+       {"id":"swipe_up","group":"Touchpad","title":"Swipe up","via":"unverified","note":"May not arrive."},
        {"id":"nod","group":"Head","title":"Nod","via":"exposed"}],
      "actions":[
        {"id":"none","title":"Nothing"},
@@ -175,7 +212,7 @@ final class SidekickTests: XCTestCase {
      "contexts":["idle","answering"],
      "defaults":{"something":"the app ignores"},
      "conflicts":["Example warning"],
-     "mapping":{"version":1,"updated_at":null,"hold_seconds":0.5,"window_seconds":5.0,
+     "mapping":{"version":1,"updated_at":null,"hold_seconds":0.5,
        "brief_hours":4.0,"silent_mode":false,
        "bindings":{
          "finger_1":{"idle":{"on":true,"action":"mode:ask","text":"","photo":false},
@@ -191,18 +228,36 @@ final class SidekickTests: XCTestCase {
   func testTheBackendsMappingIsReadAndDependsOnContext() throws {
     let bundle = try sampleBundle()
     XCTAssertEqual(bundle.groups, ["Hand signs", "Touchpad", "Head"])
-    XCTAssertEqual(bundle.title("touch_tap"), "Single tap")
+    XCTAssertEqual(bundle.title("swipe_up"), "Swipe up")
     XCTAssertEqual(bundle.action("mode:ask")?.say, "What is this?")
     XCTAssertEqual(bundle.mapping.active("finger_1", .idle)?.action, "mode:ask")
     XCTAssertEqual(bundle.mapping.active("finger_1", .answering)?.action, "yes")
     XCTAssertNil(bundle.mapping.active("nod", .idle), "A nod means nothing while idle")
     XCTAssertEqual(bundle.mapping.active("nod", .answering)?.action, "yes")
-    XCTAssertNil(bundle.mapping.active("touch_tap", .idle), "An input with no binding does nothing")
+    XCTAssertNil(bundle.mapping.active("swipe_up", .idle), "An input with no binding does nothing")
+  }
+
+  func testOnlyThePartsOfTheGlassesWithSomethingAssignedAreAskedFor() throws {
+    var mapping = try sampleBundle().mapping
+    XCTAssertEqual(mapping.inputNeeds, .none, "Hand signs and nods need neither the button nor the touchpad")
+    let yes = ControlBinding(on: true, action: "yes", text: "", photo: false)
+    mapping.set(yes, for: "swipe_up", .answering)
+    XCTAssertEqual(mapping.inputNeeds, InputNeeds(touchpad: true, captureButton: false))
+    mapping.set(yes, for: "capture_hold", .idle)
+    XCTAssertEqual(mapping.inputNeeds, .all)
+    mapping.set(ControlBinding(on: false, action: "yes", text: "", photo: false), for: "swipe_up", .answering)
+    XCTAssertEqual(mapping.inputNeeds, InputNeeds(touchpad: false, captureButton: true), "Switched off is not assigned")
+  }
+
+  func testThereIsNoSignForAHandOverTheLens() {
+    // Covering the lens also covers the capture LED, which Meta's rules forbid.
+    XCTAssertNil(HandSign(rawValue: "lens_cover"))
+    XCTAssertEqual(HandSign.allCases.count, 9)
   }
 
   func testMappingEditsSurviveEncodingAndTheCopyOnThePhone() throws {
     var bundle = try sampleBundle()
-    bundle.mapping.set(ControlBinding(on: true, action: "yes", text: "", photo: false), for: "touch_tap", .idle)
+    bundle.mapping.set(ControlBinding(on: true, action: "yes", text: "", photo: false), for: "swipe_up", .idle)
     bundle.mapping.hold_seconds = 0.8
     let sent = try JSONDecoder().decode(ControlsMapping.self, from: JSONEncoder().encode(bundle.mapping))
     XCTAssertEqual(sent, bundle.mapping)
@@ -376,17 +431,6 @@ final class SidekickTests: XCTestCase {
     let seen: [String?] = ["finger_1", "finger_2", "finger_1", "finger_2", "finger_1", "finger_2"]
     let reported = seen.enumerated().compactMap { flicker.add($0.element, at: Double($0.offset) * 0.125) }
     XCTAssertEqual(reported, [])
-  }
-
-  func testACoveredLensIsDarkAfterBright() {
-    var cover = LensCoverDetector()
-    XCTAssertFalse(cover.add(brightness: 0.02), "A dark room is not a covered lens")
-    XCTAssertFalse(cover.add(brightness: 0.03))
-    XCTAssertFalse(cover.add(brightness: 0.5))
-    XCTAssertFalse(cover.add(brightness: 0.12), "Dim is not covered")
-    XCTAssertTrue(cover.add(brightness: 0.02))
-    cover.reset()
-    XCTAssertFalse(cover.add(brightness: 0.02), "Each gesture window starts fresh")
   }
 
   func testThePointingCropSitsBeyondTheFingertipAndInsideThePhoto() {

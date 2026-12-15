@@ -39,7 +39,12 @@ final class GlassesCamera: ObservableObject {
   /// https://wearables.developer.meta.com/docs/develop/dat/inputs (Interactions reserved by the device)
   var onSessionPaused: (() -> Void)?
   var onSessionEnded: (() -> Void)?
-  /// Offered every video frame while a stream runs. It ignores them unless a gesture window is open.
+  /// True while the session is paused from the glasses. The app never pauses a session
+  /// itself, so a pause is the wearer's doing (a tap on the touchpad) or the glasses' own.
+  /// Either way the app does not undo it: only `resumeSession()`, called from a button the
+  /// wearer presses, or another tap on the glasses brings the session back.
+  @Published private(set) var pausedOnGlasses = false
+  /// Offered every video frame while a stream runs for a photo. Nothing starts a stream for it.
   var handSigns: HandSignWatcher?
   /// The glasses were put on (they went from "not worn" to "worn").
   /// https://wearables.developer.meta.com/docs/develop/dat/device-state
@@ -113,9 +118,9 @@ final class GlassesCamera: ObservableObject {
     if before == .doffed, state == .donned { onDonned?() }
   }
 
-  // MARK: - Gesture window
+  // MARK: - A stream started ahead of a photo
 
-  /// Starts the camera stream and leaves it running, so hand signs can be read from its frames.
+  /// Starts the camera stream and leaves it running, so the photo that follows is ready sooner.
   /// The glasses' capture LED is on for as long as the stream runs, as for any capture.
   func openStream() async throws {
     lastError = nil
@@ -148,13 +153,24 @@ final class GlassesCamera: ObservableObject {
     try await ensureSession()
   }
 
+  /// Un-pauses a session that was paused from the glasses. Only ever called from a button the
+  /// wearer presses. `resume()` sends the request; the state changes when the glasses confirm.
+  /// https://wearables.developer.meta.com/docs/develop/dat/lifecycle-events (Pause and resume)
+  func resumeSession() {
+    guard let session, sessionState == .paused else { return }
+    Log.info("dat", "resume_requested", "by the wearer, in the app")
+    session.resume()
+  }
+
   // MARK: - Steps
 
   private func ensureSession() async throws {
     if session != nil, sessionState == .started { return }
-    if let session, sessionState == .paused {
-      // Paused from the glasses (a single tap). Ask for it back before using the camera.
-      session.resume()
+    if session != nil, sessionState == .paused {
+      // Paused from the glasses. The wearer paused it, so the app must not quietly switch the
+      // camera back on. https://wearables.developer.meta.com/docs/develop/dat/lifecycle-events
+      throw CaptureError.unavailable(
+        "The glasses are paused. Tap the touchpad once, or press Resume on the Status tab.")
     }
     try await wait(10, for: "the glasses to become active") { self.hasActiveDevice }
     if session == nil {
@@ -261,8 +277,10 @@ final class GlassesCamera: ObservableObject {
     setSession(state)
     switch state {
     case .started:
+      pausedOnGlasses = false
       if before != .started, let session { onSessionStarted?(session) }
     case .paused:
+      pausedOnGlasses = true
       if before == .started { onSessionPaused?() }
     case .stopped:
       onSessionEnded?()
@@ -274,6 +292,7 @@ final class GlassesCamera: ObservableObject {
 
   private func streamChanged(_ state: StreamState) {
     setStream(state)
+    if state == .streaming { handSigns?.streamBegan() }
     if state == .stopped {
       streamTokens.clear()
       camera?.stop()
@@ -314,6 +333,7 @@ final class GlassesCamera: ObservableObject {
     streamTokens.clear()
     session = nil
     camera = nil
+    pausedOnGlasses = false
     sessionState = .idle
     streamState = .stopped
     sessionText = "idle"

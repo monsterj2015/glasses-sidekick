@@ -31,28 +31,46 @@ final class GlassesControls: ObservableObject {
   private var presses = PressResolver()
   private let tokens = ListenerTokenBag()
   private var watchingHead = false
+  private var attachedNeeds = InputNeeds.none
   private var calibration: [(x: Float, y: Float, z: Float)]?
 
-  /// True when the attached capabilities are healthy, or when there is nothing to attach.
-  func healthy(for flags: FeatureFlags) -> Bool {
-    if flags.inputs, inputs == nil || inputs?.state == .inactive { return false }
+  /// True when the attached capabilities are healthy and still match what is assigned, or
+  /// when there is nothing to attach.
+  func healthy(for flags: FeatureFlags, needs: InputNeeds) -> Bool {
+    if flags.inputs {
+      if needs != attachedNeeds { return false }
+      if needs.any, inputs == nil || inputs?.state == .inactive { return false }
+    }
     if flags.headGestures, motion == nil { return false }
     return true
   }
 
   /// Adds the capabilities the flags ask for to a session that has started.
   /// Both `addInputs` and `addMotion` return nil unless the session is in the started state.
-  func attach(to session: DeviceSession, flags: FeatureFlags) {
+  func attach(to session: DeviceSession, flags: FeatureFlags, needs: InputNeeds) {
     detach()
     self.session = session
-    if flags.inputs { attachInputs(session) }
+    attachedNeeds = needs
+    if flags.inputs { attachInputs(session, needs: needs) }
     if flags.headGestures { attachMotion(session) }
   }
 
-  private func attachInputs(_ session: DeviceSession) {
+  private func attachInputs(_ session: DeviceSession, needs: InputNeeds) {
     do {
-      // Only the surfaces Ray-Ban Meta has. Asking for fewer leaves the rest to the glasses.
-      let wanted = InputsConfiguration(sources: [.captouch, .captureButton], consumeBack: false)
+      // Only the surfaces something is assigned to are asked for. An input Sidekick does not
+      // ask for stays with the glasses and keeps doing what it does there.
+      // https://wearables.developer.meta.com/docs/develop/dat/inputs
+      let wanted: InputsConfiguration
+      if needs.touchpad && needs.captureButton {
+        wanted = InputsConfiguration(sources: [.captouch, .captureButton], consumeBack: false)
+      } else if needs.touchpad {
+        wanted = InputsConfiguration(sources: [.captouch], consumeBack: false)
+      } else if needs.captureButton {
+        wanted = InputsConfiguration(sources: [.captureButton], consumeBack: false)
+      } else {
+        inputsText = "nothing is assigned to the button or touchpad"
+        return
+      }
       guard let added = try session.addInputs(configuration: wanted) else {
         inputsText = "waiting for the session"
         return
@@ -126,6 +144,7 @@ final class GlassesControls: ObservableObject {
     inputs = nil
     motion = nil
     session = nil
+    attachedNeeds = .none
     inputsText = "off"
     motionText = "off"
   }
@@ -165,14 +184,16 @@ final class GlassesControls: ObservableObject {
     case .capture(let press, _, let timestampMs):
       handlePress(press, at: timestampMs)
     case .select:
-      // A double tap on the touchpad arrives as Select. A single tap never arrives: the glasses
-      // use it to pause the session (see GlassesCamera).
+      // A double tap on the touchpad arrives as Select. A single tap and a tap-and-hold never
+      // arrive: the glasses keep them, to pause and to stop the session (see GlassesCamera).
       report("touch_double")
     case .nav(let direction, _, _):
-      // Swipes are not given an action: on Ray-Ban Meta they change the glasses' own volume,
-      // and Meta's docs do not promise they reach an app. They are logged so real glasses can
-      // show whether they arrive.
-      Log.info("controls", "swipe_seen", String(describing: direction))
+      // A swipe. On Ray-Ban Meta a swipe also changes the glasses' own volume and Meta's docs
+      // do not promise it reaches an app, so every one that does arrive is logged: real
+      // glasses will show whether they can be relied on.
+      let way = String(describing: direction).lowercased()
+      Log.info("controls", "swipe_seen", way)
+      if ["up", "down", "left", "right"].contains(way) { report("swipe_\(way)") }
     case .button, .back, .drag:
       // Ray-Ban Meta has no action button, Back is not delivered by real glasses yet, and
       // drag belongs to the Neural Band.

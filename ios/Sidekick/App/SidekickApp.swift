@@ -27,7 +27,11 @@ struct SidekickApp: App {
           }
         }
         .onChange(of: scenePhase) { _, phase in
-          if phase == .active { Task { await model.refresh() } }
+          switch phase {
+          case .active: model.cameToFront()
+          case .background: model.wentToBackground()
+          default: break
+          }
         }
     }
   }

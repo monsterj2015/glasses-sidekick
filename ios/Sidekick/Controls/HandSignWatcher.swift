@@ -10,15 +10,15 @@ struct HandReading: Sendable {
   /// Tip of the index finger and the way it points, in Vision coordinates (0 to 1, y up).
   var fingertip: CGPoint?
   var direction: CGVector?
-  /// Average brightness of the frame, 0 to 1.
-  var brightness: Double = 0
 }
 
 /// Looks for a hand sign in camera frames, using Apple Vision's hand pose on the phone.
 ///
-/// It never starts a camera. It is handed frames while a gesture window is open and ignores them
-/// the rest of the time. Frames are examined in memory and dropped; nothing is stored or
-/// uploaded, and a hand's shape identifies nobody.
+/// It never starts a camera, and Sidekick never starts one for it. It is handed the frames of
+/// a stream that is already running because a photo is being taken, so the glasses' capture
+/// LED is on for the reason the wearer expects. Frames are examined in memory and dropped;
+/// nothing is stored or uploaded, and a hand's shape identifies nobody. One sign counts per
+/// stream.
 final class HandSignWatcher: @unchecked Sendable {
   /// A sign was held long enough. Called once per sign, on a background queue.
   private let onSign: @Sendable (HandSign, HandReading) -> Void
@@ -28,9 +28,11 @@ final class HandSignWatcher: @unchecked Sendable {
   private let lock = NSLock()
   private var armed = false
   private var busy = false
+  /// A sign has already counted in this stream.
+  private var spent = false
+  private var holdSeconds = 0.5
   private var lastRun = Date.distantPast
   private var hold = SignHold()
-  private var cover = LensCoverDetector()
 
   /// At most this many frames a second are examined; the rest are skipped.
   private let framesPerSecond = 8.0
@@ -47,8 +49,9 @@ final class HandSignWatcher: @unchecked Sendable {
   func arm(holdSeconds: Double) {
     lock.lock()
     armed = true
+    spent = false
+    self.holdSeconds = holdSeconds
     hold = SignHold(seconds: holdSeconds)
-    cover.reset()
     lock.unlock()
   }
 
@@ -58,12 +61,20 @@ final class HandSignWatcher: @unchecked Sendable {
     lock.unlock()
   }
 
+  /// A camera stream has just started: forget anything half-seen in the one before.
+  func streamBegan() {
+    lock.lock()
+    spent = false
+    hold = SignHold(seconds: holdSeconds)
+    lock.unlock()
+  }
+
   /// Offer a frame. `make` is only called if this frame will be examined, so the caller does
   /// not convert frames that would be skipped.
   func consider(_ make: () -> CGImage?) {
     lock.lock()
     let now = Date()
-    let skip = !armed || busy || now.timeIntervalSince(lastRun) < 1 / framesPerSecond
+    let skip = !armed || spent || busy || now.timeIntervalSince(lastRun) < 1 / framesPerSecond
     if !skip {
       busy = true
       lastRun = now
@@ -72,36 +83,19 @@ final class HandSignWatcher: @unchecked Sendable {
     if skip { return }
     let image = make()
     queue.async { [self] in
-      var reading = image.map(Self.read) ?? HandReading()
+      let reading = image.map(Self.read) ?? HandReading()
       lock.lock()
       busy = false
-      if cover.add(brightness: reading.brightness) { reading.sign = .lensCover }
-      let held = armed ? hold.add(reading.sign?.rawValue, at: now.timeIntervalSinceReferenceDate) : nil
+      let held = armed && !spent ? hold.add(reading.sign?.rawValue, at: now.timeIntervalSinceReferenceDate) : nil
+      if held != nil { spent = true }
       lock.unlock()
       onReading?(reading)
       if let held, let sign = HandSign(rawValue: held) { onSign(sign, reading) }
     }
   }
 
-  /// Average brightness of an image, from a 16 by 16 copy of it.
-  static func brightness(_ image: CGImage) -> Double {
-    let side = 16
-    var pixels = [UInt8](repeating: 0, count: side * side)
-    let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
-      guard
-        let context = CGContext(
-          data: buffer.baseAddress, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
-          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-      else { return false }
-      context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
-      return true
-    }
-    guard drawn else { return 1 }
-    return Double(pixels.reduce(0) { $0 + Int($1) }) / Double(side * side * 255)
-  }
-
   static func read(_ image: CGImage) -> HandReading {
-    var reading = HandReading(brightness: brightness(image))
+    var reading = HandReading()
     let request = VNDetectHumanHandPoseRequest()
     request.maximumHandCount = 2
     try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])

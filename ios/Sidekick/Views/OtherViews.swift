@@ -69,6 +69,11 @@ struct StatusView: View {
           row("Registration", glasses.registrationText)
           row("Device", glasses.hasActiveDevice ? "active" : "none")
           row("Session", glasses.sessionText, id: "status_session")
+          if glasses.pausedOnGlasses {
+            // A pause made on the glasses is only undone here or by another tap on them.
+            Button("Resume glasses") { glasses.resumeSession() }
+              .accessibilityIdentifier("resume_glasses")
+          }
           row("Stream", glasses.streamText)
           // Battery and thermal warnings come from real hardware and are wired up in Phase 3.
           row("Battery and heat", "from Phase 3")

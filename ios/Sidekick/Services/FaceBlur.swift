@@ -5,6 +5,21 @@ import Vision
 
 /// Blurs faces on the phone before a photo is stored or uploaded (SPEC sections 3 and 6).
 /// This only finds where faces are. It never works out whose they are.
+///
+/// Three passes, because one pass over the whole photo misses people:
+/// 1. Faces in the whole photo.
+/// 2. Faces in four overlapping quarters, where a small or distant face is 1.7 times larger
+///    to the detector.
+/// 3. People (head and shoulders). Where a person was found but no face on them, such as a
+///    face in profile or turned away, the head area of that person is blurred instead.
+///
+/// What this still cannot catch, so a photo is never "guaranteed anonymous":
+/// - faces only a few pixels across, far in the background;
+/// - a face mostly hidden (behind a hand, a mask with a hat, a phone) on a person the people
+///   pass also missed, for example someone cut off at the edge of the frame;
+/// - strong motion blur or very low light;
+/// - anything other than a face that can identify someone: a name badge, a tattoo, a number
+///   plate, a jacket with a name on it, a voice.
 enum FaceBlur {
   struct Result {
     let jpeg: Data
@@ -34,32 +49,116 @@ enum FaceBlur {
     let upright = normalized(source, maxSide: maxSide.map { min(CGFloat($0), Self.maxSide) } ?? Self.maxSide)
     guard let cg = upright.cgImage else { throw BlurError.unreadable }
 
-    let request = VNDetectFaceRectanglesRequest()
-    #if targetEnvironment(simulator)
-    // CI simulators have no GPU or Neural Engine for Vision to use.
-    request.usesCPUOnly = true
-    #endif
-    do {
-      try VNImageRequestHandler(cgImage: cg, options: [:]).perform([request])
-    } catch {
-      throw BlurError.detectionFailed(error.localizedDescription)
-    }
-    let faces = request.results ?? []
-    let rects = faces.map { pixelRect(for: $0.boundingBox, width: cg.width, height: cg.height) }
+    let rects = try areasToBlur(in: cg)
     let output = rects.isEmpty ? upright : blurred(upright, rects: rects)
     guard let jpeg = output.jpegData(compressionQuality: 0.9) else { throw BlurError.unreadable }
     return Result(jpeg: jpeg, faces: rects.count)
   }
 
+  /// Every area to blur, in pixels with the origin at the top left. See the three passes above.
+  /// If any pass fails the error is thrown, so a photo that was not fully checked is not sent.
+  static func areasToBlur(in cg: CGImage) throws -> [CGRect] {
+    let whole = CGRect(x: 0, y: 0, width: cg.width, height: cg.height)
+    let first = try detect(cg, people: true)
+    var rects = first.faces.map { pixelRect(for: $0, inTile: whole, width: cg.width, height: cg.height) }
+    for tile in tiles(width: cg.width, height: cg.height) {
+      guard let piece = cg.cropping(to: tile) else { continue }
+      let found = try detect(piece, people: false)
+      rects += found.faces.map { pixelRect(for: $0, inTile: tile, width: cg.width, height: cg.height) }
+    }
+    for person in first.people {
+      let body = CGRect(
+        x: person.minX * whole.width, y: (1 - person.maxY) * whole.height,
+        width: person.width * whole.width, height: person.height * whole.height)
+      let head = headRect(forUpperBody: body).intersection(whole)
+      // A face already found on this person is blurred by its own, tighter box.
+      let faceFound = rects.contains { head.contains(CGPoint(x: $0.midX, y: $0.midY)) }
+      if !faceFound { rects.append(head) }
+    }
+    return merged(rects)
+  }
+
+  /// One Vision run over an image: face boxes and, if asked, head-and-shoulders boxes of
+  /// people. Boxes are in 0...1 with the origin at the bottom left.
+  private static func detect(_ cg: CGImage, people: Bool) throws -> (faces: [CGRect], people: [CGRect]) {
+    let faceRequest = VNDetectFaceRectanglesRequest()
+    let peopleRequest = VNDetectHumanRectanglesRequest()
+    peopleRequest.upperBodyOnly = true
+    #if targetEnvironment(simulator)
+    // CI simulators have no GPU or Neural Engine for Vision to use.
+    faceRequest.usesCPUOnly = true
+    peopleRequest.usesCPUOnly = true
+    #endif
+    var requests: [VNRequest] = [faceRequest]
+    if people { requests.append(peopleRequest) }
+    do {
+      try VNImageRequestHandler(cgImage: cg, options: [:]).perform(requests)
+    } catch {
+      throw BlurError.detectionFailed(error.localizedDescription)
+    }
+    let faceBoxes = (faceRequest.results ?? []).map { $0.boundingBox }
+    let peopleBoxes = people ? (peopleRequest.results ?? []).map { $0.boundingBox } : []
+    return (faceBoxes, peopleBoxes)
+  }
+
+  /// Photos smaller than this on their short side are not cut into quarters.
+  static let minTiledSide = 600
+
+  /// Four overlapping quarters of the photo, each 60% of its width and height, so the middle
+  /// fifth is covered by all of them. Empty for a small photo.
+  static func tiles(width: Int, height: Int) -> [CGRect] {
+    guard min(width, height) >= minTiledSide else { return [] }
+    let w = CGFloat(width)
+    let h = CGFloat(height)
+    let tw = (w * 0.6).rounded()
+    let th = (h * 0.6).rounded()
+    return [
+      CGRect(x: 0, y: 0, width: tw, height: th),
+      CGRect(x: w - tw, y: 0, width: tw, height: th),
+      CGRect(x: 0, y: h - th, width: tw, height: th),
+      CGRect(x: w - tw, y: h - th, width: tw, height: th),
+    ]
+  }
+
+  /// Where the head is likely to be inside a head-and-shoulders box (pixels, origin top left):
+  /// the top half, and the middle 70% of the width. Generous on purpose.
+  static func headRect(forUpperBody body: CGRect) -> CGRect {
+    CGRect(
+      x: body.minX + body.width * 0.15, y: body.minY, width: body.width * 0.7,
+      height: body.height * 0.5)
+  }
+
+  /// Joins boxes that cover the same face (found in the whole photo and again in a quarter),
+  /// so each is blurred once. A box whose centre lies inside a larger one is merged into it.
+  static func merged(_ rects: [CGRect]) -> [CGRect] {
+    var out: [CGRect] = []
+    let bySize = rects.sorted { $0.width * $0.height > $1.width * $1.height }
+    for rect in bySize where rect.width > 1 && rect.height > 1 {
+      let centre = CGPoint(x: rect.midX, y: rect.midY)
+      if let i = out.firstIndex(where: { $0.contains(centre) }) {
+        out[i] = out[i].union(rect)
+      } else {
+        out.append(rect)
+      }
+    }
+    return out
+  }
+
   /// Vision gives a box in 0...1 with the origin at the bottom left. This converts it to
   /// pixels with the origin at the top left, and grows it by 25% so hair and chin are covered.
   static func pixelRect(for box: CGRect, width: Int, height: Int) -> CGRect {
-    let w = CGFloat(width)
-    let h = CGFloat(height)
+    pixelRect(
+      for: box, inTile: CGRect(x: 0, y: 0, width: width, height: height), width: width,
+      height: height)
+  }
+
+  /// The same for a box found inside one piece (`tile`) of a photo `width` by `height`.
+  static func pixelRect(for box: CGRect, inTile tile: CGRect, width: Int, height: Int) -> CGRect {
     let rect = CGRect(
-      x: box.minX * w, y: (1 - box.maxY) * h, width: box.width * w, height: box.height * h)
+      x: tile.minX + box.minX * tile.width, y: tile.minY + (1 - box.maxY) * tile.height,
+      width: box.width * tile.width, height: box.height * tile.height)
     return rect.insetBy(dx: -rect.width * 0.25, dy: -rect.height * 0.25)
-      .intersection(CGRect(x: 0, y: 0, width: w, height: h))
+      .intersection(CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
   }
 
   /// Redraws the image upright and no larger than `maxSide`. Redrawing also drops EXIF.

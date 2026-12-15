@@ -119,13 +119,13 @@ final class SidekickUITests: XCTestCase {
     XCTAssertTrue(text("save that").waitForExistence(timeout: 30), "The double press should send \"save that\"")
     XCTAssertTrue(text("I had nothing to save.").waitForExistence(timeout: 30), "The backend's reply should be shown")
     XCTAssertFalse(
-      anyElement(containing: "Gesture window").exists,
-      "The short press inside the double press must not open the gesture window")
+      text("What is this?").exists,
+      "The short press inside the double press must not be acted on as a short press")
   }
 
-  /// A short press alone is mapped to "open the gesture window". With hand signs switched off
-  /// the app says so instead of starting the camera.
-  func testShortPressAsksForTheGestureWindow() async throws {
+  /// A short press alone asks "What is this?" with a photo from the glasses. Nothing switches
+  /// the camera on just to look for a hand sign: there is no gesture window any more.
+  func testShortPressAsksWhatThisIs() async throws {
     app.launchEnvironment["SIDEKICK_FLAGS"] = "inputs"
     await launch(source: "mockGlasses")
     glasses = try await mockClient.kit.pairGlasses()
@@ -136,11 +136,36 @@ final class SidekickUITests: XCTestCase {
     XCTAssertTrue(
       anyElement(containing: "Last input: Short press").waitForExistence(timeout: 30),
       "The short press should be recognised after the double-press wait")
+    XCTAssertTrue(
+      text("What is this?").waitForExistence(timeout: 60), "The short press should send \"What is this?\"")
+    XCTAssertFalse(anyElement(containing: "Gesture window").exists)
+  }
+
+  /// A tap on the touchpad pauses the glasses' session. Sidekick must leave it paused: not the
+  /// 30-second upkeep, and not a new command, may switch it back on. Only the wearer does.
+  func testASessionPausedOnTheGlassesStaysPausedUntilTheWearerResumesIt() async throws {
+    app.launchEnvironment["SIDEKICK_FLAGS"] = "inputs"
+    await launch(source: "mockGlasses")
+    glasses = try await mockClient.kit.pairGlasses()
+    try await glasses.powerOn()
+    try await glasses.don()
+    XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
+
     app.tabBars.buttons["Settings"].tap()
     app.buttons["silent_controls_link"].tap()
-    XCTAssertTrue(
-      anyElement(containing: "hand signs are switched off").waitForExistence(timeout: 10),
-      "With the hand-signs flag off the gesture window must not open")
+    let tap = app.buttons["try_pause_tap"]
+    for _ in 0..<15 where !(tap.exists && tap.isHittable) { app.swipeUp() }
+    XCTAssertTrue(tap.exists, "The mock single tap should be listed under \"Try it on the mock glasses\"")
+    tap.tap()
+
+    app.tabBars.buttons["Status"].tap()
+    let resume = app.buttons["resume_glasses"]
+    XCTAssertTrue(resume.waitForExistence(timeout: 20), "A tap on the touchpad should pause the session")
+    // Longer than the 30-second upkeep that used to switch the session back on.
+    XCTAssertFalse(
+      resume.waitForNonExistence(timeout: 40), "Nothing but the wearer may resume a paused session")
+    resume.tap()
+    XCTAssertTrue(resume.waitForNonExistence(timeout: 20), "Resume, pressed by the wearer, brings it back")
   }
 
   func testControlsAreOffByDefaultAndTheEditorListsTheBackendsInputs() async throws {

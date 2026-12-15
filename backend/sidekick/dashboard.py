@@ -337,7 +337,6 @@ def create_dashboard(deps: Deps) -> APIRouter:
             return RedirectResponse("/controls?saved=reset", status_code=303)
         doc = {
             "hold_seconds": form.get("hold_seconds"),
-            "window_seconds": form.get("window_seconds"),
             "brief_hours": form.get("brief_hours"),
             "silent_mode": "silent_mode" in form,
             "bindings": {

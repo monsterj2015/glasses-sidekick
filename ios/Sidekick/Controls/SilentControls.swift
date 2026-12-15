@@ -47,8 +47,6 @@ struct ControlsMapping: Codable, Equatable {
   var updated_at: String?
   /// How long a hand sign must be held.
   var hold_seconds: Double
-  /// How long the gesture window stays open.
-  var window_seconds: Double
   /// The put-on brief is spoken at most once in this many hours.
   var brief_hours: Double
   /// Replies are buzzed on the phone instead of spoken.
@@ -68,6 +66,28 @@ struct ControlsMapping: Codable, Equatable {
   mutating func set(_ binding: ControlBinding, for input: String, _ context: ControlContext) {
     bindings[input, default: [:]][context.rawValue] = binding
   }
+
+  /// Which parts of the glasses have something assigned, in either context.
+  var inputNeeds: InputNeeds {
+    func assigned(_ input: String) -> Bool {
+      active(input, .idle) != nil || active(input, .answering) != nil
+    }
+    let names = Array(bindings.keys)
+    return InputNeeds(
+      touchpad: names.contains { ($0 == "touch_double" || $0.hasPrefix("swipe_")) && assigned($0) },
+      captureButton: names.contains { $0.hasPrefix("capture_") && assigned($0) })
+  }
+}
+
+/// The surfaces of the glasses Sidekick asks to hear from. Only the ones with something
+/// assigned are asked for; the rest stay with the glasses.
+struct InputNeeds: Equatable {
+  var touchpad: Bool
+  var captureButton: Bool
+
+  static let none = InputNeeds(touchpad: false, captureButton: false)
+  static let all = InputNeeds(touchpad: true, captureButton: true)
+  var any: Bool { touchpad || captureButton }
 }
 
 /// What GET /v1/controls returns.
@@ -108,7 +128,7 @@ struct FeatureFlags: Equatable {
   var inputs = false
   /// DAT Motion: nod and head shake from the glasses' gyroscope.
   var headGestures = false
-  /// Hand signs read from camera frames during a gesture window.
+  /// Hand signs, read from camera frames only while the camera is already on for a photo.
   var handSigns = false
   /// A spoken brief when the glasses are put on.
   var wearBrief = false
@@ -293,7 +313,6 @@ enum HandSign: String, CaseIterable, Equatable, Sendable {
   case thumbsDown = "thumbs_down"
   case point
   case frame
-  case lensCover = "lens_cover"
 }
 
 /// Names a hand sign from the positions of the hand's joints.
@@ -371,25 +390,6 @@ enum HandSignClassifier {
   static func classify(_ hands: [Hand]) -> HandSign? {
     if hands.count >= 2, hands.prefix(2).allSatisfy(isCorner) { return .frame }
     return hands.first.flatMap { classify($0) }
-  }
-}
-
-/// A hand over the lens: the picture goes from bright to nearly black. A dark room is not a
-/// covered lens, so darkness only counts after a bright frame in the same gesture window.
-struct LensCoverDetector {
-  var dark = 0.06
-  var bright = 0.18
-  private var seenBright = false
-
-  mutating func reset() { seenBright = false }
-
-  /// `brightness` is the average of the frame, 0 (black) to 1 (white).
-  mutating func add(brightness: Double) -> Bool {
-    if brightness >= bright {
-      seenBright = true
-      return false
-    }
-    return seenBright && brightness <= dark
   }
 }
 
@@ -474,9 +474,6 @@ enum Earcon {
     case "thumbs_down": return [Tone(hz: 660, seconds: 0.08), Tone(hz: 440, seconds: 0.12)]
     case "point": return [Tone(hz: 1320, seconds: 0.04), Tone(hz: 0, seconds: 0.03), Tone(hz: 1320, seconds: 0.04)]
     case "frame": return [Tone(hz: 523, seconds: 0.07), Tone(hz: 659, seconds: 0.07), Tone(hz: 784, seconds: 0.1)]
-    case "lens_cover": return [Tone(hz: 220, seconds: 0.3)]
-    case "window_open": return [Tone(hz: 990, seconds: 0.05)]
-    case "window_closed": return [Tone(hz: 440, seconds: 0.05)]
     case "listening": return [Tone(hz: 740, seconds: 0.06), Tone(hz: 880, seconds: 0.06)]
     // The talk button: one low tick going down, a rising pair when the command is on its way.
     case "press": return [Tone(hz: 587, seconds: 0.04)]

@@ -69,9 +69,6 @@ final class AppModel: ObservableObject {
   @Published private(set) var controlsBundle = ControlsBundle.load()
   /// Why the last change to the mapping was not saved, if it wasn't.
   @Published private(set) var controlsError: String?
-  /// True while the camera is running to read a hand sign.
-  @Published private(set) var windowOpen = false
-  @Published private(set) var windowNote = ""
   @Published var speechVolume = SpeechVolume.load() {
     didSet { speaker.volume = speechVolume }
   }
@@ -97,11 +94,7 @@ final class AppModel: ObservableObject {
   private var awaitingTask: Task<Void, Never>?
   private var cancelRequested = false
   private var savingControls = false
-  private var windowTask: Task<Void, Never>?
-  /// A gesture's command is about to take its photo from the open window.
-  private var windowHandedOver = false
   private var undo = UndoTracker()
-  private let phoneFeed = PhoneFrameFeed()
   private var watcher: HandSignWatcher?
   private var earcon: AVAudioPlayer?
   private var arming = false
@@ -110,6 +103,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var history: [HistoryItem] = []
   @Published private(set) var queued = 0
   @Published private(set) var busy = false
+  /// When the app last left the screen; nil while it is in front.
+  private var backgroundedAt: Date?
   @Published private(set) var backendOK: Bool?
   @Published private(set) var backendStatus: BackendStatus?
   @Published private(set) var lastError: String?
@@ -211,13 +206,14 @@ final class AppModel: ObservableObject {
       // Known issue in DAT 1.1: experimental capabilities do not come back by themselves after
       // a pause, so they are added again every time the session starts.
       // https://wearables.developer.meta.com/docs/develop/dat/knownissues
-      self.controls.attach(to: session, flags: self.flags)
+      self.controls.attach(to: session, flags: self.flags, needs: self.inputNeeds)
     }
     glasses.onSessionPaused = { [weak self] in
-      // A single tap on the touchpad pauses the session on the glasses. The tap itself is never
-      // sent to an app, so the pause is what is acted on.
-      guard let self, self.flags.inputs else { return }
-      self.controls.report("touch_tap")
+      // A single tap on the touchpad pauses the session on the glasses. That gesture belongs
+      // to the glasses, so nothing is bound to it. The pause is respected: Sidekick says so
+      // and leaves the session paused until the wearer brings it back.
+      self?.controlNote =
+        "The glasses are paused (a tap on the touchpad). Tap again, or press Resume on the Status tab."
     }
     glasses.onDonned = { [weak self] in
       guard let self, self.flags.wearBrief else { return }
@@ -280,6 +276,13 @@ final class AppModel: ObservableObject {
 
   /// Checks the backend, sends queued commands and pushes logs. Runs on a timer and on foreground.
   func refresh() async {
+    if let since = backgroundedAt {
+      // Proof of life for the "phone locked in a pocket" test: this line every 30 seconds
+      // shows how long iOS kept the app running, and what the glasses session did meanwhile.
+      Log.info(
+        "app", "background_alive", "\(Int(Date().timeIntervalSince(since))) s",
+        ["session": glasses.sessionText, "stream": glasses.streamText])
+    }
     guard let client else { return }
     do {
       backendStatus = try await client.status()
@@ -295,6 +298,43 @@ final class AppModel: ObservableObject {
     }
     await armControls()
     await RemoteLogger.shared.flush()
+  }
+
+  // MARK: Background
+
+  /// The app left the screen: the phone was locked or another app was opened. Sidekick is
+  /// meant to keep working like that, so nothing is stopped here. What is done: say so in the
+  /// log, and ask iOS for its half minute of extra time so a command that is being sent and
+  /// the log itself are finished, not cut off.
+  func wentToBackground() {
+    backgroundedAt = Date()
+    Log.info(
+      "app", "background", "",
+      [
+        "session": glasses.sessionText, "stream": glasses.streamText, "busy": "\(busy)",
+        "mic_paused": "\(micPaused)",
+      ])
+    BackgroundTime.begin()
+    Task {
+      await RemoteLogger.shared.flush()
+      let deadline = Date().addingTimeInterval(BackgroundTime.budget)
+      while busy, Date() < deadline {
+        try? await Task.sleep(nanoseconds: 500_000_000)
+      }
+      await RemoteLogger.shared.flush()
+      BackgroundTime.end()
+    }
+  }
+
+  func cameToFront() {
+    if let since = backgroundedAt {
+      backgroundedAt = nil
+      Log.info(
+        "app", "foreground", "\(Int(Date().timeIntervalSince(since))) s away",
+        ["session": glasses.sessionText, "stream": glasses.streamText])
+    }
+    BackgroundTime.end()
+    Task { await refresh() }
   }
 
   /// Once per launch: the rules for deciding here whether a command needs a photo.
@@ -381,13 +421,13 @@ final class AppModel: ObservableObject {
     warmUp = nil
     Task {
       await warm.value
-      if warmUp == nil, !busy, !windowOpen { glasses.closeStream() }
+      if warmUp == nil, !busy { glasses.closeStream() }
     }
   }
 
   /// A full command: acknowledge, take the photo, blur faces, send, speak the reply.
   /// `photo` overrides the "take a photo with each command" switch for this one command.
-  /// `taken` is a photo that already exists, such as one from an open gesture window.
+  /// `taken` is a photo that already exists.
   /// `timer` carries the timings from a talk-button press; without it the clock starts here.
   func send(_ text: String, photo: Bool? = nil, taken: Data? = nil, timer: CommandTimer? = nil) async {
     let transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -436,7 +476,7 @@ final class AppModel: ObservableObject {
         return
       }
     } else {
-      if warm != nil, !windowOpen { glasses.closeStream() }
+      if warm != nil { glasses.closeStream() }
       if asked { Log.info("command", "photo_skipped", "this command doesn't need one", ["id": command.id]) }
     }
     if cancelRequested {
@@ -610,7 +650,7 @@ final class AppModel: ObservableObject {
     // LED is on from here, as for any capture; the stream is closed again if the command
     // turns out not to need a photo.
     if let client { Task { _ = try? await client.status() } }
-    if attachPhoto, selectedSource == .mockGlasses, !windowOpen, warmUp == nil {
+    if attachPhoto, selectedSource == .mockGlasses, warmUp == nil {
       warmUp = Task { await mockSource.warmUp() }
     }
     talkStart = Task {
@@ -690,8 +730,11 @@ final class AppModel: ObservableObject {
           Task { @MainActor in self?.signSeen(sign, reading) }
         }
       }
+      // Armed all the time, but it is only ever handed frames while the camera is already
+      // running for a photo. Sidekick never switches the camera on to look for a sign.
+      watcher?.arm(holdSeconds: controlsBundle?.mapping.hold_seconds ?? 0.5)
     } else {
-      closeWindow()
+      watcher?.disarm()
       watcher = nil
     }
     glasses.handSigns = watcher
@@ -712,14 +755,16 @@ final class AppModel: ObservableObject {
   /// stop after the glasses are taken off and put back on).
   func armControls() async {
     guard flags.inputs || flags.headGestures, !arming else { return }
+    // A session paused from the glasses stays paused until the wearer brings it back.
+    guard !glasses.pausedOnGlasses else { return }
     guard selectedSource == .mockGlasses || selectedSource == .glasses else { return }
     arming = true
     defer { arming = false }
     do {
       if selectedSource == .mockGlasses { try await mockSource.prepareIfNeeded() }
       try await glasses.startSession()
-      if let session = glasses.startedSession, !controls.healthy(for: flags) {
-        controls.attach(to: session, flags: flags)
+      if let session = glasses.startedSession, !controls.healthy(for: flags, needs: inputNeeds) {
+        controls.attach(to: session, flags: flags, needs: inputNeeds)
       }
       lastArmError = ""
     } catch {
@@ -733,8 +778,13 @@ final class AppModel: ObservableObject {
 
   // MARK: The mapping, kept on the backend
 
+  /// The parts of the glasses that have something assigned. Everything, until the mapping
+  /// has been downloaded.
+  private var inputNeeds: InputNeeds { controlsBundle?.mapping.inputNeeds ?? .all }
+
   private func adopt(_ bundle: ControlsBundle) {
     controlsBundle = bundle
+    if flags.handSigns { watcher?.arm(holdSeconds: bundle.mapping.hold_seconds) }
     controls.titles = Dictionary(uniqueKeysWithValues: bundle.inputs.map { ($0.id, $0.title) })
     if !options.uiTesting { bundle.save() }
   }
@@ -819,7 +869,6 @@ final class AppModel: ObservableObject {
     case "stop":
       speaker.stop()
       if busy { cancelRequested = true }
-      closeWindow()
       note("stopped")
     case "repeat":
       note(speaker.repeatLast() ? "said it again" : "nothing to repeat yet")
@@ -828,7 +877,8 @@ final class AppModel: ObservableObject {
       note(micPaused ? "paused" : "resumed")
     case "privacy_pause":
       // Camera off and microphone off, until "resume".
-      closeWindow()
+      if busy { cancelRequested = true }
+      glasses.closeStream()
       setPaused(true)
       note("privacy pause: camera and microphone off")
     case "save_that":
@@ -841,15 +891,12 @@ final class AppModel: ObservableObject {
     case "hq_photo":
       note("photo to memory")
       keepPhoto()
-    case "gesture_window":
-      openWindow()
     case "push_to_talk":
       note("listening")
-      closeWindow()
       listenOnce()
     case "point_ask":
       note("asking about what you're pointing at")
-      run("What is this I'm pointing at?", photo: true, pointing: reading)
+      run("What is this I'm pointing at?", photo: true)
     case "brief":
       if input == "donned" {
         // At most one brief every few hours, however often the glasses come off and on.
@@ -879,37 +926,27 @@ final class AppModel: ObservableObject {
         run(words, photo: action.photo ?? false)
       } else {
         note("this app version doesn't know the action \"\(binding.action)\"")
-        closeWindow()
       }
     }
   }
 
-  /// Sends a gesture's command. If a gesture window is open, its camera supplies the photo.
-  private func run(_ text: String, photo: Bool, pointing: HandReading? = nil) {
-    windowHandedOver = windowOpen
-    Task {
-      var taken: Data?
-      if photo, windowOpen { taken = await windowPhoto() }
-      windowHandedOver = false
-      closeWindow()
-      if let photoData = taken, let tip = pointing?.fingertip, let way = pointing?.direction {
-        taken = Self.crop(photoData, fingertip: tip, direction: way) ?? photoData
-      }
-      await send(text, photo: photo, taken: taken)
+  /// Sends a gesture's command, as if it had been spoken.
+  private func run(_ text: String, photo: Bool) {
+    guard !busy else {
+      // Typically a hand sign seen while a photo is being taken for another command.
+      controlNote = "\"\(text)\" was ignored: a command is already running."
+      Log.info("controls", "ignored_busy", "")
+      return
     }
+    Task { await send(text, photo: photo) }
   }
 
   /// "Photo to memory": keeps a photo on the backend without asking a model anything.
   private func keepPhoto() {
-    windowHandedOver = windowOpen
     Task {
-      var raw: Data?
-      if windowOpen { raw = await windowPhoto() }
-      windowHandedOver = false
-      closeWindow()
       do {
-        if raw == nil { raw = try await source(for: selectedSource).capturePhoto() }
-        guard let photo = raw, let client else { throw CaptureError.failed("The backend isn't set up yet.") }
+        let photo = try await source(for: selectedSource).capturePhoto()
+        guard let client else { throw CaptureError.failed("The backend isn't set up yet.") }
         let checked = try FaceBlur.process(photo)
         try await client.sendFrame(checked.jpeg, labels: "gesture")
         if silent { buzz(1) } else { speaker.say("Saved the photo.") }
@@ -922,92 +959,20 @@ final class AppModel: ObservableObject {
     }
   }
 
-  static func crop(_ jpeg: Data, fingertip: CGPoint, direction: CGVector) -> Data? {
-    guard let image = UIImage(data: jpeg)?.cgImage else { return nil }
-    let size = CGSize(width: image.width, height: image.height)
-    let rect = PointCrop.rect(fingertip: fingertip, direction: direction, size: size)
-    return image.cropping(to: rect).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.9) }
-  }
+  // MARK: Hand signs
 
-  // MARK: The gesture window
-
-  /// Runs the camera for a few seconds and watches for one hand sign.
-  func openWindow() {
-    guard flags.handSigns, let watcher else {
-      controlNote = "Gesture window: hand signs are switched off in Settings > Controls."
-      return
-    }
-    guard !windowOpen, !busy, !micPaused, let mapping = controlsBundle?.mapping else { return }
-    windowOpen = true
-    windowNote = "Gesture window: opening"
-    let kind = selectedSource
-    windowTask = Task {
-      do {
-        switch kind {
-        case .mockGlasses:
-          try await mockSource.prepareIfNeeded()
-          try await glasses.openStream()
-        case .phoneCamera:
-          try await phoneFeed.start(watcher: watcher)
-        case .glasses:
-          throw CaptureError.unavailable("Real glasses arrive in Phase 3.")
-        case .testImage:
-          throw CaptureError.unavailable("The test image has no camera to watch.")
-        }
-      } catch {
-        windowOpen = false
-        windowNote = "Gesture window couldn't open. \(error.localizedDescription)"
-        Log.error("controls", "window_failed", error.localizedDescription)
-        playEarcon("window_closed")
-        return
-      }
-      guard !Task.isCancelled, windowOpen else {
-        glasses.closeStream()
-        phoneFeed.stop()
-        return
-      }
-      watcher.arm(holdSeconds: mapping.hold_seconds)
-      windowNote = "Gesture window: open"
-      playEarcon("window_open")
-      Log.info("controls", "window_open", kind.rawValue)
-      try? await Task.sleep(nanoseconds: UInt64(mapping.window_seconds * 1_000_000_000))
-      guard !Task.isCancelled else { return }
-      closeWindow(note: "Gesture window: closed, no sign seen")
-      playEarcon("window_closed")
-    }
-  }
-
-  private func closeWindow(note: String? = nil) {
-    guard windowOpen else { return }
-    windowTask?.cancel()
-    windowTask = nil
-    watcher?.disarm()
-    glasses.closeStream()
-    phoneFeed.stop()
-    windowOpen = false
-    windowNote = note ?? "Gesture window: closed"
-    Log.info("controls", "window_closed", windowNote)
-  }
-
-  private func windowPhoto() async -> Data? {
-    if selectedSource == .phoneCamera { return phoneFeed.latestJPEG() }
-    return try? await glasses.photoFromOpenStream()
-  }
-
+  /// A hand sign was held in front of the camera. Frames only reach the watcher while the
+  /// camera is already running for a photo, so this can only happen then. There is no
+  /// "gesture window": Sidekick never switches the camera on to look for a sign.
   private func signSeen(_ sign: HandSign, _ reading: HandReading) {
-    guard windowOpen else { return }
-    // One sign per window.
-    watcher?.disarm()
+    guard flags.handSigns, !micPaused else { return }
     playEarcon(sign.rawValue)
-    windowNote = "Gesture window: saw \(controlsBundle?.title(sign.rawValue) ?? sign.rawValue)"
     controls.show(sign.rawValue)
     handle(sign.rawValue, reading: reading)
-    // Actions that send a command close the window themselves, after taking their photo.
-    if !windowHandedOver { closeWindow(note: windowNote) }
   }
 
   private func playEarcon(_ name: String) {
-    guard !micPaused || name == "lens_cover" else { return }
+    guard !micPaused else { return }
     earcon = try? AVAudioPlayer(data: Earcon.wav(Earcon.pattern(for: name)))
     earcon?.volume = speechVolume
     earcon?.play()

@@ -17,14 +17,24 @@ from .db import now_iso
 from .modes import MODES
 
 KEY = "controls"
-VERSION = 1
+VERSION = 2
 CONTEXTS = ("idle", "answering")
 
 # What Meta's docs say each input is on Ray-Ban Meta Gen 2 (DAT 1.1, checked 2026-12-15).
 #   exposed:      the docs describe it reaching an app
-#   indirect:     the app never gets the input itself, only a side effect of it
+#   unverified:   the docs list it, but the glasses also use it themselves, so it may not arrive
 #   phone:        made by the phone, not the glasses
-EXPOSED, INDIRECT, PHONE = "exposed", "indirect", "phone"
+#
+# Deliberately not here (docs/DAT_NOTES.md section 9):
+#   - a hand over the lens: that also covers the capture LED, which Meta's rules forbid;
+#   - a single tap and a tap-and-hold on the touchpad: the glasses keep both for themselves
+#     (pause and stop the session) and never send them to an app.
+EXPOSED, UNVERIFIED, PHONE = "exposed", "unverified", "phone"
+
+SWIPE_NOTE = (
+    "Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume "
+    "and may never reach Sidekick. Untested until tried on real glasses."
+)
 
 INPUTS: list[dict[str, str]] = [
     # Hand signs, read by Apple Vision on the phone from the glasses' camera frames.
@@ -44,13 +54,6 @@ INPUTS: list[dict[str, str]] = [
         "is pointing. Expect these two to be confused sometimes.",
     },
     {"id": "frame", "group": "Hand signs", "title": "Two-hand frame", "via": PHONE},
-    {
-        "id": "lens_cover",
-        "group": "Hand signs",
-        "title": "Hand over the lens",
-        "via": PHONE,
-        "note": "Seen as a dark frame, so it only works while the camera is running.",
-    },
     # Capture button, through DAT Inputs (experimental).
     {"id": "capture_short", "group": "Capture button", "title": "Short press", "via": EXPOSED},
     {"id": "capture_double", "group": "Capture button", "title": "Double press", "via": EXPOSED},
@@ -62,16 +65,18 @@ INPUTS: list[dict[str, str]] = [
         "note": "The glasses report a hold once, when the button is let go. Push-to-talk "
         "therefore starts listening on that report and stops when you stop speaking.",
     },
-    # Touchpad.
-    {
-        "id": "touch_tap",
-        "group": "Touchpad",
-        "title": "Single tap",
-        "via": INDIRECT,
-        "note": "The glasses keep this for themselves: it pauses their session with Sidekick, "
-        "and a second tap resumes it. Sidekick only sees the pause.",
-    },
+    # Touchpad, through DAT Inputs. A single tap and a tap-and-hold belong to the glasses.
     {"id": "touch_double", "group": "Touchpad", "title": "Double tap", "via": EXPOSED},
+    *[
+        {
+            "id": f"swipe_{way}",
+            "group": "Touchpad",
+            "title": f"Swipe {way}",
+            "via": UNVERIFIED,
+            "note": SWIPE_NOTE,
+        }
+        for way in ("up", "down", "left", "right")
+    ],
     # Head, through DAT Motion (experimental).
     {"id": "nod", "group": "Head", "title": "Nod", "via": EXPOSED},
     {"id": "shake", "group": "Head", "title": "Head shake", "via": EXPOSED},
@@ -93,7 +98,6 @@ BUILT_INS: list[dict[str, Any]] = [
     {"id": "volume_up", "title": "Sidekick's voice louder"},
     {"id": "volume_down", "title": "Sidekick's voice quieter"},
     {"id": "hq_photo", "title": "High-quality photo to memory"},
-    {"id": "gesture_window", "title": "Open the gesture window"},
     {"id": "push_to_talk", "title": "Push to talk"},
     {"id": "point_ask", "title": "Ask about what I'm pointing at"},
     {"id": "brief", "title": "Spoken brief: what did I miss"},
@@ -119,6 +123,8 @@ MODE_COMMANDS: dict[str, tuple[str, bool]] = {
 }
 # Handled by a built-in above, or pointless as a gesture.
 HIDDEN_MODES = {"note", "forget"}
+# Actions that no longer exist. A saved mapping that still uses one keeps everything else.
+REMOVED_ACTIONS = {"gesture_window"}
 
 
 def actions() -> list[dict[str, Any]]:
@@ -138,50 +144,35 @@ def _bind(action: str = "none", on: bool = True, text: str = "", photo: bool = F
 
 
 def defaults() -> dict[str, Any]:
-    idle = {
-        "finger_1": _bind("mode:ask"),
-        "finger_2": _bind("save_that"),
-        "finger_3": _bind("push_to_talk"),
-        "finger_4": _bind("mode:receipt"),
+    # The actions that matter most sit on inputs the glasses are known to deliver: the capture
+    # button, a double tap, a nod and a shake. Swipes get the extras, in case they never arrive.
+    # Hand signs can only be seen while the camera is already on for a photo, so by default
+    # they do the things that make sense in that second or two: stop, and the voice's volume.
+    shared = {
         "open_palm": _bind("stop"),
         "thumbs_up": _bind("volume_up"),
         "thumbs_down": _bind("volume_down"),
-        "point": _bind("point_ask"),
-        "frame": _bind("hq_photo"),
-        "lens_cover": _bind("privacy_pause"),
-        "capture_short": _bind("gesture_window"),
         "capture_double": _bind("save_that"),
         "capture_hold": _bind("push_to_talk"),
-        "touch_tap": _bind("stop"),
-        "touch_double": _bind("repeat"),
+        "touch_double": _bind("stop"),
+        "swipe_up": _bind("volume_up"),
+        "swipe_down": _bind("volume_down"),
+        "swipe_left": _bind("privacy_pause"),
+        "swipe_right": _bind("repeat"),
+        "action_button": _bind("push_to_talk"),
+    }
+    idle = {
+        **shared,
+        "capture_short": _bind("mode:ask"),
         "shake": _bind("stop"),
         "donned": _bind("brief"),
-        "action_button": _bind("push_to_talk"),
     }
-    answering = {
-        "finger_1": _bind("option_1"),
-        "finger_2": _bind("option_2"),
-        "finger_3": _bind("option_3"),
-        "finger_4": _bind("option_4"),
-        "open_palm": _bind("option_5"),
-        "thumbs_up": _bind("yes"),
-        "thumbs_down": _bind("no"),
-        "nod": _bind("yes"),
-        "shake": _bind("no"),
-        "lens_cover": _bind("privacy_pause"),
-        "capture_short": _bind("gesture_window"),
-        "capture_double": _bind("save_that"),
-        "capture_hold": _bind("push_to_talk"),
-        "touch_tap": _bind("stop"),
-        "touch_double": _bind("repeat"),
-        "action_button": _bind("push_to_talk"),
-    }
+    answering = {**shared, "nod": _bind("yes"), "shake": _bind("no")}
     return {
         "version": VERSION,
         "updated_at": None,
-        # How long a hand sign must be held, and how long the gesture window stays open.
+        # How long a hand sign must be held before it counts.
         "hold_seconds": 0.5,
-        "window_seconds": 5.0,
         # The put-on brief is spoken at most once in this many hours.
         "brief_hours": 4.0,
         # Silent mode: replies are buzzed on the phone (1 = yes or done, 2 = no or error).
@@ -220,7 +211,6 @@ def clean(doc: Any) -> dict[str, Any]:
         "version": VERSION,
         "updated_at": None,
         "hold_seconds": _number(doc, "hold_seconds", 0.2, 3, base["hold_seconds"]),
-        "window_seconds": _number(doc, "window_seconds", 2, 30, base["window_seconds"]),
         "brief_hours": _number(doc, "brief_hours", 0.25, 48, base["brief_hours"]),
         "silent_mode": bool(doc.get("silent_mode", False)),
         "bindings": base["bindings"],
@@ -236,6 +226,8 @@ def clean(doc: Any) -> dict[str, Any]:
             if not isinstance(binding, dict):
                 continue
             action = str(binding.get("action", "none"))
+            if action in REMOVED_ACTIONS:
+                action = "none"
             if action not in known:
                 raise ControlsError(f"Unknown action {action!r} for {input_id}")
             text = str(binding.get("text") or "").strip()[:200]
@@ -260,32 +252,37 @@ def conflicts(doc: dict[str, Any]) -> list[str]:
     for context in CONTEXTS:
         label = "idle" if context == "idle" else "answering a question"
         hands = [i["id"] for i in INPUTS if i["group"] == "Hand signs" and on(i["id"], context)]
-        opens_window = any(
-            b[i][context]["on"] and b[i][context]["action"] == "gesture_window" for i in INPUT_IDS
-        )
-        if hands and not opens_window:
+        starts = [titles[i] for i in hands if b[i][context]["action"] not in QUICK_ACTIONS]
+        if starts:
             notes.append(
-                f"While {label}: hand signs are on, but nothing opens the gesture window, so "
-                "they can never be seen."
+                f"While {label}: {_listed(starts)} would start a new command. Hand signs are "
+                "only looked for while the camera is already on for a photo, and a command is "
+                "running then, so a sign that starts another one is ignored."
             )
         if on("finger_1", context) and on("point", context):
             notes.append(
                 f"While {label}: “{titles['finger_1']}” and “{titles['point']}” are both on. "
                 "They look alike and will sometimes be mistaken for each other."
             )
-        if on("touch_tap", context) and b["touch_tap"][context]["action"] != "stop":
-            notes.append(
-                f"While {label}: a single tap also pauses the glasses' session, whatever it is "
-                "set to here. Anything other than “Stop talking” will be awkward."
-            )
         if on("nod", context) and context == "idle":
             notes.append(
                 "While idle: a nod is on. Nodding in conversation will set it off; it is safer "
                 "left for answering a question."
             )
-    if doc["hold_seconds"] >= doc["window_seconds"]:
-        notes.append("The hold time is as long as the gesture window, so no sign can finish.")
+    swipes = [i for i in INPUT_IDS if i.startswith("swipe_")]
+    if any(on(i, c) for i in swipes for c in CONTEXTS):
+        notes.append("Swipes are on. " + SWIPE_NOTE)
     return notes
+
+
+# Actions that finish at once and so make sense for a hand sign seen during a photo.
+QUICK_ACTIONS = {"none", "stop", "repeat", "pause_resume", "privacy_pause", "volume_up",
+                 "volume_down"}  # fmt: skip
+
+
+def _listed(names: list[str]) -> str:
+    quoted = [f"“{n}”" for n in names]
+    return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
 
 
 def load(conn: sqlite3.Connection) -> dict[str, Any]:

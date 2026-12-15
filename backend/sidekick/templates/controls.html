@@ -16,7 +16,7 @@
     {% for item in items %}
     <tr>
       <td>{{ item.title }}
-        {% if item.via == "indirect" %}<br><span class="tag">not sent to apps</span>{% endif %}
+        {% if item.via == "unverified" %}<br><span class="tag">may not reach Sidekick</span>{% endif %}
         {% if item.note %}<br><span class="dim">{{ item.note }}</span>{% endif %}
       </td>
       {% for context in contexts %}
@@ -37,7 +37,6 @@
 
   <h2>Timing</h2>
   <p><label>Hold a hand sign for <input type="number" name="hold_seconds" value="{{ mapping.hold_seconds }}" min="0.2" max="3" step="0.1"> seconds</label></p>
-  <p><label>The gesture window stays open for <input type="number" name="window_seconds" value="{{ mapping.window_seconds }}" min="2" max="30" step="0.5"> seconds</label></p>
   <p><label>Put-on brief at most once every <input type="number" name="brief_hours" value="{{ mapping.brief_hours }}" min="0.25" max="48" step="0.25"> hours</label></p>
   <p><label><input type="checkbox" name="silent_mode" {{ "checked" if mapping.silent_mode }}> Silent mode: buzz the phone instead of speaking (1 buzz yes or done, 2 no or error)</label></p>
   <p><button>Save</button> <button name="reset" value="1" onclick="return confirm('Put every input back to its default?')">Reset to defaults</button></p>

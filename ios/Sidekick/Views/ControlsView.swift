@@ -24,7 +24,6 @@ struct ControlsView: View {
         LabeledContent("Buttons and touchpad", value: controls.inputsText)
         LabeledContent("Head movement", value: controls.motionText)
         LabeledContent("Last input", value: controls.lastGesture)
-        if !model.windowNote.isEmpty { Text(model.windowNote) }
         if !model.controlNote.isEmpty { Text(model.controlNote) }
       } header: {
         Text("Experimental features")
@@ -56,9 +55,6 @@ struct ControlsView: View {
           Stepper(
             "Hold a sign for \(bundle.mapping.hold_seconds, specifier: "%.1f") s",
             value: number(\.hold_seconds), in: 0.2...3, step: 0.1)
-          Stepper(
-            "Gesture window: \(bundle.mapping.window_seconds, specifier: "%.1f") s",
-            value: number(\.window_seconds), in: 2...30, step: 0.5)
           Stepper(
             "Put-on brief at most every \(bundle.mapping.brief_hours, specifier: "%g") h",
             value: number(\.brief_hours), in: 0.5...48, step: 0.5)
@@ -114,6 +110,12 @@ struct ControlsView: View {
             }
             .accessibilityIdentifier("try_\(input.id)")
           }
+          // Not an input: the glasses keep a single tap for themselves. It pauses their
+          // session, and Sidekick must leave it paused. A second tap resumes it.
+          Button("Touchpad: single tap (the glasses pause)") {
+            Task { await model.tryOnMock("touch_tap") }
+          }
+          .accessibilityIdentifier("try_pause_tap")
         } header: {
           Text("Try it on the mock glasses")
         } footer: {
@@ -125,7 +127,8 @@ struct ControlsView: View {
   }
 
   private static let mockCanDo: Set<String> = [
-    "capture_short", "capture_double", "capture_hold", "touch_tap", "touch_double", "nod", "shake", "donned",
+    "capture_short", "capture_double", "capture_hold", "touch_double", "swipe_up", "swipe_down", "swipe_left",
+    "swipe_right", "nod", "shake", "donned",
   ]
 
   private func number(_ field: WritableKeyPath<ControlsMapping, Double>) -> Binding<Double> {
@@ -150,8 +153,8 @@ private struct InputRow: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 4) {
       Text(input.title).font(.headline).accessibilityIdentifier("input_\(input.id)")
-      if input.via == "indirect" {
-        Text("The glasses don't send this to apps. Sidekick only sees its effect.")
+      if input.via == "unverified" {
+        Text("Not yet seen arriving from real glasses.")
           .font(.footnote).foregroundStyle(.orange)
       }
       if let note = input.note {
@@ -306,7 +309,6 @@ private final class SignTester: ObservableObject {
 struct ControlsStatusRow: View {
   @ObservedObject var controls: GlassesControls
   let flags: FeatureFlags
-  let windowNote: String
 
   var body: some View {
     VStack(alignment: .leading, spacing: 2) {
@@ -315,7 +317,6 @@ struct ControlsStatusRow: View {
       }
       if flags.headGestures { Text("Head gestures: \(controls.motionText)") }
       if controls.lastGesture != "none yet" { Text("Last input: \(controls.lastGesture)") }
-      if !windowNote.isEmpty { Text(windowNote).accessibilityIdentifier("window_state") }
     }
     .font(.footnote)
     .foregroundStyle(.secondary)

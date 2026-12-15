@@ -78,8 +78,13 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
       buttons.capture(pressType: .shortPress)
       buttons.capture(pressType: .doublePress)
     case "capture_hold": buttons.capture(pressType: .hold)
+    // Not an input Sidekick can be given: a single tap makes the glasses pause their session.
     case "touch_tap": device.services.captouch.tap()
     case "touch_double": buttons.select()
+    case "swipe_up": buttons.navUp()
+    case "swipe_down": buttons.navDown()
+    case "swipe_left": buttons.navLeft()
+    case "swipe_right": buttons.navRight()
     case "donned":
       device.doff()
       device.don()

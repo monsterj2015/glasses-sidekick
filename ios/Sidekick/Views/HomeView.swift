@@ -37,7 +37,7 @@ struct HomeView: View {
 
         if model.flags.anyOn || model.micPaused {
           Section {
-            ControlsStatusRow(controls: model.controls, flags: model.flags, windowNote: model.windowNote)
+            ControlsStatusRow(controls: model.controls, flags: model.flags)
             if model.micPaused {
               Label("Listening is paused", systemImage: "mic.slash").accessibilityIdentifier("mic_paused")
             }
