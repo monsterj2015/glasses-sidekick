@@ -49,6 +49,8 @@ def photo_rules(modes: dict[str, Mode] = MODES) -> dict:
             "pattern": pattern,
             "mode": mode.name,
             "photo": mode.camera != "none",
+            # "quick" modes only need a small picture, so the phone can shrink it before upload.
+            "camera": mode.camera,
             "no_photo": list(mode.no_photo),
         }
         for mode in modes.values()

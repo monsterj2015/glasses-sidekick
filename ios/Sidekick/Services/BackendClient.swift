@@ -162,21 +162,77 @@ struct BackendClient {
     }
   }
 
-  /// POST /v1/command. The id makes a retry safe: the backend never runs one id twice.
-  func sendCommand(_ command: PendingCommand, jpeg: Data?, voice: String? = nil) async throws -> CommandReply {
+  private func commandRequest(_ path: String, _ command: PendingCommand, jpeg: Data?, voice: String?) -> URLRequest {
     let boundary = "sidekick-\(UUID().uuidString)"
-    var req = request("v1/command", method: "POST", timeout: 45)
+    var req = request(path, method: "POST", timeout: 45)
     req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
     var fields: [(String, String)] = [
       ("id", command.id), ("transcript", command.transcript), ("time", command.time), ("audio", "true"),
     ]
     if let voice { fields.append(("voice", voice)) }
-    req.httpBody = Self.multipartBody(
-      fields: fields,
-      jpeg: jpeg,
-      boundary: boundary)
-    let data = try await send(req)
+    req.httpBody = Self.multipartBody(fields: fields, jpeg: jpeg, boundary: boundary)
+    return req
+  }
+
+  /// POST /v1/command. The id makes a retry safe: the backend never runs one id twice.
+  func sendCommand(_ command: PendingCommand, jpeg: Data?, voice: String? = nil) async throws -> CommandReply {
+    let data = try await send(commandRequest("v1/command", command, jpeg: jpeg, voice: voice))
     return try JSONDecoder().decode(CommandReply.self, from: data)
+  }
+
+  /// POST /v1/command/stream: the same command, but each sentence of the spoken reply is
+  /// handed to `onSentence` as soon as the backend has it, before the reply is complete.
+  /// The same id rule applies, so a retry after a broken connection runs nothing twice.
+  func streamCommand(
+    _ command: PendingCommand, jpeg: Data?, voice: String? = nil,
+    onSentence: @MainActor @Sendable (StreamEvent.Sentence) -> Void
+  ) async throws -> CommandReply {
+    let req = commandRequest("v1/command/stream", command, jpeg: jpeg, voice: voice)
+    let bytes: URLSession.AsyncBytes
+    let response: URLResponse
+    do {
+      (bytes, response) = try await session.bytes(for: req)
+    } catch {
+      throw BackendError.unreachable(error.localizedDescription)
+    }
+    let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard (200..<300).contains(code) else {
+      var detail = Data()
+      do {
+        for try await byte in bytes {
+          detail.append(byte)
+          if detail.count >= 300 { break }
+        }
+      } catch {
+        // The status code is enough to go on.
+      }
+      switch code {
+      case 401: throw BackendError.badToken
+      case 400..<500: throw BackendError.rejected(code, String(data: detail, encoding: .utf8) ?? "")
+      default: throw BackendError.server(code)
+      }
+    }
+    do {
+      for try await line in bytes.lines {
+        guard let event = StreamEvent.parse(line) else { continue }
+        switch event {
+        case .sentence(let sentence): await onSentence(sentence)
+        case .done(let reply): return reply
+        case .failed(let detail): throw BackendError.rejected(422, detail)
+        }
+      }
+    } catch let error as BackendError {
+      throw error
+    } catch {
+      throw BackendError.unreachable(error.localizedDescription)
+    }
+    throw BackendError.unreachable("The reply stopped before it was complete.")
+  }
+
+  /// GET /v1/router: the rules for deciding on the phone whether a command needs a photo.
+  func photoRules() async throws -> PhotoRules {
+    let data = try await send(request("v1/router", method: "GET", timeout: 10))
+    return try JSONDecoder().decode(PhotoRules.self, from: data)
   }
 
   /// GET /v1/controls: the silent-controls mapping and the lists an editor needs.

@@ -478,6 +478,9 @@ enum Earcon {
     case "window_open": return [Tone(hz: 990, seconds: 0.05)]
     case "window_closed": return [Tone(hz: 440, seconds: 0.05)]
     case "listening": return [Tone(hz: 740, seconds: 0.06), Tone(hz: 880, seconds: 0.06)]
+    // The talk button: one low tick going down, a rising pair when the command is on its way.
+    case "press": return [Tone(hz: 587, seconds: 0.04)]
+    case "release": return [Tone(hz: 587, seconds: 0.04), Tone(hz: 784, seconds: 0.05)]
     default: return [Tone(hz: 700, seconds: 0.08)]
     }
   }

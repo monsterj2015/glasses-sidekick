@@ -28,9 +28,10 @@ enum FaceBlur {
 
   /// Returns an upright JPEG with every detected face blurred. If detection itself fails
   /// the photo is not returned at all, so an unchecked image can never be uploaded.
-  static func process(_ data: Data) throws -> Result {
+  /// `maxSide` makes the result smaller than usual, for a quick look that uploads faster.
+  static func process(_ data: Data, maxSide: Int? = nil) throws -> Result {
     guard let source = UIImage(data: data) else { throw BlurError.unreadable }
-    let upright = normalized(source)
+    let upright = normalized(source, maxSide: maxSide.map { min(CGFloat($0), Self.maxSide) } ?? Self.maxSide)
     guard let cg = upright.cgImage else { throw BlurError.unreadable }
 
     let request = VNDetectFaceRectanglesRequest()
@@ -62,7 +63,7 @@ enum FaceBlur {
   }
 
   /// Redraws the image upright and no larger than `maxSide`. Redrawing also drops EXIF.
-  private static func normalized(_ image: UIImage) -> UIImage {
+  private static func normalized(_ image: UIImage, maxSide: CGFloat) -> UIImage {
     let scale = min(1, maxSide / max(image.size.width, image.size.height))
     let size = CGSize(width: (image.size.width * scale).rounded(), height: (image.size.height * scale).rounded())
     let format = UIGraphicsImageRendererFormat()

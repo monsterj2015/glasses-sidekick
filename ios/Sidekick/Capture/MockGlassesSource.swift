@@ -49,6 +49,17 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
     return try await camera.capturePhoto()
   }
 
+  /// Starts the camera stream ahead of the photo, while the command is still being spoken,
+  /// so the photo itself takes no time once the button is let go.
+  func warmUp() async {
+    do {
+      if !drivenByTest { try await prepare() }
+      try await camera.openStream()
+    } catch {
+      // The photo is taken the slow way instead, and reports its own error if that fails too.
+    }
+  }
+
   /// Sets the mock glasses up ahead of the first photo, so silent controls can be tried first.
   func prepareIfNeeded() async throws {
     if !drivenByTest { try await prepare() }

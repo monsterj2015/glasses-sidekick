@@ -446,4 +446,88 @@ final class SidekickTests: XCTestCase {
     let reply = try JSONDecoder().decode(CommandReply.self, from: Data(json.utf8))
     XCTAssertEqual(reply.data.awaiting_reply, true)
   }
+
+  // MARK: - Latency pass
+
+  private func sampleRules() -> PhotoRules {
+    PhotoRules(
+      rules: [
+        .init(pattern: #"\breceipt\b"#, mode: "receipt", photo: true, camera: "hq", no_photo: []),
+        .init(pattern: #"\bsave that\b"#, mode: "note", photo: false, camera: "none", no_photo: []),
+        .init(
+          pattern: #"\bwhere (?:are|is) my\b|\bremember\b"#, mode: "find", photo: true, camera: "quick",
+          no_photo: [#"\bwhere (?:are|is)\b"#]),
+      ],
+      visual: #"\b(?:this|that|these|those)\b"#)
+  }
+
+  func testPhotoRulesDecideOnThePhoneWhetherACommandNeedsAPhoto() {
+    let rules = sampleRules()
+    // A mode that reads fine print gets the full photo.
+    XCTAssertEqual(rules.plan(for: "Log this receipt"), .photo(maxSide: nil))
+    // A mode that never uses the camera gets none, even with "that" in the words.
+    XCTAssertEqual(rules.plan(for: "save that"), PhotoRules.Plan.none)
+    // One mode, two kinds of command: asking where something is needs no photo.
+    XCTAssertEqual(rules.plan(for: "where are my keys?"), PhotoRules.Plan.none)
+    XCTAssertEqual(rules.plan(for: "remember my keys are here"), .photo(maxSide: PhotoRules.quickSide))
+    // No rule: a photo only if the words are about something in view, and a smaller one.
+    XCTAssertEqual(rules.plan(for: "what is this?"), .photo(maxSide: PhotoRules.unsureSide))
+    XCTAssertEqual(rules.plan(for: "how many calories are in a banana?"), PhotoRules.Plan.none)
+  }
+
+  func testPhotoRulesDecodeWhatTheBackendSends() throws {
+    let json = #"""
+      {"rules": [{"pattern": "\\breceipt\\b", "mode": "receipt", "photo": true, "camera": "hq", "no_photo": []}],
+       "visual": "\\bthis\\b"}
+      """#
+    let rules = try JSONDecoder().decode(PhotoRules.self, from: Data(json.utf8))
+    XCTAssertEqual(rules.rules.first?.mode, "receipt")
+    XCTAssertEqual(rules.plan(for: "log the receipt"), .photo(maxSide: nil))
+    // A pattern this phone cannot read never matches, and never crashes.
+    XCTAssertFalse(PhotoRules.matches("(unclosed", "anything"))
+  }
+
+  func testAStreamedReplyIsReadLineByLine() {
+    let sentence = StreamEvent.parse(
+      #"{"event": "sentence", "index": 1, "text": "It needs water.", "audio": {"format": "wav", "base64": "AAAA"}}"#)
+    guard case .sentence(let piece)? = sentence else { return XCTFail("not a sentence") }
+    XCTAssertEqual(piece.index, 1)
+    XCTAssertEqual(piece.text, "It needs water.")
+    XCTAssertEqual(piece.audio?.wav?.count, 3)
+
+    let silent = StreamEvent.parse(#"{"event": "sentence", "index": 0, "text": "Saved.", "audio": null}"#)
+    guard case .sentence(let quiet)? = silent else { return XCTFail("not a sentence") }
+    XCTAssertNil(quiet.audio)
+
+    let done = StreamEvent.parse(
+      #"{"event": "done", "reply": {"speech": "Saved.", "display": "Saved.", "data": {"mode": "note", "timings": {"routed": 3}}}}"#)
+    guard case .done(let reply)? = done else { return XCTFail("not the end") }
+    XCTAssertEqual(reply.speech, "Saved.")
+    XCTAssertEqual(reply.data.mode, "note")
+
+    XCTAssertEqual(StreamEvent.parse(#"{"event": "error", "detail": "That image can't be read."}"#), StreamEvent.failed("That image can't be read."))
+    XCTAssertNil(StreamEvent.parse(""))
+    XCTAssertNil(StreamEvent.parse(#"{"event": "something new"}"#))
+  }
+
+  @MainActor
+  func testCommandTimerCountsFromThePressAndKeepsTheFirstMark() {
+    let timer = CommandTimer(now: 1_000_000_000)
+    timer.mark("release", now: 1_900_000_000)
+    timer.mark("first_audio", now: 2_400_000_000)
+    timer.mark("first_audio", now: 3_000_000_000)
+    XCTAssertEqual(timer.marks["press"], 0)
+    XCTAssertEqual(timer.marks["release"], 900)
+    XCTAssertEqual(timer.marks["first_audio"], 1400)
+    XCTAssertTrue(CommandTimer.stages.contains("playback_done"))
+  }
+
+  func testTheTalkButtonHasItsOwnTwoSounds() {
+    let press = Earcon.pattern(for: "press")
+    let release = Earcon.pattern(for: "release")
+    XCTAssertNotEqual(press, release)
+    // Short enough to be over before any speech starts.
+    XCTAssertLessThan(press.reduce(0) { $0 + $1.seconds }, 0.1)
+    XCTAssertLessThan(release.reduce(0) { $0 + $1.seconds }, 0.15)
+  }
 }

@@ -138,6 +138,15 @@ final class AppModel: ObservableObject {
   private var timer: Timer?
   private var draining = false
   private var talkStart: Task<Bool, Never>?
+  /// Timings of the command being spoken, from the moment the talk button went down.
+  private var pressTimer: CommandTimer?
+  /// The camera stream being started early, while the command is still being spoken.
+  private var warmUp: Task<Void, Never>?
+  /// The backend's rules for which commands need a photo. Nil until they have been fetched.
+  private var photoRules = PhotoRules.load()
+  private var rulesFetched = false
+  /// The sentences of the reply that is arriving, kept so "repeat" can say them again.
+  private var arriving: [Speaker.Piece] = []
 
   /// Text to put in the command field at launch. Only UI tests set it.
   var prefill: String { options.command ?? "" }
@@ -269,12 +278,21 @@ final class AppModel: ObservableObject {
       backendOK = false
     }
     if backendOK == true {
+      await loadPhotoRules()
       await loadControls()
       await loadVoices()
       await drainQueue()
     }
     await armControls()
     await RemoteLogger.shared.flush()
+  }
+
+  /// Once per launch: the rules for deciding here whether a command needs a photo.
+  private func loadPhotoRules() async {
+    guard !rulesFetched, let client, let rules = try? await client.photoRules() else { return }
+    rulesFetched = true
+    photoRules = rules
+    rules.save()
   }
 
   /// Asks the backend which voices it has, then keeps audio for the app's own phrases.
@@ -337,36 +355,76 @@ final class AppModel: ObservableObject {
     if silent { buzz(2) } else { speaker.play(nil, text: message) }
   }
 
+  /// Whether this command gets a photo, and how large. `asked` is what the caller wants (the
+  /// "take a photo with each command" switch, or a gesture that says so outright); the
+  /// backend's rules then drop the photo for commands that clearly don't need one.
+  func photoPlan(_ transcript: String, asked: Bool, decided: Bool) -> PhotoRules.Plan {
+    guard asked else { return .none }
+    // A gesture that names its photo, or a photo with no words, is not second-guessed.
+    guard !decided, !transcript.isEmpty, let photoRules else { return .photo(maxSide: nil) }
+    return photoRules.plan(for: transcript)
+  }
+
+  /// Stops a camera stream that was started early and turned out not to be needed.
+  private func dropWarmUp() {
+    guard let warm = warmUp else { return }
+    warmUp = nil
+    Task {
+      await warm.value
+      if warmUp == nil, !busy, !windowOpen { glasses.closeStream() }
+    }
+  }
+
   /// A full command: acknowledge, take the photo, blur faces, send, speak the reply.
   /// `photo` overrides the "take a photo with each command" switch for this one command.
   /// `taken` is a photo that already exists, such as one from an open gesture window.
-  func send(_ text: String, photo: Bool? = nil, taken: Data? = nil) async {
+  /// `timer` carries the timings from a talk-button press; without it the clock starts here.
+  func send(_ text: String, photo: Bool? = nil, taken: Data? = nil, timer: CommandTimer? = nil) async {
     let transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let attachPhoto = photo ?? self.attachPhoto
-    guard !busy, !(transcript.isEmpty && !attachPhoto) else { return }
+    let asked = photo ?? self.attachPhoto
+    guard !busy, !(transcript.isEmpty && !asked) else {
+      dropWarmUp()
+      return
+    }
     busy = true
     defer { busy = false }
     lastError = nil
     cancelRequested = false
+    let plan: PhotoRules.Plan =
+      taken != nil ? .photo(maxSide: nil) : photoPlan(transcript, asked: asked, decided: photo != nil)
+    let attachPhoto = plan != .none
     let command = PendingCommand(
       id: UUID().uuidString, transcript: transcript, time: BackendClient.isoNow(), hasImage: attachPhoto)
     history.insert(HistoryItem(id: command.id, transcript: transcript, state: .working), at: 0)
-    if !silent { speaker.say("On it") }
+    // A tick says "heard you" at once. The spoken reply follows so closely that saying
+    // "On it" first would only delay it. The talk button has already made its own sound.
+    if timer == nil, !silent { playEarcon("release") }
+    let clock = timer ?? CommandTimer()
+    clock.mark("release")
+    clock.id = command.id
     Log.info("command", "start", transcript, ["id": command.id, "source": selectedSource.rawValue])
 
+    // A camera stream started when the button went down is either used now or closed.
+    let warm = warmUp
+    warmUp = nil
+    if let warm { await warm.value }
     var jpeg: Data?
-    if attachPhoto {
+    if case .photo(let maxSide) = plan {
       do {
         let raw: Data
         if let taken { raw = taken } else { raw = try await source(for: selectedSource).capturePhoto() }
-        let checked = try FaceBlur.process(raw)
+        let checked = try FaceBlur.process(raw, maxSide: maxSide)
         jpeg = checked.jpeg
         update(command.id) { $0.photo = checked.jpeg }
+        clock.mark("photo")
         Log.info("command", "photo", "\(checked.jpeg.count) bytes", ["id": command.id, "faces_blurred": "\(checked.faces)"])
       } catch {
         fail(command.id, error.localizedDescription, event: "capture_failed")
         return
       }
+    } else {
+      if warm != nil, !windowOpen { glasses.closeStream() }
+      if asked { Log.info("command", "photo_skipped", "this command doesn't need one", ["id": command.id]) }
     }
     if cancelRequested {
       // A "no / cancel" gesture arrived while the photo was being taken. Nothing is sent.
@@ -378,17 +436,42 @@ final class AppModel: ObservableObject {
       Log.info("command", "cancelled", "", ["id": command.id])
       return
     }
-    await deliver(command, jpeg: jpeg, speak: true)
+    await deliver(command, jpeg: jpeg, speak: true, timer: clock)
   }
 
-  private func deliver(_ command: PendingCommand, jpeg: Data?, speak: Bool) async {
+  /// One sentence of a reply has arrived, ahead of the rest. It is said straight away, or
+  /// after the sentence before it.
+  private func hear(_ sentence: StreamEvent.Sentence, id: String, speak: Bool, timer: CommandTimer?) {
+    timer?.mark("first_byte")
+    let wav = sentence.audio?.wav
+    if arriving.isEmpty, speak, !silent, !cancelRequested {
+      // A new reply cuts off whatever was still being said.
+      speaker.stop()
+    }
+    arriving.append(Speaker.Piece(wav: wav, text: sentence.text))
+    let soFar = arriving.map(\.text).joined(separator: " ")
+    update(id) { $0.speech = soFar }
+    // Silent mode buzzes instead, and after a cancel the reply is shown but not spoken.
+    guard speak, !silent, !cancelRequested else { return }
+    speaker.enqueue(wav, text: sentence.text)
+    timer?.mark("first_audio")
+  }
+
+  private func deliver(_ command: PendingCommand, jpeg: Data?, speak: Bool, timer: CommandTimer? = nil) async {
     guard let client else {
       keep(command, jpeg: jpeg, why: "The backend isn't set up yet.")
       return
     }
     do {
-      let reply = try await client.sendCommand(
-        command, jpeg: jpeg, voice: speaker.voice.isEmpty ? nil : speaker.voice)
+      arriving = []
+      timer?.mark("upload")
+      let id = command.id
+      let reply = try await client.streamCommand(
+        command, jpeg: jpeg, voice: speaker.voice.isEmpty ? nil : speaker.voice
+      ) { sentence in
+        self.hear(sentence, id: id, speak: speak, timer: timer)
+      }
+      timer?.mark("first_byte")
       queue.remove(command.id)
       queued = queue.pending().count
       backendOK = true
@@ -402,15 +485,23 @@ final class AppModel: ObservableObject {
         $0.cost = reply.data.cost_usd
       }
       Log.info("command", "reply", reply.speech, ["id": command.id, "mode": reply.data.mode ?? ""])
-      // After a cancel the reply is still shown, but not spoken.
+      // The sentences were said as they arrived. They are kept so "repeat" can say them again.
+      let pieces = arriving.isEmpty ? [Speaker.Piece(wav: nil, text: reply.speech)] : arriving
+      let unsaid = arriving.isEmpty
+      arriving = []
+      speaker.remember(pieces)
       var seconds: TimeInterval = 0
       if silent {
-        // Silent mode: one buzz for yes or done, two for no or nothing saved. The words are
-        // kept so "repeat" can still say them.
-        speaker.remember(reply.audio?.wav, text: reply.speech)
+        // Silent mode: one buzz for yes or done, two for no or nothing saved.
         buzz(reply.data.saved == false ? 2 : 1)
       } else if speak && !cancelRequested {
-        seconds = speaker.play(reply.audio?.wav, text: reply.speech, remember: true)
+        // After a cancel the reply is still shown, but not spoken.
+        if unsaid, !reply.speech.isEmpty {
+          speaker.play(nil, text: reply.speech)
+          timer?.mark("first_audio")
+        }
+        seconds = speaker.remaining
+        if let timer { speaker.afterSpeech { timer.mark("playback_done") } }
       }
       expectAnswer(reply.data.awaiting_reply == true, speechSeconds: seconds)
     } catch let error as BackendError where error.shouldRetry {
@@ -459,7 +550,8 @@ final class AppModel: ObservableObject {
 
   // MARK: - Push to talk
 
-  func talkPressed() {
+  /// `earcon` is false when the caller has already made its own sound.
+  func talkPressed(earcon: Bool = true) {
     guard !micPaused else {
       lastError = "Listening is paused. Use your resume gesture, or the switch in Settings."
       return
@@ -467,6 +559,16 @@ final class AppModel: ObservableObject {
     guard talkStart == nil, !talk.isListening, !busy else { return }
     speaker.stop()
     lastError = nil
+    pressTimer = CommandTimer()
+    if earcon { playEarcon("press") }
+    // Use the time it takes to say the command: open the connection to the backend, and start
+    // the glasses' camera so the photo is ready the moment the button is let go. The capture
+    // LED is on from here, as for any capture; the stream is closed again if the command
+    // turns out not to need a photo.
+    if let client { Task { _ = try? await client.status() } }
+    if attachPhoto, selectedSource == .mockGlasses, !windowOpen, warmUp == nil {
+      warmUp = Task { await mockSource.warmUp() }
+    }
     talkStart = Task {
       do {
         try await talk.start()
@@ -485,17 +587,25 @@ final class AppModel: ObservableObject {
       // Starting the microphone takes a moment, longest on the first use. Wait for it before
       // stopping, so a quick release can never leave the microphone running.
       let started = await start.value
+      let timer = pressTimer
+      pressTimer = nil
+      timer?.mark("release")
+      if started, !silent { playEarcon("release") }
       let heard = await talk.stop()
       talkStart = nil
-      guard started else { return }
+      guard started else {
+        dropWarmUp()
+        return
+      }
       // Only the words are kept. Nothing heard means nothing is sent.
       guard !heard.isEmpty else {
         lastError = "I didn't catch that. Keep holding the button while you speak."
         Log.info("talk", "nothing_heard")
+        dropWarmUp()
         return
       }
       Log.info("talk", "heard", "\(heard.count) characters")
-      await send(heard)
+      await send(heard, timer: timer)
     }
   }
 
@@ -504,7 +614,7 @@ final class AppModel: ObservableObject {
   func listenOnce() {
     guard !micPaused, talkStart == nil, !talk.isListening, !busy else { return }
     playEarcon("listening")
-    talkPressed()
+    talkPressed(earcon: false)
     Task {
       var last = ""
       var quiet = 0.0
