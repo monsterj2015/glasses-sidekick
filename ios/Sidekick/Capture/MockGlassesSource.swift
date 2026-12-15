@@ -69,7 +69,9 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
   /// Returns false for inputs the mock can't make. Hand signs need a real hand in view.
   /// https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios
   func simulate(_ input: String, nodAxis: GyroAxis, shakeAxis: GyroAxis) -> Bool {
-    guard let device else { return false }
+    // When a UI test paired the glasses, the app did not, so look the pair up.
+    let found = device ?? MockDeviceKit.shared.pairedDevices.compactMap { $0 as? MockGlasses }.first
+    guard let device = found else { return false }
     let buttons = device.services.input
     switch input {
     case "capture_short": buttons.capture(pressType: .shortPress)
