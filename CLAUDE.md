@@ -26,7 +26,7 @@ sh scripts/secret-scan.sh --all
 # iOS: builds only on GitHub Actions (there is no Mac)
 gh workflow run ios.yml
 gh run watch
-gh run download --name CameraAccess-unsigned-ipa --dir builds
+gh run download --name Sidekick-unsigned-ipa --dir builds
 ```
 
 If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\GitHub CLI\gh.exe"`.

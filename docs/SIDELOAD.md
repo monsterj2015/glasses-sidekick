@@ -9,11 +9,11 @@ Build artifacts expire after 3 days. If the last build is older, start a new one
 ```powershell
 cd $HOME\glasses-sidekick
 Remove-Item builds\*.ipa -ErrorAction SilentlyContinue
-gh run download --name CameraAccess-unsigned-ipa --dir builds
+gh run download --name Sidekick-unsigned-ipa --dir builds
 Get-ChildItem builds
 ```
 
-You should see `builds\CameraAccess-unsigned.ipa`. The `builds\` folder is gitignored.
+You should see `builds\Sidekick-unsigned.ipa`. The `builds\` folder is gitignored.
 
 If PowerShell says `gh` isn't recognized, open a new PowerShell window, or replace `gh` with `& "$env:ProgramFiles\GitHub CLI\gh.exe"`.
 
@@ -21,7 +21,7 @@ If PowerShell says `gh` isn't recognized, open a new PowerShell window, or repla
 
 1. Plug the iPhone into the PC, unlock it and tap **Trust** if asked.
 2. Open Sideloadly. The iPhone should appear under **iDevice**. If it doesn't, check that iTunes and iCloud are the versions from Apple's website, not the Microsoft Store ones.
-3. Drag `builds\CameraAccess-unsigned.ipa` onto the IPA box.
+3. Drag `builds\Sidekick-unsigned.ipa` onto the IPA box.
 4. Enter your Apple ID under **Apple account**.
 5. Open **Advanced options** and check the **Bundle ID** field. It must be exactly `com.collan.sidekick`. If Sideloadly has added a suffix, type the exact ID in. This ID is the one registered with Meta, and keeping it fixed also avoids using up the free account's limit of 10 new App IDs per 7 days.
 6. Click **Start** and enter your Apple ID password, plus the two-factor code if asked.

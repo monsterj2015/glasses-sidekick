@@ -51,6 +51,10 @@ final class SidekickUITests: XCTestCase {
     app.staticTexts.matching(NSPredicate(format: "label == %@", label)).firstMatch
   }
 
+  private func anyElement(containing part: String) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+  }
+
   /// Waits for the saved-receipt reply. On failure, reports what the screen showed instead.
   private func assertReceiptSaved(timeout: TimeInterval) {
     if text(Self.savedReply).waitForExistence(timeout: timeout) { return }
@@ -94,7 +98,8 @@ final class SidekickUITests: XCTestCase {
   func testStatusScreenShowsBackendAndBuild() async throws {
     await launch(source: "testImage")
     app.tabBars.buttons["Status"].tap()
-    XCTAssertTrue(text("connected").waitForExistence(timeout: 20), "Status should show the backend as connected")
-    XCTAssertTrue(text("Build").exists)
+    // A row's label and value can be read out as one element, so match on part of the text.
+    XCTAssertTrue(anyElement(containing: "connected").waitForExistence(timeout: 20), "Status should show the backend as connected")
+    XCTAssertTrue(anyElement(containing: "0.2.0").exists, "Status should show the build")
   }
 }
