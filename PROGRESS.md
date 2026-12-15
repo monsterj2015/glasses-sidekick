@@ -4,11 +4,35 @@
 
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
-- Silent controls are built behind feature flags (all off by default): a context-sensitive mapping stored on the backend, editable in the app (Settings > Controls) and on the dashboard. Proven on mock glasses in CI for the capture button; everything about real glasses and real hands is untested. See "Silent controls" under Done and the list just below.
-- "Save that" now keeps the audio clip as well as the text, on the backend side. The phone does not record or send a clip yet, because the listening pipeline is not built.
+- Silent controls are built behind feature flags (all off by default) and were reworked after the outside review: no hand-over-the-lens sign, nothing on a single tap or tap-and-hold, swipes added as "may not arrive", and no gesture window. See "Review fixes" under Done.
+- "Save that" audio is **on hold until you decide** (see "Decisions for you"). The backend can store a clip; the phone does not record or send one, and I am not building that. Transcripts keep working: "save that" stores the text the phone heard.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
-- Real-model spend on checks so far: about 8 cents in total (limit: $1).
+- An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
+- Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
+
+## Decisions for you
+
+**1. Signing: free signing cannot carry the entitlement Meta's guide requires for camera streaming.**
+
+- Meta's iOS guide says camera streaming runs over a Wi-Fi network the glasses host, and that the app needs Apple's Hotspot Configuration capability to join it. The entitlements file is now in the repo (`ios/Sidekick.entitlements`).
+- Apple's own table of capabilities lists "Hotspot" for the paid programmes only. The column for a free Apple ID is empty for it. I read this from Apple's page on 2026-12-15: https://developer.apple.com/help/account/reference/supported-capabilities-ios/
+- So with a free Apple ID, Sideloadly will have to drop that entitlement or fail. I can't run Sideloadly, so the last step of proof is yours: sideload `Sidekick-entitled.ipa` (steps under "Waiting on Collan") and send me what its log says.
+- What is not known: whether a photo from real glasses works without it. Meta's streaming page talks about Bluetooth, the integration page about Wi-Fi, and they do not agree. Only real glasses can settle it.
+
+Your options:
+
+| Option | Cost | What you get | Risk |
+|---|---|---|---|
+| A. Try it free first | $0 | On Dec 25, run the real-glasses photo test with the ordinary build. If a photo arrives, the entitlement is not needed for what Sidekick does | It may simply not work, and then a day is lost finding out |
+| B. Apple Developer Program | $99 a year | The Hotspot capability, apps that last a year instead of 7 days, no limit of 3 apps and 10 App IDs a week, and the Lock Screen widget signs without trouble | Money. I have not signed with a paid account through Sideloadly from Windows, so that path is still unproven until you try it |
+| C. Stay free and avoid streaming | $0 | Photos from the phone camera, or from the glasses' standalone photo capture if that works over Bluetooth (unknown) | Loses hands-free photos if standalone capture also needs Wi-Fi |
+
+My suggestion: A first, because it costs nothing and takes five minutes on Dec 25, then B if the photo does not arrive. I have stopped glasses work that depends on streaming until you choose. The controls clean-up you asked for in the same message (item 7) is done, since it removes things rather than adding them.
+
+**2. Saved audio.** Phone-side clip recording and upload is paused, as you asked. Say "keep audio" or "text only" when you have decided; "text only" would also let me delete the backend's clip storage.
+
+**3. Hand signs after the gesture window.** With the window gone, a sign can only be seen during the second or two the camera is on for a photo. That leaves them useful for "stop" and volume and little else. If that is too little, the honest alternatives are to drop hand signs, or to bring back a deliberate "camera on" action (capture LED on) that you start yourself.
 
 ## Waiting on Collan
 
@@ -22,14 +46,30 @@ Needs real hardware:
 - Speech through the glasses speakers instead of the phone.
 - The combined manual test below, and the offline-queue step from the Phase 2 test, which is still to do.
 
+The entitlement trial (five minutes, no glasses needed):
+
+1. `gh run download --name Sidekick-unsigned-ipa --dir builds` (the newest green iOS run).
+2. In Sideloadly, pick `builds\Sidekick-entitled.ipa`, keep the bundle ID `com.collan.sidekick`, and sign in with your Apple ID as usual. This build has no Lock Screen widget, to keep the trial about one thing.
+3. Before pressing Start, open Sideloadly's log (the "Advanced options" arrow, then the log box at the bottom).
+4. Press Start. Copy the whole log and send it to me, whether it works or not. I am looking for any line with "entitlement", "HotspotConfiguration", "capability" or "provisioning profile", and for the final line (installed, or an error code).
+5. Whatever happens, put the ordinary `Sidekick-unsigned.ipa` back on the phone afterwards. It is the one to use.
+
+**Dec 25, first test: phone locked in a pocket.** Everything else about real glasses depends on this, so it comes before any other glasses test.
+
+1. Start `sidekick serve` on the PC and `sidekick logs --follow` in a second window.
+2. Open Sidekick, check Status says the backend is reachable, then lock the phone and put it in your pocket.
+3. Wait two minutes. In the log you should see `background` once and then `background_alive` every 30 seconds. If those lines stop, iOS has suspended the app, and the time of the last one says how long it lasted.
+4. Still locked: trigger a command the way you would in real use (capture button, with the "Capture button and touchpad" switch on). A `command start` line while `background_alive` is still ticking means it works from the pocket.
+5. Unlock. `foreground` shows how long the app was away and what the glasses session did meanwhile. Send me the log either way.
+
 Silent controls, to test on real glasses and with real hands (each has its own switch in Settings > Controls):
 
 - Developer Center: turn on **Inputs** and **Motion** for Sidekick (experimental capabilities), then make a new version on the Beta channel. Without this the status line says "error: permissionDenied".
-- Capture button: does a short press still take the glasses' own photo, and does a hold still start their own video, while Sidekick is listening? If so, "short = open the gesture window" also takes a photo every time, and the mapping needs rethinking.
-- Touchpad: a single tap pauses the glasses' session; check that Sidekick stops talking when it does, and that a second tap brings the buttons back. Check that a double tap repeats the last reply. Watch the log for `swipe_seen`: it shows whether swipes reach the app at all.
+- Capture button: does a short press still take the glasses' own photo, and does a hold still start their own video, while Sidekick is listening? A short press now asks "what is this?", so it may take two photos.
+- Touchpad: a single tap pauses the glasses' session. Check that Sidekick says so, does **not** resume it by itself (wait a minute), and that a second tap, or Resume on the Status tab, brings it back. Check that a double tap stops Sidekick talking. Try all four swipes and watch the log for `swipe_seen`: it shows whether swipes reach the app at all.
 - Nod and shake: use "Learn from my nod" and "Learn from my head shake" first (Meta's known issue turns the axes by 90 degrees). Then say whether a normal nod is caught and whether walking sets it off.
 - Hand signs: go through "Try it" for each sign with the phone camera and note which are recognised, and which are confused (one finger up against pointing is the likely one). Then try them through the glasses: the low-resolution stream may be too coarse.
-- The gesture window runs the camera, so the capture LED is on for those 5 seconds. Say if that is acceptable.
+- Hand signs are only looked for while the camera is already on for a photo. Say whether "open palm = stop" during a photo is of any use to you (see "Decisions for you", point 3).
 - Put-on brief: take the glasses off and on, and check one brief is spoken and a second one within 4 hours is not.
 - Action Button: iPhone Settings > Action Button > Shortcut > "Trigger Sidekick". Needs an iPhone that has the button, and it is unknown whether a Sideloadly-signed app's shortcut shows up there.
 - Battery: silent controls keep a glasses session open the whole time. How fast does that drain the glasses?
@@ -51,6 +91,54 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Review fixes (2026-12-15)
+
+An outside review of the repo (at commit 9130640, kept out of the repo) was checked against the current code finding by finding, then worked through in the order you gave. 271 backend tests pass; each bug below has a test.
+
+Fixed:
+
+1. **Forget.** "Forget that" now deletes the last thing you did on purpose, not a background memory frame. "Forget everything" deletes everything, after asking "say yes to confirm" (any other command cancels it). Every forget also removes the log lines, search index entries, audio clip, reminders built from the capture, and the copy in the phone's history, queue and log. Deleted rows are overwritten in the database file. Logs are pruned after 7 days anyway, and the phone's log no longer contains your words at all, only their length.
+2. **Bad time values.** `/v1/frames` and both command endpoints reject a time that is not a time (422) and store all times in one format, so one bad value can no longer break the timeline.
+3. **Budget guard.** A model with no price is never called (it used to count as free). Every web-search continuation is counted. There is a daily cap ($1.50, `SIDEKICK_DAILY_BUDGET_USD`) beside the monthly one, and at 120% of either everything that costs money stops, receipts included. The month and day roll over at local midnight, not UTC.
+4. **Backend lock.** A command now works on its own database connection and holds no lock during the model call, so logs, status, the dashboard and other commands answer while one is thinking. The database is in WAL mode with a busy timeout, so `sidekick say` works while `serve` is running. A retry of a command that is still running waits for it instead of running it twice. The SDK gives up before the phone does: two tries of 20 s (40 s, one try, for a web search) inside the phone's 45 s. The wrong comment in app.py is corrected. Latency re-measured after: first audio ready at 1444 ms (was 1472), so nothing was lost.
+5. **Security.** Every prompt ends with one rule: text in a photo, a search result or a saved note is material to read, never an instruction. The nightly digest and the price report are wrapped as captured data. A price link is kept only if it is https and on a site the search really returned (checked against one real search). CSV cells that a spreadsheet would run are neutralised. The dashboard cookie is a random server-side session, Secure over HTTPS, ended by sign-out or a restart; POSTs from another site's page are refused; sign-in is throttled after five wrong tokens.
+6. **`tailscale serve`, as it is on this PC.** It forwards HTTPS for the whole backend (API and dashboard) to port 8787, to your tailnet only. Funnel is off, so nothing is public. The tailnet has one user and two devices (this PC and the iPhone), and nothing is shared in from elsewhere. So the people who can reach the dashboard's sign-in page are: you, on those two devices. The dashboard is reachable from the phone as well as the API; that is by design, and it is behind its own sign-in.
+7. **Face blur.** Three passes now: the whole photo, four overlapping quarters (small and distant faces are 1.7 times larger to the detector there), and people whose face was not found (profile, turned away) get the head area blurred. What it still cannot catch is written at the top of `FaceBlur.swift` and under Known issues.
+8. **A pause you make on the glasses is kept.** A tap on the touchpad pauses the session; the app used to switch it back on within 30 seconds, or at the next photo. It no longer does. Only another tap, or the Resume button on the Status tab, resumes it.
+9. **Backgrounding.** The app logs when it leaves the screen and comes back, logs a line every 30 seconds while it is alive in the background, and uses iOS's extra half minute to finish a command and send the log. It does not stop the glasses session, because locked-in-a-pocket is the normal way to use Sidekick.
+10. **Entitlements.** `ios/Sidekick.entitlements` asks for Hotspot Configuration, and CI builds a third file, `Sidekick-entitled.ipa`, that carries the request so Sideloadly's log can show what free signing does with it. See "Decisions for you".
+11. **Silent controls, per Meta's docs.** The hand-over-the-lens sign is gone (it covers the capture LED). Nothing is bound to a single tap or a tap-and-hold; "stop" moved to a double tap, which the glasses do deliver. Swipes are new inputs, marked "may not reach Sidekick". The 5-second gesture window is gone: hand signs are read only from a stream that is already running for a photo. Sidekick asks the glasses only for the surfaces with something assigned. The editor (app and dashboard), SPEC and DAT_NOTES are updated; a mapping saved by the old version keeps everything that still exists.
+12. **Two new modes that never call a model.** `spend` ("how much did I spend this week", "at Walmart last month", "on groceries", "my biggest purchase", "when did I last shop at Costco", "what can I still return") and `rules` ("my rule for today is …", "my result today: …", "what are my rules"). The nightly review sets a result beside its plan using only your own words; it is told to bring in no market data and give no advice.
+13. **Found on the way.** The real routing check showed "what do other shops charge for this" going to ask instead of a price check, caused by the quick-question shortcut from the latency pass. Fixed; the check is 14 of 14.
+
+Where I disagreed with the review:
+
+- **"Streamed replies are impossible until the lock is fixed."** Overstated. Streaming was already built and measured before the lock fix, because only the command itself held the lock. The lock did block logs, status and the dashboard during a call, so it was worth fixing, and it is fixed.
+- **"Forget that" should skip every free lookup.** I skip only background memory frames and forget commands. A lookup's words ("where are my keys") are still something you said and may want gone, and skipping more makes "that" harder to predict. The reply says what was deleted ("the receipt from 2:14 PM and its photo") without repeating its content.
+- **"A photo goes with every command."** Already fixed by the latency pass: the phone decides from the words whether a photo is needed.
+- **SPEC and code disagree about hand signs and audio.** They had been brought in line before the review was read; both are updated again now.
+- **The dashboard should not be reachable from the phone.** I left it reachable. Your tailnet is you and your two devices, the page has its own sign-in, and looking at the dashboard on the phone is useful. If you would rather have it on the PC only, say so and I will serve only `/v1` through Tailscale.
+
+Still open from the review (not fixed, with why):
+
+- **Saved audio of people nearby** against Meta's rules: on hold for your decision, not solved.
+- **Upload size limits** on photos and clips: not added. The only client is your own phone, behind the token.
+- **The app accepts a plain `http://` backend address for any host**, not only for this PC. Tailscale encrypts the traffic anyway, but the app should insist on https or a Tailscale address. Not done.
+- **The Kokoro voice model is downloaded without a checksum.**
+- **The secret scan does not look for `ts.net` host names**, so a pasted Tailscale name would not be caught by the hook. I have kept them out by hand.
+- **The offline queue** sends one command at a time and only while the app is open.
+- **Plant and pet profile rows** stay after "forget that" removes the capture that made them (their log entries go). "Forget everything" removes them.
+- **`serve --fake` writes to the real data folder** unless `SIDEKICK_DATA_DIR` is set.
+- **Only the first photo of a command is used.**
+- **Batch requests are not prompt-cached**, and the iOS workflow also runs on backend-only pushes.
+- **Face blur on the PC**: photos given to `sidekick ingest` are still not blurred.
+
+Not verified, and it matters:
+
+- The new Swift (face blur passes, pause handling, backgrounding, controls rework) compiles and passes the simulator tests only if the CI run for it is green; see "Current state" for the run. None of it has run on a real iPhone.
+- Whether the mock glasses pause a session on a tap the way real ones do is exactly what the new UI test checks; real glasses may differ.
+- Swipes may never arrive. Hand-sign reading during a one-second photo stream may be too short to catch a sign held for half a second.
 
 ### Latency pass (2026-12-15)
 
@@ -252,12 +340,30 @@ Site: https://wearables.developer.meta.com
 
 The last five items are not needed until Phase 3/4. The exact labels come from Meta's docs and may differ slightly on the site.
 
+## Ideas
+
+From the outside review, in my words, for you to pick from. Two are built (`spend` and `rules`); none of the others is started.
+
+1. **Board to study cards.** Photograph a whiteboard or slide; get question-and-answer cards to review later.
+2. **Career-fair follow-up.** Photograph a business card or name badge you were handed and say a sentence about the conversation; get a follow-up draft the next morning. (Needs care: a badge is someone's name.)
+3. **Truck build log.** A running log of parts, part numbers, torque values and what was done when, from photos and one-line notes.
+4. **Syllabus to calendar.** Photograph a syllabus; get the due dates as calendar entries to approve.
+5. **Morning brief.** One spoken summary when you put the glasses on: what is due, what is running low, what the review found.
+6. **Shift helper.** For a work shift: a checklist you tick off by voice, and quick lookups of things you photographed earlier.
+7. **Mental-math sprints.** Timed arithmetic drills by voice, with your times tracked. Fits the games mode.
+8. **Teach-back.** You explain a topic aloud; Sidekick asks the follow-up questions a tutor would and notes what you could not answer.
+9. **Page summariser.** Photograph a page; hear three sentences and keep the full text searchable.
+10. **Event calendar card.** Photograph a flyer; get the event as a calendar entry to approve.
+11. **Fuel log.** Photograph the pump and the odometer; track cost per mile.
+12. **"What left my phone" card.** A page listing exactly what was uploaded today: how many photos, how many words, to where.
+13. **Local webhooks.** Let a mode trigger something on your own network, such as a light or a script on the PC.
+
 ## Known issues and risks
 
 - **Silent controls have only been run on a simulator.** The capture-button path is proven end to end with mock glasses. Hand signs, head gestures, the put-on brief, the Action Button and haptics compile and their logic is unit tested, but none has been seen working on a phone or on glasses.
 - **Hand-sign rules are simple geometry and will misfire.** One finger up against pointing is the weak spot: from the glasses' point of view a finger pointing at something often also points up. Pointing is decided by direction and by how short the finger looks. Expect to tune this after "Try it".
-- **"Save that" from a gesture has nothing to save yet**, and no audio is recorded on the phone. The 2-minute buffer, the clip upload and the rich transcript (speaker labels, timestamps, SoundAnalysis tags) belong to the listening pipeline, which is not built. I have not found an Apple API that labels speakers; that needs checking before it is promised.
-- **The gesture window does not work with real glasses yet**, like every other glasses capture: that is Phase 3. It works with mock glasses and with the phone camera.
+- **Saved audio is on hold.** No audio is recorded on the phone, by your decision of 2026-12-15, until you choose between keeping clips and text only. The 2-minute buffer and the on-device transcript are still to build; they need the phone.
+- **Hand signs are nearly unused after the review.** They are read only while the camera is already on for a photo, which is a second or two. Whether a sign held for half a second is ever caught in that time is untested.
 - **Photo to memory uses the stream's photo**, not the standalone high-quality capture, which arrives with Phase 3.
 - **Silent mode's two buzzes mean "error or nothing saved".** A reply has no general yes/no flag, so a spoken "no" answer still gets one buzz.
 - **Earcons may be silent when the phone's ring switch is off**, until Sidekick has spoken once in that session.
@@ -266,8 +372,11 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 - **The nightly review only runs while `serve` is running.** It is queued the first time the backend is up after 3 AM and collected when the batch finishes, usually within the hour. `brain now` runs one at once at full price (about a cent). The nightly run costs about half a cent a night, inside the $15 monthly guard.
 - **Kokoro reply audio is not exercised in CI.** CI uses a silent stand-in; the real voice was checked on the PC only (0.3 s for "On it", 1 s for a receipt reply). Playback on the iPhone is in the manual test.
 - **A price check cannot read a barcode yet.** The backend accepts one; the app does not send one.
-- **Dashboard sign-in lasts 30 days** in that browser. The cookie holds a hash of the token, not the token.
-- **Free signing vs. Wi-Fi streaming (unresolved).** Meta's iOS guide says camera streaming runs over a Wi-Fi network hosted by the glasses and needs the Hotspot Configuration entitlement. A free Apple ID may not be able to sign that entitlement. I could not confirm Apple's rule either way from the web. Manual test step 5 and the Sideloadly log settle it. If streaming fails for this reason, the options are the paid Apple Developer Program ($99/yr) or a design built on standalone photos, and Phase 3 planning changes.
+- **Dashboard sign-in lasts 30 days** in that browser, or until the backend restarts or you sign out. The cookie holds a random session ID, not the token.
+- **Free signing cannot carry the Hotspot entitlement** that Meta's guide requires for camera streaming (Apple's capability table, read 2026-12-15). Whether a photo from real glasses works without it is unknown. See "Decisions for you".
+- **Face blur is not a guarantee.** It misses faces a few pixels across, faces mostly hidden on a person the people pass also missed, and strong motion blur. It does nothing about name badges, tattoos, number plates or voices.
+- **Swipes may never reach Sidekick.** On Ray-Ban Meta they also change the glasses' volume. Nothing important is bound to them by default.
+- **The app's behaviour in the background is unmeasured.** It asks iOS for the right background modes and logs what happens, but how long iOS keeps it alive in a locked pocket is the first thing to test on Dec 25.
 - **Experimental features may need more than Developer Mode.** Voice Invocations needs a project version on the Beta channel, which needs a verified organization. Whether Speech, Inputs and Camera Capture work in Developer Mode alone is not stated in the docs. A release-channel build also uses attestation (bundle ID + Team ID), untested with a free personal team.
 - **Public artifacts.** CI artifacts in a public repo can be downloaded by any signed-in GitHub user. Once `META_APP_ID` and `CLIENT_TOKEN` are set as secrets they are written into the app's `Info.plist` inside that artifact. They are app identifiers that ship inside every DAT app, not server secrets, but treat this as a known exposure. Developer Mode builds leave them empty.
 - **Sound comes from the phone speaker in Phase 2.** Routing speech to the glasses is Phase 3 audio work.
@@ -378,6 +487,18 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 - The sample is sideloaded under `com.collan.sidekick`, so it uses no extra App ID and Sidekick replaces it in place later.
 - Debug configuration for the sample build, which keeps the MockDeviceKit menu.
 - Xcode 26.4 (the SDK's stated minimum) on the `macos-26` runner.
+- 2026-12-15, review fixes, my choices:
+  - "Forget everything" asks for a spoken yes within 60 seconds. Any other command cancels it, so a stray "yes" later cannot delete everything.
+  - Usage rows (what each call cost) are kept when their capture is forgotten, with the link to it removed, so the budget still adds up.
+  - Daily cap $1.50, hard stop at 120% of the daily or monthly cap. An unknown model is refused before the call; an answer from an unpriced model is costed at the dearest rate.
+  - The SDK retries once with a 20-second limit per try. A web search gets one 40-second try.
+  - Price links: https only, and only on a site the search returned (subdomains allowed either way).
+  - Dashboard sessions live in memory, so restarting the backend signs every browser out.
+  - A session paused on the glasses is resumed only by the wearer. A photo command during a pause fails with "The glasses are paused" instead of resuming.
+  - Controls defaults: "stop" on a double tap (a verified input). Swipes carry only extras. Hand signs default to stop and volume only.
+  - The routing shortcut for quick questions stands aside when the words mention prices, stores, lists or memory.
+  - Entitlements: only Hotspot Configuration is requested, as Meta's guide requires. Meta's sample also asks for Wi-Fi information; Sidekick does not use it.
+  - The dashboard stays reachable from the phone through Tailscale.
 - Commits go directly to `main`.
 - Python 3.12 through a local `.venv` (`py -3.12`); the system default is 3.13.
 - Secret scanning is a small shell script shared by the hook and CI, with no extra tool to install.

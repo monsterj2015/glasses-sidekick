@@ -145,8 +145,8 @@ Doc: [inputs](https://wearables.developer.meta.com/docs/develop/dat/inputs). Exp
 
 - Events: `.nav`, `.select`, `.back`, `.button(.action)`, `.capture(pressType)`, `.drag`. Each has a `source` and an on-glasses `timestampMs` (uptime clock; good for ordering, not wall time).
 - Capture button: `.capture` with `.shortPress`, `.hold` or `.doublePress`, one event per press, sent on release. The doc lists the glasses' default action for each (photo, start video, stop video). **Open: whether the glasses still take their own photo when Inputs consumes a short press. Test in Phase 4**; section 5 notes that wearer-initiated photos do reach the standalone photo publisher on iOS.
-- `InputsConfiguration.sources` narrows which surfaces are captured. Request only the capture button so nothing else is swallowed.
-- Reserved by the glasses and never delivered: one-finger single tap (pause/resume) and tap-and-hold (stop).
+- `InputsConfiguration.sources` narrows which surfaces are captured. Sidekick asks only for the surfaces that have something assigned (capture button, touchpad or both), so nothing else is swallowed.
+- Reserved by the glasses and never delivered: one-finger single tap (pause/resume) and tap-and-hold (stop). Sidekick binds nothing to either. A pause made this way is the wearer's: the lifecycle page says a paused session is brought back with `resume()`, and Sidekick calls it only from the Resume button, never by itself ([lifecycle](https://wearables.developer.meta.com/docs/develop/dat/lifecycle-events)).
 - Current limits: `Back` isn't delivered by real glasses; volume isn't exposed; the action button isn't validated on all hardware.
 
 ### What silent controls can use on Ray-Ban Meta Gen 2 (checked 2026-12-15, DAT 1.1)
@@ -155,11 +155,12 @@ Doc: [inputs](https://wearables.developer.meta.com/docs/develop/dat/inputs). Exp
 |---|---|---|
 | Capture button: short press, double press, hold | Yes | Inputs, `.capture(pressType)`. One event per press, sent on release, so a hold is reported when the button is let go. |
 | Touchpad double tap | Yes | Inputs, `.select` from `.captouch`. |
-| Touchpad single tap | No | Reserved: it pauses the device session, and a second tap resumes it. The app only sees the session go to `paused`. |
+| Touchpad single tap | No | Reserved: it pauses the device session, and a second tap resumes it. The app only sees the session go to `paused`, shows that, and leaves it paused. |
 | Touchpad tap-and-hold | No | Reserved: it stops the session. |
-| Touchpad swipes | Unknown | The docs map swipes to `.nav`, but on these glasses swipes change the system volume, and the docs say volume is not exposed. Sidekick logs any `.nav` it gets and gives swipes no action. Check on real glasses. |
+| Touchpad swipes | Unknown | The docs map swipes to `.nav` (up, down, left, right), but on these glasses swipes change the system volume, and the docs say volume is not exposed. Sidekick offers them as inputs marked "may not reach Sidekick", gives them only minor default actions, and logs every `.nav` it gets (`swipe_seen`). Check on real glasses. |
 | Volume | No | "The system owns volume." Sidekick scales its own speech instead. |
 | Action button | No | Ray-Ban Meta has none. |
+| A hand over the lens | Not used | It would also cover the capture LED. Meta's rules forbid interfering with the LED, so Sidekick has no such gesture (removed 2026-12-15). |
 | Nod, head shake | Yes | Motion (section below): gyroscope samples, recognised on the phone. |
 | Glasses put on or taken off | Yes | Core, not experimental: `Device.addDeviceStateListener` gives `DeviceState.donState` (`donned`, `doffed`, `unknown`). [device-state](https://wearables.developer.meta.com/docs/develop/dat/device-state) |
 | Hand signs | Not a DAT input | Apple Vision hand pose on the phone, from stream frames. Needs the camera stream, so the capture LED is on while signs are read. |
@@ -222,8 +223,8 @@ Experimental features (Speech, Inputs, Voice Invocations, standalone Camera Capt
 | `MWDAT > TeamID` | Matters only for attestation outside Developer Mode | Skipped in Developer Mode. A personal team still has a Team ID; set it once known |
 | Callback | Custom URL scheme in Developer Mode | Works; needs no entitlement |
 | Universal Link callback | Associated Domains entitlement | Not available, not needed |
-| Wi-Fi streaming | `com.apple.developer.networking.HotspotConfiguration` | **At risk.** Free personal teams get a restricted capability set; the sideload test shows whether the entitlement survives signing |
-| `com.apple.developer.networking.wifi-info` | Requested by the sample | Same risk |
+| Wi-Fi streaming | `com.apple.developer.networking.HotspotConfiguration` (in `ios/Sidekick.entitlements`) | **Not available.** Apple's [capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) lists "Hotspot" for the paid programmes only (read 2026-12-15). CI builds `Sidekick-entitled.ipa`, which asks for it, so Sideloadly's log can confirm what free signing does. Whether a photo from real glasses works without it is still unknown |
+| `com.apple.developer.networking.wifi-info` | Requested by the sample; Sidekick does not ask for it | Also paid programmes only in Apple's table ("Access WiFi information") |
 | `keychain-access-groups` | Requested by the sample | Re-signed by Sideloadly with the personal team prefix |
 | Release-channel attestation | Bundle ID and Team ID must match the Developer Center project | Untested with a personal team. Relevant only if a feature turns out to need a channel build (section 12) |
 

@@ -15,6 +15,8 @@ Get-ChildItem builds
 
 You should see `builds\Sidekick-unsigned.ipa` and `builds\Sidekick-unsigned-nowidget.ipa`. The `builds\` folder is gitignored.
 
+There is also `builds\Sidekick-entitled.ipa`. It exists for one trial only (does free signing keep the Hotspot Configuration entitlement? see PROGRESS.md, "Waiting on Collan") and is not the build to use day to day.
+
 Use the first one. It includes a small widget extension that draws the Lock Screen card, which free signing has to sign as a second app (`com.collan.sidekick.widget`, a second App ID). If Sideloadly fails with an error that mentions the extension, a plug-in or an App ID, use the `nowidget` file instead: it is the same app without the Lock Screen card.
 
 If PowerShell says `gh` isn't recognized, open a new PowerShell window, or replace `gh` with `& "$env:ProgramFiles\GitHub CLI\gh.exe"`.
