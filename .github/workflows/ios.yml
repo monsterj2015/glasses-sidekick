@@ -100,7 +100,6 @@ jobs:
     timeout-minutes: 40
     env:
       SIDEKICK_BEARER_TOKEN: ci-token # not a secret: it guards a throwaway server on this runner
-      SIDEKICK_DATA_DIR: ${{ runner.temp }}/sidekick-data
     steps:
       - uses: actions/checkout@v7
 
@@ -127,6 +126,9 @@ jobs:
       - name: Start the backend with canned replies
         run: |
           python -m pip install -q -e backend
+          # The runner context is not available in job-level env, so set the data folder here.
+          export SIDEKICK_DATA_DIR="$RUNNER_TEMP/sidekick-data"
+          echo "SIDEKICK_DATA_DIR=$SIDEKICK_DATA_DIR" >> "$GITHUB_ENV"
           # --fake never calls Claude, so the UI tests run a command end to end for free.
           nohup python -m sidekick serve --fake > "$RUNNER_TEMP/backend.log" 2>&1 &
           for i in $(seq 1 30); do
