@@ -35,6 +35,9 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.collan.sidekick
         INFOPLIST_FILE: Sidekick/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        # Used by any build that is really signed. CI builds unsigned, and its "entitled"
+        # .ipa gets this file through an ad-hoc signature (see ios.yml).
+        CODE_SIGN_ENTITLEMENTS: Sidekick.entitlements
     dependencies:
       # The Lock Screen card (a trial). CI also builds an .ipa without it.
       - target: SidekickWidget

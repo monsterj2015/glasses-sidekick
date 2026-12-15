@@ -84,6 +84,24 @@ jobs:
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Sidekick-unsigned-nowidget.ipa" Payload)
           ls -lh "$GITHUB_WORKSPACE"/Sidekick-unsigned*.ipa
 
+      # A third build that answers one question: can free signing carry the Hotspot
+      # Configuration entitlement that Meta's guide requires for camera streaming? An unsigned
+      # app carries no entitlements at all, so this copy is given an ad-hoc signature that
+      # asks for it. Sideloadly then has to keep it, drop it or refuse; its log says which.
+      # It must never break the ordinary builds above, hence continue-on-error.
+      - name: Package the .ipa that asks for the Hotspot entitlement
+        continue-on-error: true
+        run: |
+          APP="$RUNNER_TEMP/ipa/Payload/Sidekick.app"
+          if [ -d "$APP/Frameworks" ]; then
+            find "$APP/Frameworks" -mindepth 1 -maxdepth 1 -exec codesign --force --sign - {} \;
+          fi
+          codesign --force --sign - --entitlements "$GITHUB_WORKSPACE/ios/Sidekick.entitlements" "$APP"
+          codesign -d --entitlements - "$APP" 2>&1 | tee "$RUNNER_TEMP/entitlements.txt"
+          grep -q "HotspotConfiguration" "$RUNNER_TEMP/entitlements.txt"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Sidekick-entitled.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE/Sidekick-entitled.ipa"
+
       - name: Upload the .ipa
         uses: actions/upload-artifact@v7
         with:
@@ -91,6 +109,7 @@ jobs:
           path: |
             Sidekick-unsigned.ipa
             Sidekick-unsigned-nowidget.ipa
+            Sidekick-entitled.ipa
           retention-days: 3
           if-no-files-found: error
 

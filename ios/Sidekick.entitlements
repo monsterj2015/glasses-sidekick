@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Lets the app join the Wi-Fi network the glasses host for camera streaming.
+	     Meta's iOS guide requires it: https://wearables.developer.meta.com/docs/develop/dat/build-integration-ios
+	     Apple does not offer this capability to free accounts ("Hotspot" row, "Apple Developer"
+	     column): https://developer.apple.com/help/account/reference/supported-capabilities-ios/
+	     See PROGRESS.md, "Signing and the Hotspot entitlement". -->
+	<key>com.apple.developer.networking.HotspotConfiguration</key>
+	<true/>
+</dict>
+</plist>
