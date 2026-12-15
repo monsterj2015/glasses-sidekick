@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Speed · Sidekick{% endblock %}
+{% block main %}
+<h1>Speed</h1>
+<p class="dim">Where the time goes in each command, in milliseconds. Phone stages count from the moment the button was pressed; backend stages count from the moment the command arrived at the PC. "tts first" is when the first sentence of audio was ready to send; "first audio" is when the phone started playing it.</p>
+
+<h2>Typical (median of the commands below)</h2>
+<table>
+  <tr><th>Phone</th>{% for s in phone_stages %}<th class="num">{{ s | replace("_", " ") }}</th>{% endfor %}</tr>
+  <tr><td class="dim">since press</td>{% for s in phone_stages %}<td class="num">{{ phone_medians[s] if phone_medians[s] is not none else "" }}</td>{% endfor %}</tr>
+</table>
+<table>
+  <tr><th>Backend</th>{% for s in stages %}<th class="num">{{ s | replace("_", " ") }}</th>{% endfor %}</tr>
+  <tr><td class="dim">since arrival</td>{% for s in stages %}<td class="num">{{ medians[s] if medians[s] is not none else "" }}</td>{% endfor %}</tr>
+</table>
+
+<h2>Recent commands</h2>
+{% if commands %}
+<table>
+  <tr><th>When</th><th>Command</th><th>Mode</th>
+    {% for s in phone_stages %}<th class="num">{{ s | replace("_", " ") }}</th>{% endfor %}
+    {% for s in stages %}<th class="num">{{ s | replace("_", " ") }}</th>{% endfor %}
+  </tr>
+  {% for c in commands %}
+  <tr>
+    <td>{{ c.created_at | when }}</td><td>{{ c.transcript }}</td><td><span class="tag">{{ c.mode }}</span></td>
+    {% for s in phone_stages %}<td class="num">{{ c.phone.get(s, "") }}</td>{% endfor %}
+    {% for s in stages %}<td class="num">{{ c.backend.get(s, "") }}</td>{% endfor %}
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="dim">No timed commands yet. Timings are recorded from this version on.</p>{% endif %}
+{% endblock %}

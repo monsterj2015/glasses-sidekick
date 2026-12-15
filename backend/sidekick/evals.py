@@ -258,3 +258,105 @@ def run_photo_eval(settings, backend, folder: Path) -> tuple[list[PhotoResult], 
         finally:
             deps.conn.close()
     return results, missing
+
+
+# --- latency -----------------------------------------------------------------------------------
+
+LATENCY_QUESTION = "what is this?"
+
+
+@dataclass
+class LatencyRun:
+    """Milliseconds from the command arriving to each point, for one quick question."""
+
+    route_ms: int  # the mode is known
+    first_text_ms: int  # the first sentence of the reply is known
+    first_audio_ms: int  # audio for the first thing to be said is ready to send
+    done_ms: int  # everything is ready
+    cost_usd: float
+    speech: str
+
+
+def run_latency_eval(settings, backend, speaker, photo: bytes, runs: int = 5) -> dict:
+    """Time a quick question the old way and the new way, with the real model and voice.
+
+    Old: a routing call, a 1024 px image, wait for the whole answer, then make all its audio.
+    New: no routing call for a plain question, a 768 px image, and audio for the first sentence
+    made as soon as that sentence exists.
+
+    This times the PC's share only. Taking the photo, the upload and starting playback happen
+    on the phone, which logs them itself (dashboard, Speed page).
+    """
+    import tempfile
+    import time
+    from dataclasses import replace
+
+    from .pipeline import build_deps, handle_command
+    from .router import route
+    from .speech_stream import split_sentences
+
+    def ms(since: float) -> int:
+        return round((time.perf_counter() - since) * 1000)
+
+    def cost(deps) -> float:
+        return float(
+            deps.conn.execute("SELECT COALESCE(SUM(cost_usd), 0) FROM usage").fetchone()[0]
+        )
+
+    out: dict[str, list[LatencyRun]] = {"before": [], "after": []}
+    with tempfile.TemporaryDirectory() as tmp:
+        old = build_deps(
+            replace(settings, data_dir=Path(tmp) / "old", quick_image_px=1024), backend
+        )
+        new = build_deps(replace(settings, data_dir=Path(tmp) / "new"), backend)
+        try:
+            for _ in range(runs):
+                spent = cost(old)
+                start = time.perf_counter()
+                route(LATENCY_QUESTION, old.claude, shortcut=False)
+                routed = ms(start)
+                reply = handle_command(old, LATENCY_QUESTION, [photo])
+                text = ms(start)
+                speaker.speak(reply.speech)
+                audio = ms(start)
+                out["before"].append(
+                    LatencyRun(routed, text, audio, audio, cost(old) - spent, reply.speech)
+                )
+
+                spent = cost(new)
+                first: list[int] = []
+                sentences: list[str] = []
+                start = time.perf_counter()
+
+                def heard(sentence: str, start=start, first=first, sentences=sentences) -> None:
+                    if not first:
+                        first.append(ms(start))
+                    sentences.append(sentence)
+
+                reply = handle_command(new, LATENCY_QUESTION, [photo], on_speech=heard)
+                whole = ms(start)
+                said = sentences or split_sentences(reply.speech)
+                # On the server the audio is made on another thread while the answer is still
+                # being written, so the first audio is ready this long after its sentence.
+                made = time.perf_counter()
+                speaker.speak(said[0])
+                first_tts = ms(made)
+                made = time.perf_counter()
+                for sentence in said[1:]:
+                    speaker.speak(sentence)
+                rest_tts = ms(made)
+                first_text = first[0] if first else whole
+                out["after"].append(
+                    LatencyRun(
+                        route_ms=reply.data["timings"]["routed"],
+                        first_text_ms=first_text,
+                        first_audio_ms=first_text + first_tts,
+                        done_ms=max(whole, first_text + first_tts + rest_tts),
+                        cost_usd=cost(new) - spent,
+                        speech=reply.speech,
+                    )
+                )
+        finally:
+            old.conn.close()
+            new.conn.close()
+    return out

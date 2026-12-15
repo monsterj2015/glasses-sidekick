@@ -18,6 +18,7 @@ class Nothing(BaseModel):
 
 
 class ForgetMode(Mode):
+    camera = "none"
     name = "forget"
     examples = ["forget that", "forget today", "delete the last one"]
     keywords = [r"^\W*(?:sidekick\W+)?(?:forget|delete)\s+(?:that|today|the last one|everything)"]

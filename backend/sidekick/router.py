@@ -19,6 +19,55 @@ def match_keywords(transcript: str, modes: dict[str, Mode] = MODES) -> str | Non
     return None
 
 
+# A plain question about the thing in view ("what is this?", "what does that sign say?"). These
+# are the commonest commands and the ones where waiting is most noticeable, so they go straight
+# to ask mode without paying for, or waiting on, a routing call. It is deliberately narrow: a
+# question word followed by this/that/these/those. Anything else unknown still asks the model.
+QUICK_ASK = (
+    r"\b(?:what|what's|who|which|how|read|describe|translate|tell me)\b.*"
+    r"\b(?:this|that|these|those)\b|\bwhat am i (?:looking at|holding|seeing)\b"
+)
+
+# Words that mean the question is about something in view. A command that matches no keyword
+# rule is only given a photo if it has one of these: "what is this?" does, "how many calories
+# are in a banana?" does not. Skipping the photo saves the slowest step of a command.
+VISUAL = (
+    r"\b(?:this|that|these|those|here|there|it|look(?:s|ing)?|see|seeing|read|sign|label|"
+    r"says?|picture|photo|in front of|holding|color|colour|wearing)\b"
+)
+
+
+def photo_rules(modes: dict[str, Mode] = MODES) -> dict:
+    """The keyword rules in a form the phone can apply by itself, before it takes a photo.
+
+    The phone checks `rules` in order, exactly as `match_keywords` does. The first rule whose
+    pattern matches decides: no photo if its mode never uses one or one of `no_photo` matches.
+    If no rule matches, a photo is taken only when `visual` matches.
+    """
+    rules = [
+        {
+            "pattern": pattern,
+            "mode": mode.name,
+            "photo": mode.camera != "none",
+            "no_photo": list(mode.no_photo),
+        }
+        for mode in modes.values()
+        for pattern in mode.keywords
+    ]
+    return {"rules": rules, "visual": VISUAL}
+
+
+def needs_photo(transcript: str, modes: dict[str, Mode] = MODES) -> bool:
+    """What the phone works out from `photo_rules`. Kept here so the two cannot drift apart."""
+    table = photo_rules(modes)
+    for rule in table["rules"]:
+        if re.search(rule["pattern"], transcript, re.IGNORECASE):
+            if not rule["photo"]:
+                return False
+            return not any(re.search(p, transcript, re.IGNORECASE) for p in rule["no_photo"])
+    return re.search(table["visual"], transcript, re.IGNORECASE) is not None
+
+
 def intent_schema(modes: dict[str, Mode]) -> type[BaseModel]:
     """A JSON schema whose only field must be one of the mode names."""
     return create_model("Intent", mode=(Literal[tuple(modes)], ...))
@@ -46,12 +95,19 @@ def route(
     allow_model: bool = True,
     capture_id: str | None = None,
     modes: dict[str, Mode] = MODES,
+    shortcut: bool = True,
 ) -> str:
-    """Return the name of the mode that should handle this command."""
+    """Return the name of the mode that should handle this command.
+
+    `shortcut=False` turns off the quick-ask rule. Only the latency check uses it, to time the
+    old behaviour.
+    """
     transcript = transcript.strip()
     hit = match_keywords(transcript, modes)
     if hit:
         return hit
+    if shortcut and DEFAULT_MODE in modes and re.search(QUICK_ASK, transcript, re.IGNORECASE):
+        return DEFAULT_MODE
     # With only one candidate there is nothing to decide, so don't pay for a call.
     if not transcript or not allow_model or len(modes) < 2:
         return DEFAULT_MODE

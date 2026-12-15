@@ -140,15 +140,16 @@ struct ControlsView: View {
   }
 }
 
-/// One input: a switch and an action for each of the two contexts.
+/// One input: a switch and an action for each of the two contexts. Each part is its own row
+/// of the list, so a tap on one control never sets off another.
 private struct InputRow: View {
   @EnvironmentObject private var model: AppModel
   let input: ControlInput
   let bundle: ControlsBundle
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      Text(input.title).font(.headline)
+    VStack(alignment: .leading, spacing: 4) {
+      Text(input.title).font(.headline).accessibilityIdentifier("input_\(input.id)")
       if input.via == "indirect" {
         Text("The glasses don't send this to apps. Sidekick only sees its effect.")
           .font(.footnote).foregroundStyle(.orange)
@@ -156,39 +157,38 @@ private struct InputRow: View {
       if let note = input.note {
         Text(note).font(.footnote).foregroundStyle(.secondary)
       }
-      ForEach(ControlContext.allCases) { context in
-        let binding = bundle.mapping.binding(input.id, context)
-        Toggle(
-          context.title,
-          isOn: Binding(
-            get: { binding.on },
-            set: { on in model.editBinding(input.id, context) { $0.on = on } })
-        )
-        .accessibilityIdentifier("on_\(input.id)_\(context.rawValue)")
-        Picker(
-          "Does",
-          selection: Binding(
-            get: { binding.action },
-            set: { action in
-              model.editBinding(input.id, context) {
-                $0.action = action
-                // A custom command needs its words before it can be switched on.
-                if action == "say", $0.text.isEmpty { $0.on = false }
-              }
-            })
-        ) {
-          ForEach(bundle.actions) { Text($0.title).tag($0.id) }
-        }
-        .accessibilityIdentifier("action_\(input.id)_\(context.rawValue)")
-        if binding.action == "say" {
-          CustomCommandField(input: input.id, context: context, binding: binding)
-        }
+    }
+    ForEach(ControlContext.allCases) { context in
+      let binding = bundle.mapping.binding(input.id, context)
+      Toggle(
+        "\(context.title): on",
+        isOn: Binding(
+          get: { binding.on },
+          set: { on in model.editBinding(input.id, context) { $0.on = on } })
+      )
+      .accessibilityIdentifier("on_\(input.id)_\(context.rawValue)")
+      Picker(
+        "\(context.title): does",
+        selection: Binding(
+          get: { binding.action },
+          set: { action in
+            model.editBinding(input.id, context) {
+              $0.action = action
+              // A custom command needs its words before it can be switched on.
+              if action == "say", $0.text.isEmpty { $0.on = false }
+            }
+          })
+      ) {
+        ForEach(bundle.actions) { Text($0.title).tag($0.id) }
       }
-      if input.group == "Hand signs" {
-        NavigationLink("Try it") { TryItView(input: input) }
+      .accessibilityIdentifier("action_\(input.id)_\(context.rawValue)")
+      if binding.action == "say" {
+        CustomCommandField(input: input.id, context: context, binding: binding)
       }
     }
-    .padding(.vertical, 4)
+    if input.group == "Hand signs" {
+      NavigationLink("Try \"\(input.title)\" with the phone camera") { TryItView(input: input) }
+    }
   }
 }
 

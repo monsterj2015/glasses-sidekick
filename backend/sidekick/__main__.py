@@ -80,8 +80,15 @@ def cmd_serve(args: argparse.Namespace) -> int:
         from . import jobs
 
         jobs.start(deps)
+        if speaker is not None:
+            # Load the speech model now, so the first reply does not wait for it.
+            import threading
+
+            threading.Thread(target=lambda: speaker.speak("On it"), daemon=True).start()
     print(f"Dashboard: http://{args.host}:{args.port}/  (sign in with the bearer token)")
-    uvicorn.run(create_app(deps, speaker), host=args.host, port=args.port)
+    # A long keep-alive lets the phone reuse one connection instead of opening a new one for
+    # each command (uvicorn's default closes it after 5 idle seconds).
+    uvicorn.run(create_app(deps, speaker), host=args.host, port=args.port, timeout_keep_alive=120)
     return 0
 
 
@@ -243,12 +250,41 @@ def _eval_photos(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_latency(args: argparse.Namespace) -> int:
+    from statistics import median
+
+    from .claude_client import AnthropicBackend
+    from .evals import RECEIPT_FIXTURES, run_latency_eval
+
+    settings = load_settings()
+    speaker = _load_voice(settings)
+    if speaker is None:
+        return 2
+    photo = Path(args.dir) if args.dir else RECEIPT_FIXTURES / "receipt_01.jpg"
+    speaker.speak("On it")  # as the server does at start, so no run pays for loading the voice
+    results = run_latency_eval(settings, AnthropicBackend(), speaker, photo.read_bytes(), args.runs)
+    print(f"\n{'':8}{'routed':>9}{'1st text':>10}{'1st audio':>11}{'all done':>10}   (ms, median)")
+    for name, runs in results.items():
+        mid = [
+            round(median(getattr(r, f) for r in runs))
+            for f in ("route_ms", "first_text_ms", "first_audio_ms", "done_ms")
+        ]
+        print(f"{name:8}{mid[0]:>9}{mid[1]:>10}{mid[2]:>11}{mid[3]:>10}")
+        print(f"{'':8}first audio, each run: {[r.first_audio_ms for r in runs]}")
+    total = sum(r.cost_usd for runs in results.values() for r in runs)
+    print(f"\n{args.runs} runs each. Cost: ${total:.4f}. Nothing was saved.")
+    print("This is the PC's share only: the phone adds the photo, the upload and playback.")
+    return 0
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     from .evals import PASS_MARK, RECEIPT_FIXTURES, run_receipt_eval
     from .modes.receipt import money
 
     if args.what == "photos":
         return _eval_photos(args)
+    if args.what == "latency":
+        return _eval_latency(args)
     deps = _real_deps(load_settings(), check_models=True)
     if args.what in ("router", "brain"):
         return _eval_text(args.what, deps)
@@ -306,8 +342,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
-    p.add_argument("what", choices=["receipts", "router", "brain", "photos"])
-    p.add_argument("--dir", help="folder with receipt images and expected.json, or with photos")
+    p.add_argument("what", choices=["receipts", "router", "brain", "photos", "latency"])
+    p.add_argument("--dir", help="folder with receipt images or photos; for latency, one photo")
+    p.add_argument("--runs", type=int, default=5, help="latency: how many times to ask")
     p.set_defaults(func=cmd_eval)
 
     p = sub.add_parser("brain", help="the nightly review (runs by itself while serve is up)")

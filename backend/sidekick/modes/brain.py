@@ -30,6 +30,7 @@ class Nothing(BaseModel):
 
 
 class BrainMode(Mode):
+    camera = "none"
     name = "brain"
     examples = [
         "what did I miss?",

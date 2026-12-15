@@ -7,6 +7,7 @@ import re
 import sqlite3
 import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
@@ -19,6 +20,7 @@ from .images import load_image, store_image
 from .modes import MODES, CommandContext, Reply
 from .modes.games import active_game
 from .router import match_keywords, route
+from .timing import Spans
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
 
@@ -58,8 +60,14 @@ def handle_command(
     barcode: str | None = None,
     buffer: str | None = None,
     clip: bytes | None = None,
+    on_speech: Callable[[str], None] | None = None,
+    spans: Spans | None = None,
 ) -> Reply:
     """Run one command and return {speech, display, data}.
+
+    `on_speech`, if given, is called with each sentence of the spoken reply as soon as it is
+    known, which for a quick question is before the reply is complete. `spans` collects how
+    long each stage took.
 
     `clip` is the audio that goes with "save that". It is stored only for that command and is
     dropped for any other. It is never passed to a mode or to Claude.
@@ -89,6 +97,8 @@ def handle_command(
             barcode,
             buffer,
             clip,
+            on_speech,
+            spans or Spans(),
         )
 
 
@@ -108,7 +118,10 @@ def _handle(
     barcode=None,
     buffer=None,
     clip=None,
+    on_speech=None,
+    spans=None,
 ) -> Reply:
+    spans = spans or Spans()
     conn, settings = deps.conn, deps.settings
     capture_id = command_id or uuid.uuid4().hex
     created = now_iso()
@@ -119,6 +132,7 @@ def _handle(
     except (UnidentifiedImageError, OSError):
         return Reply("I couldn't open that photo.", "The image file could not be read.")
 
+    spans.mark("image")
     before = budget.status(conn, settings.monthly_budget_usd)
     # Once the budget is gone, routing falls back to keyword rules, which are free.
     if match_keywords(transcript) is None and active_game(conn) is not None:
@@ -129,8 +143,10 @@ def _handle(
             transcript, deps.claude, allow_model=not before.blocked, capture_id=capture_id
         )
     mode = MODES[mode_name]
+    spans.mark("routed")
 
     image_path = None
+    news = ""
     if before.blocked and not (mode.essential or mode.free(transcript)):
         reply = Reply(before.refusal(), before.refusal(), {"refused": "budget"})
     else:
@@ -167,9 +183,19 @@ def _handle(
             barcode=barcode,
             buffer=buffer,
             has_clip=bool(clip) and mode_name == "note",
+            on_speech=on_speech,
+            spans=spans,
         )
+        if on_speech is not None and mode_name not in NO_HEADS_UP:
+            # When the reply is spoken sentence by sentence, the nightly review's heads-up has
+            # to be said first, so it is fetched before the mode runs.
+            news = brain_job.heads_up(conn) or ""
+            if news:
+                on_speech(news)
         try:
             reply = mode.handle(ctx)
+            spans.mark("model_first")
+            spans.mark("model_done")
         except ClaudeError as e:
             conn.rollback()
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
@@ -183,7 +209,8 @@ def _handle(
                 )
             if mode_name not in NO_HEADS_UP:
                 # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
-                news = brain_job.heads_up(conn)
+                if on_speech is None:
+                    news = brain_job.heads_up(conn) or ""
                 if news:
                     reply.speech = f"{news} {reply.speech}"
                     reply.display = f"{news}\n\n{reply.display}"
@@ -199,6 +226,9 @@ def _handle(
         "awaiting_reply": active_game(conn) is not None,
         **reply.data,
     }
+    spans.mark("stored")
+    # Stages in milliseconds since the command arrived. The API adds the speech stages.
+    reply.data["timings"] = spans.ms
     if (after.warn or after.blocked) and "refused" not in reply.data:
         reply.speech = f"{reply.speech} {after.warning()}"
         reply.display = f"{reply.display}\n\n{after.warning()}"

@@ -45,11 +45,27 @@ class FakeBackend:
     batches_done: bool = True
 
     def complete(
-        self, *, model, system, text, images, schema, max_tokens, effort, web_search=False
+        self,
+        *,
+        model,
+        system,
+        text,
+        images,
+        schema,
+        max_tokens,
+        effort,
+        web_search=False,
+        on_text=None,
     ) -> ClaudeReply:
         call = FakeCall(model, system, text, images, schema, max_tokens, effort, web_search)
         self.calls.append(call)
-        return self._answer(call)
+        reply = self._answer(call)
+        if on_text is not None and reply.parsed is not None:
+            # As the real API does when streaming: the JSON arrives a few characters at a time.
+            written = reply.parsed.model_dump_json()
+            for i in range(0, len(written), 7):
+                on_text(written[i : i + 7])
+        return reply
 
     def submit_batch(self, *, model, system, text, schema, max_tokens, effort) -> str:
         batch_id = f"batch_{len(self.batches) + 1}"

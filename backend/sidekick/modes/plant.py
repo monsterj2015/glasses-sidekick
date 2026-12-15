@@ -85,6 +85,7 @@ class PlantMode(Mode):
     system_prompt = SYSTEM_PROMPT
     output_schema = PlantCheck
     camera = "hq_photo"
+    no_photo = [r"\bwatered\b"]
     tier = "smart"
 
     def free(self, transcript: str) -> bool:

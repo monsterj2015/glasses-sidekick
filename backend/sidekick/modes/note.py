@@ -20,6 +20,7 @@ class Nothing(BaseModel):
 
 
 class NoteMode(Mode):
+    camera = "none"
     name = "note"
     examples = ["save that", "save what I just said", "keep that"]
     keywords = [r"^\W*(?:sidekick\W+)?(?:save|keep)\s+that\b"]

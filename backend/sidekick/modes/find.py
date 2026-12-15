@@ -79,6 +79,7 @@ class FindMode(Mode):
     system_prompt = SYSTEM_PROMPT
     output_schema = Spot
     camera = "stream"
+    no_photo = [r"\bwhere(?:'s| is| are| did i)\b", r"\bremember\s+that\b"]
     tier = "fast"
 
     def free(self, transcript: str) -> bool:

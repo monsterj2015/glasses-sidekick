@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import ClassVar
 
@@ -11,6 +12,7 @@ from pydantic import BaseModel
 
 from ..claude_client import Claude
 from ..config import Settings
+from ..timing import Spans
 
 
 @dataclass
@@ -30,6 +32,14 @@ class CommandContext:
     buffer: str | None = None
     # True when the phone also sent the clip. Modes never get the audio itself.
     has_clip: bool = False
+    # Streaming: call with each sentence of the spoken answer as soon as it is known, so its
+    # audio can be made while the rest is still being written. None when nobody is listening.
+    on_speech: Callable[[str], None] | None = None
+    spans: Spans | None = None
+
+    def mark(self, stage: str) -> None:
+        if self.spans is not None:
+            self.spans.mark(stage)
 
 
 @dataclass
@@ -51,7 +61,11 @@ class Mode:
     keywords: ClassVar[list[str]] = []  # regexes that route here without a model call
     system_prompt: ClassVar[str]
     output_schema: ClassVar[type[BaseModel]]
-    camera: ClassVar[str] = "stream"  # "stream" (quick frame) or "hq_photo"
+    # "stream" (quick frame), "hq_photo", or "none" for a mode that never looks at a photo.
+    camera: ClassVar[str] = "stream"
+    # Phrases of this mode that need no photo, as regexes. The phone uses them to skip the
+    # camera, which is the slowest step of a command.
+    no_photo: ClassVar[list[str]] = []
     tier: ClassVar[str] = "fast"  # "fast" or "smart"
     # Essential modes keep working after the monthly budget is used up.
     essential: ClassVar[bool] = False

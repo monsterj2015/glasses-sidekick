@@ -153,10 +153,15 @@ final class SidekickUITests: XCTestCase {
       XCTAssertEqual(app.switches[flag].value as? String, "0", "\(flag) should start off")
     }
     // The rows come from the backend's list of inputs.
-    let row = anyElement(containing: "One finger up")
+    let row = app.staticTexts["input_finger_1"]
     // The list only builds the rows near the screen, so scroll once if it is not there yet.
     if !row.waitForExistence(timeout: 40) { app.swipeUp() }
-    XCTAssertTrue(row.waitForExistence(timeout: 10), "The editor should list the backend's inputs")
+    if !row.waitForExistence(timeout: 10) {
+      let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+      XCTFail("The editor should list the backend's inputs. On screen: \(shown)")
+      return
+    }
+    XCTAssertEqual(row.label, "One finger up")
     XCTAssertTrue(anyElement(containing: "Answering a question").exists)
   }
 

@@ -55,13 +55,25 @@ def test_router_prompt_is_stable_and_lists_every_mode():
 
 
 def test_ask_mode_end_to_end(deps, fake, photo):
-    fake.answers = [intent("ask"), AskAnswer(speech="It's a robin.", full="An American robin.")]
+    # No keyword rule fits, so the fast model picks the mode and then answers.
+    fake.answers = [intent("ask"), AskAnswer(speech="About 105.", full="A banana: 105 kcal.")]
+    reply = handle_command(deps, "how many calories are in a banana?", [photo])
+
+    assert reply.speech == "About 105."
+    assert reply.display == "A banana: 105 kcal."
+    assert reply.data["mode"] == "ask"
+    assert [c.model for c in fake.calls] == [deps.settings.fast_model] * 2
+
+
+def test_a_plain_question_about_what_is_in_view_skips_the_routing_call(deps, fake, photo):
+    fake.answers = [AskAnswer(speech="It's a robin.", full="An American robin.")]
     reply = handle_command(deps, "what bird is this?", [photo])
 
     assert reply.speech == "It's a robin."
-    assert reply.display == "An American robin."
     assert reply.data["mode"] == "ask"
-    assert [c.model for c in fake.calls] == [deps.settings.fast_model] * 2
+    assert len(fake.calls) == 1, "one model call, not two"
+    # A keyword rule still wins over the shortcut.
+    assert route("is this a good price?", deps.claude) == "compare"
 
 
 # Cost and budget

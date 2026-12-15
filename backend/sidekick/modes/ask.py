@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from ..images import encode_for_claude
+from ..speech_stream import SpeechExtractor
 from .base import CommandContext, Mode, Reply
 
 SYSTEM_PROMPT = """\
@@ -12,8 +13,10 @@ You are Sidekick, a voice assistant in a pair of smart glasses. The wearer asks 
 sometimes with a photo of what they are looking at. Your answer is given two ways: `speech` is \
 read aloud through the glasses' small speakers, and `full` is shown on their phone.
 
-- speech: at most two short sentences, plain spoken English, the answer first. No lists, \
-markdown, links or symbols, because it is heard, not read.
+- speech: plain spoken English. Start with the answer as one very short sentence of five \
+words or fewer, such as "It's a monstera." It is spoken while the rest is still being written. \
+Then add at most one more short sentence. No lists, markdown, links or symbols, because it is \
+heard, not read.
 - full: the complete answer for the phone. It can be longer and use short paragraphs.
 
 Never say who a person in a photo is, and never describe someone in a way meant to identify \
@@ -36,6 +39,18 @@ class AskMode(Mode):
 
     def handle(self, ctx: CommandContext) -> Reply:
         px = ctx.settings.quick_image_px
+        on_text = None
+        if ctx.on_speech is not None:
+            # The spoken part comes first in the answer, so each of its sentences is passed on
+            # as soon as it is complete, while the longer text for the phone is still coming.
+            extractor = SpeechExtractor("speech")
+            say = ctx.on_speech
+
+            def on_text(piece: str) -> None:
+                ctx.mark("model_first")
+                for sentence in extractor.feed(piece):
+                    say(sentence)
+
         reply = ctx.claude.ask(
             purpose=self.name,
             tier=self.tier,
@@ -46,6 +61,7 @@ class AskMode(Mode):
             max_tokens=4000,
             effort="low",
             capture_id=ctx.capture_id,
+            on_text=on_text,
         )
         answer = reply.parsed
         assert isinstance(answer, AskAnswer)

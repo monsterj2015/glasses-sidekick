@@ -163,7 +163,7 @@ class GlanceMode(Mode):
     keywords = [r"^\W*(?:sidekick\W+)?show\s+me\b"]
     system_prompt = SYSTEM_PROMPT
     output_schema = GlanceAnswer
-    camera = "stream"
+    camera = "none"
     tier = "fast"
 
     def free(self, transcript: str) -> bool:

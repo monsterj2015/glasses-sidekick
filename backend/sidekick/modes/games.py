@@ -87,6 +87,12 @@ class GamesMode(Mode):
     system_prompt = SYSTEM_PROMPT
     output_schema = GameTurn
     camera = "stream"
+    no_photo = [
+        r"\b(?:20|twenty) questions\b",
+        r"\bquiz me\b",
+        r"\b(?:stop|end|quit) (?:the |this )?(?:game|quiz|trivia)\b",
+        r"\bwhat(?:'s| is) (?:the|my) score\b",
+    ]
     tier = "fast"
 
     def free(self, transcript: str) -> bool:

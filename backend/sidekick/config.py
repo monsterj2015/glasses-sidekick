@@ -42,8 +42,9 @@ class Settings:
     smart_model: str = "claude-sonnet-5-5"  # receipts, shopping, plants, pets
     data_dir: Path = REPO_ROOT / "data"
     image_retention_days: int = 30
-    # Long edge in pixels sent to Claude. Larger keeps small receipt print readable.
-    quick_image_px: int = 1024
+    # Long edge in pixels sent to Claude. Larger keeps small receipt print readable; smaller is
+    # quicker to upload and for the model to read (768 since the latency pass, was 1024).
+    quick_image_px: int = 768
     detail_image_px: int = 1568
     voice: str = "af_heart"  # Kokoro voice used when the phone doesn't ask for one
     prices: dict[str, Price] = field(default_factory=lambda: dict(DEFAULT_PRICES))

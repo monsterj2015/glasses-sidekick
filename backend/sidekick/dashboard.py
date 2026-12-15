@@ -39,6 +39,58 @@ def _session_value(token: str) -> str:
     return hashlib.sha256(f"sidekick-dashboard:{token}".encode()).hexdigest()
 
 
+def speed_report(conn, limit: int = 40) -> dict:
+    """Stage timings of recent commands: the backend's from each command, the phone's from its
+    log (source "timing", one entry per stage, the command ID as the message)."""
+    import json
+    from statistics import median
+
+    from .timing import PHONE_STAGES, STAGES
+
+    rows = conn.execute(
+        "SELECT id, created_at, mode, transcript, data_json FROM captures"
+        " WHERE mode != 'memory' ORDER BY created_at DESC LIMIT ?",
+        (limit,),
+    ).fetchall()
+    phone: dict[str, dict[str, int]] = {}
+    for log_row in conn.execute(
+        "SELECT event, message, data_json FROM logs WHERE source = 'timing' ORDER BY id DESC"
+        " LIMIT 2000"
+    ):
+        try:
+            ms = int(json.loads(log_row["data_json"]).get("ms"))
+        except (TypeError, ValueError):
+            continue
+        phone.setdefault(log_row["message"], {}).setdefault(log_row["event"], ms)
+    commands = []
+    for row in rows:
+        timings = json.loads(row["data_json"] or "{}").get("timings") or {}
+        if not timings and row["id"] not in phone:
+            continue
+        commands.append(
+            {
+                "id": row["id"],
+                "created_at": row["created_at"],
+                "mode": row["mode"],
+                "transcript": row["transcript"],
+                "backend": timings,
+                "phone": phone.get(row["id"], {}),
+            }
+        )
+
+    def middle(side: str, stage: str):
+        values = [c[side][stage] for c in commands if stage in c[side]]
+        return round(median(values)) if values else None
+
+    return {
+        "commands": commands,
+        "stages": STAGES[1:],
+        "phone_stages": PHONE_STAGES[1:],
+        "medians": {s: middle("backend", s) for s in STAGES[1:]},
+        "phone_medians": {s: middle("phone", s) for s in PHONE_STAGES[1:]},
+    }
+
+
 def receipts_csv(conn) -> str:
     out = io.StringIO()
     writer = csv.writer(out)
@@ -348,6 +400,12 @@ def create_dashboard(deps: Deps) -> APIRouter:
             conn.execute("UPDATE reminders SET done_at = ? WHERE id = ?", (now_iso(), reminder_id))
             conn.commit()
         return Response("")
+
+    @router.get("/speed", response_class=HTMLResponse, dependencies=auth)
+    def speed(request: Request):
+        with deps.lock:
+            report = speed_report(conn)
+        return page(request, "speed.html", **report)
 
     @router.get("/usage", response_class=HTMLResponse, dependencies=auth)
     def usage(request: Request):

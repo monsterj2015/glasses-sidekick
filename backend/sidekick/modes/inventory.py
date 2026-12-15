@@ -84,6 +84,7 @@ class InventoryMode(Mode):
     system_prompt = SYSTEM_PROMPT
     output_schema = InventoryScan
     camera = "hq_photo"
+    no_photo = [r"\bshopping list\b"]
     tier = "smart"
 
     def free(self, transcript: str) -> bool:

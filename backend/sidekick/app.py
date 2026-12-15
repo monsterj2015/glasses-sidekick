@@ -5,16 +5,21 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import queue
 import secrets
+import threading
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__, budget, controls, forget
 from .db import now_iso
-from .pipeline import Deps, handle_command, store_frame
+from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
+from .router import photo_rules
+from .speech_stream import leftover, split_sentences
+from .timing import Spans
 from .voice import Voice, label
 
 log = logging.getLogger("sidekick")
@@ -70,23 +75,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
 
     # Sync endpoints: FastAPI runs them in a thread pool, so a slow Claude call
     # does not block log uploads.
-    @app.post("/v1/command", dependencies=auth)
-    def command(
-        transcript: Annotated[str, Form()] = "",
-        id: Annotated[str | None, Form()] = None,
-        time: Annotated[str | None, Form()] = None,
-        place: Annotated[str | None, Form()] = None,
-        lat: Annotated[float | None, Form()] = None,
-        lon: Annotated[float | None, Form()] = None,
-        voice: Annotated[str | None, Form()] = None,
-        audio: Annotated[bool, Form()] = False,
-        barcode: Annotated[str | None, Form()] = None,
-        buffer: Annotated[str | None, Form(max_length=20000)] = None,
-        images: Annotated[list[UploadFile] | None, File()] = None,
-        clip: Annotated[UploadFile | None, File()] = None,
-    ) -> dict:
+    def read_uploads(transcript, images, clip, buffer) -> tuple[list[bytes], bytes | None]:
         # `clip` is the audio behind "save that". It is stored for that command only, and is
-        # never sent on to Claude. (`audio` above is a different thing: "send reply audio back".)
+        # never sent on to Claude. (The `audio` field is a different thing: "send reply audio".)
         sound = None
         if clip is not None:
             sound = clip.file.read(forget.MAX_CLIP_BYTES + 1)
@@ -107,6 +98,40 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             raise HTTPException(422, "Send a transcript, an image or both")
         if len(buffer or "") > 20000:
             raise HTTPException(413, "The transcript of the buffer is too long")
+        return blobs, sound
+
+    def save_timings(reply, spans: Spans) -> None:
+        """Adds the speech stages to the stored command, for the dashboard's Speed page."""
+        capture_id = reply.data.get("capture_id")
+        if not capture_id or reply.data.get("replayed"):
+            return
+        reply.data["timings"] = spans.as_dict()
+        with deps.lock:
+            deps.conn.execute(
+                "UPDATE captures SET data_json = ? WHERE id = ?",
+                (json.dumps(reply.data), capture_id),
+            )
+            deps.conn.commit()
+
+    # Sync endpoints: FastAPI runs them in a thread pool, so a slow Claude call
+    # does not block log uploads.
+    @app.post("/v1/command", dependencies=auth)
+    def command(
+        transcript: Annotated[str, Form()] = "",
+        id: Annotated[str | None, Form()] = None,
+        time: Annotated[str | None, Form()] = None,
+        place: Annotated[str | None, Form()] = None,
+        lat: Annotated[float | None, Form()] = None,
+        lon: Annotated[float | None, Form()] = None,
+        voice: Annotated[str | None, Form()] = None,
+        audio: Annotated[bool, Form()] = False,
+        barcode: Annotated[str | None, Form()] = None,
+        buffer: Annotated[str | None, Form(max_length=20000)] = None,
+        images: Annotated[list[UploadFile] | None, File()] = None,
+        clip: Annotated[UploadFile | None, File()] = None,
+    ) -> dict:
+        spans = Spans()
+        blobs, sound = read_uploads(transcript, images, clip, buffer)
         try:
             reply = handle_command(
                 deps,
@@ -120,13 +145,106 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 barcode=barcode,
                 buffer=buffer,
                 clip=sound,
+                spans=spans,
             )
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
-        body = reply.to_dict()
         # Audio is made per request and never stored.
-        body["audio"] = audio_for(reply.speech, voice) if audio else None
+        made = audio_for(reply.speech, voice) if audio else None
+        spans.mark("tts_first")
+        spans.mark("tts_done")
+        save_timings(reply, spans)
+        body = reply.to_dict()
+        body["audio"] = made
         return body
+
+    @app.post("/v1/command/stream", dependencies=auth)
+    def command_stream(
+        transcript: Annotated[str, Form()] = "",
+        id: Annotated[str | None, Form()] = None,
+        time: Annotated[str | None, Form()] = None,
+        place: Annotated[str | None, Form()] = None,
+        lat: Annotated[float | None, Form()] = None,
+        lon: Annotated[float | None, Form()] = None,
+        voice: Annotated[str | None, Form()] = None,
+        audio: Annotated[bool, Form()] = False,
+        barcode: Annotated[str | None, Form()] = None,
+        buffer: Annotated[str | None, Form(max_length=20000)] = None,
+        images: Annotated[list[UploadFile] | None, File()] = None,
+        clip: Annotated[UploadFile | None, File()] = None,
+    ) -> StreamingResponse:
+        """The same command, answered as lines of JSON as the reply takes shape.
+
+        Each `sentence` line carries one sentence of the spoken reply with its audio, sent as
+        soon as it exists, so the phone can start talking while the rest is being written.
+        The last line is `done` with the whole reply, or `error`.
+        """
+        spans = Spans()
+        blobs, sound = read_uploads(transcript, images, clip, buffer)
+        if id is not None and not ID_PATTERN.fullmatch(id):
+            raise HTTPException(422, "command_id must be 8 to 64 letters, digits or dashes")
+        events: queue.Queue = queue.Queue()
+
+        def work() -> None:
+            try:
+                reply = handle_command(
+                    deps,
+                    transcript,
+                    blobs,
+                    when=time,
+                    place=place,
+                    lat=lat,
+                    lon=lon,
+                    command_id=id,
+                    barcode=barcode,
+                    buffer=buffer,
+                    clip=sound,
+                    on_speech=lambda sentence: events.put(("sentence", sentence)),
+                    spans=spans,
+                )
+                events.put(("done", reply))
+            except Exception as e:  # the phone must always get a last line
+                log.exception("Streamed command failed")
+                events.put(("error", str(e)))
+
+        # The command runs to the end even if the phone hangs up, so a retry with the same ID
+        # gets the stored reply instead of running it twice.
+        threading.Thread(target=work, daemon=True).start()
+
+        def lines():
+            spoken: list[str] = []
+
+            def sentence_line(text: str) -> str:
+                made = audio_for(text, voice) if audio else None
+                spans.mark("tts_first")
+                spoken.append(text)
+                line = {"event": "sentence", "index": len(spoken) - 1, "text": text, "audio": made}
+                return json.dumps(line) + "\n"
+
+            while True:
+                kind, value = events.get()
+                if kind == "sentence":
+                    yield sentence_line(value)
+                elif kind == "done":
+                    # Whatever was not spoken yet: the whole reply for most modes, or an
+                    # addition such as a budget warning.
+                    for sentence in split_sentences(leftover(value.speech, spoken)):
+                        yield sentence_line(sentence)
+                    spans.mark("tts_first")
+                    spans.mark("tts_done")
+                    save_timings(value, spans)
+                    yield json.dumps({"event": "done", "reply": value.to_dict()}) + "\n"
+                    return
+                else:
+                    yield json.dumps({"event": "error", "detail": value}) + "\n"
+                    return
+
+        return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+    @app.get("/v1/router", dependencies=auth)
+    def router_rules() -> dict:
+        """Rules the phone applies itself to decide whether a command needs a photo."""
+        return photo_rules()
 
     @app.post("/v1/speak", dependencies=auth)
     def speak(req: SpeakRequest) -> dict:

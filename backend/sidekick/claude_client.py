@@ -10,6 +10,7 @@ and https://platform.claude.com/docs/en/build-with-claude/structured-outputs
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -65,7 +66,11 @@ class Backend(Protocol):
         max_tokens: int,
         effort: str,
         web_search: bool = False,
-    ) -> ClaudeReply: ...
+        on_text: Callable[[str], None] | None = None,
+    ) -> ClaudeReply:
+        """One request. If `on_text` is given, it is called with the answer's text as it is
+        written, so the caller can start speaking before the answer is complete."""
+        ...
 
     def submit_batch(
         self,
@@ -154,6 +159,7 @@ class AnthropicBackend:
         max_tokens: int,
         effort: str,
         web_search: bool = False,
+        on_text: Callable[[str], None] | None = None,
     ) -> ClaudeReply:
         anthropic = self._anthropic
         # Images go before the text: the vision docs say Claude reads them best that way.
@@ -188,7 +194,14 @@ class AnthropicBackend:
             messages = self._client.messages
 
         try:
-            if schema is not None:
+            if schema is not None and on_text is not None and not web_search:
+                # Streaming: the same structured answer, but its text arrives piece by piece.
+                # https://platform.claude.com/docs/en/build-with-claude/streaming
+                with messages.stream(output_format=schema, **kwargs) as stream:
+                    for piece in stream.text_stream:
+                        on_text(piece)
+                    response = stream.get_final_message()
+            elif schema is not None:
                 response = messages.parse(output_format=schema, **kwargs)
             else:
                 response = messages.create(**kwargs)
@@ -304,8 +317,10 @@ class Claude:
         effort: str = "low",
         capture_id: str | None = None,
         web_search: bool = False,
+        on_text: Callable[[str], None] | None = None,
     ) -> ClaudeReply:
         """One request. Raises ClaudeError if there is no usable answer."""
+        extra = {"on_text": on_text} if on_text is not None else {}
         reply = self.backend.complete(
             model=self.settings.model_for(tier),
             system=system,
@@ -315,6 +330,7 @@ class Claude:
             max_tokens=max_tokens,
             effort=effort,
             web_search=web_search,
+            **extra,
         )
         cost = self._log(reply, purpose, capture_id)
         if reply.refused:
