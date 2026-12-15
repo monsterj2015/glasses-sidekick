@@ -1,113 +1,99 @@
 import CoreGraphics
 import Foundation
 
-// Silent controls: ways to drive Sidekick without speaking (SPEC section 3).
-// This file is plain Swift with no glasses SDK in it, so all of it runs in unit tests.
+// Silent controls (SPEC section 3): the logic, with no SDK and no camera in it, so every piece
+// can be unit tested. The mapping itself lives on the backend (sidekick/controls.py). The phone
+// downloads it, keeps a copy for when the backend is out of reach, and recognises the inputs.
 
-/// Something the wearer does without speaking.
-enum SilentGesture: String, CaseIterable, Codable, Identifiable {
-  case captureShort, captureDouble, captureHold
-  case touchTap, touchDoubleTap
-  case swipeUp, swipeDown, swipeLeft, swipeRight
-  case actionButton
-  case nod, shake
-  case thumbsUp, openPalm
-
-  enum Group: String, CaseIterable {
-    case buttons = "Capture button"
-    case touchpad = "Touchpad"
-    case head = "Head"
-    case hands = "Hand signs"
-  }
+/// Sidekick is either idle or waiting on an answer, and every input has a binding for each.
+enum ControlContext: String, CaseIterable, Codable, Identifiable {
+  case idle, answering
 
   var id: String { rawValue }
+  var title: String { self == .idle ? "Idle" : "Answering a question" }
+}
 
-  var title: String {
-    switch self {
-    case .captureShort: return "Short press"
-    case .captureDouble: return "Double press"
-    case .captureHold: return "Press and hold"
-    case .touchTap: return "Single tap"
-    case .touchDoubleTap: return "Double tap"
-    case .swipeUp: return "Swipe (up)"
-    case .swipeDown: return "Swipe (down)"
-    case .swipeLeft: return "Swipe (left)"
-    case .swipeRight: return "Swipe (right)"
-    case .actionButton: return "Action button"
-    case .nod: return "Nod"
-    case .shake: return "Head shake"
-    case .thumbsUp: return "Thumbs up"
-    case .openPalm: return "Open palm"
-    }
+/// One thing the wearer can do: a hand sign, a button press, a nod.
+struct ControlInput: Codable, Equatable, Identifiable {
+  var id: String
+  var group: String
+  var title: String
+  /// "exposed" (the glasses send it to apps), "indirect" (only a side effect is seen) or "phone".
+  var via: String
+  var note: String?
+}
+
+/// One thing Sidekick can do in response. The list comes from the backend, so a new mode shows
+/// up here without a new build.
+struct ControlAction: Codable, Equatable, Identifiable {
+  var id: String
+  var title: String
+  /// For a mode: the words to send, and whether a photo goes with them.
+  var say: String?
+  var photo: Bool?
+}
+
+struct ControlBinding: Codable, Equatable {
+  var on: Bool
+  var action: String
+  /// Only for the "say" action: the command typed in by the wearer.
+  var text: String
+  var photo: Bool
+
+  static let nothing = ControlBinding(on: false, action: "none", text: "", photo: false)
+}
+
+struct ControlsMapping: Codable, Equatable {
+  var updated_at: String?
+  /// How long a hand sign must be held.
+  var hold_seconds: Double
+  /// How long the gesture window stays open.
+  var window_seconds: Double
+  /// The put-on brief is spoken at most once in this many hours.
+  var brief_hours: Double
+  /// Replies are buzzed on the phone instead of spoken.
+  var silent_mode: Bool
+  var bindings: [String: [String: ControlBinding]]
+
+  func binding(_ input: String, _ context: ControlContext) -> ControlBinding {
+    bindings[input]?[context.rawValue] ?? .nothing
   }
 
-  var group: Group {
-    switch self {
-    case .captureShort, .captureDouble, .captureHold, .actionButton: return .buttons
-    case .touchTap, .touchDoubleTap, .swipeUp, .swipeDown, .swipeLeft, .swipeRight: return .touchpad
-    case .nod, .shake: return .head
-    case .thumbsUp, .openPalm: return .hands
-    }
+  /// The binding to act on, or nil when the input is off or does nothing in this context.
+  func active(_ input: String, _ context: ControlContext) -> ControlBinding? {
+    let found = binding(input, context)
+    return found.on && found.action != "none" ? found : nil
+  }
+
+  mutating func set(_ binding: ControlBinding, for input: String, _ context: ControlContext) {
+    bindings[input, default: [:]][context.rawValue] = binding
   }
 }
 
-/// What Sidekick does in response.
-enum SilentAction: String, CaseIterable, Codable, Identifiable {
-  case none, snapAndAsk, saveThat, pauseResume, stopTalking, yes, no, volumeUp, volumeDown, repeatLast
+/// What GET /v1/controls returns.
+struct ControlsBundle: Codable, Equatable {
+  var inputs: [ControlInput]
+  var actions: [ControlAction]
+  var mapping: ControlsMapping
+  /// Warnings from the backend about bindings that get in each other's way.
+  var conflicts: [String]
 
-  var id: String { rawValue }
+  static let storageKey = "controlsBundle"
 
-  var title: String {
-    switch self {
-    case .none: return "Nothing"
-    case .snapAndAsk: return "Take a photo and ask"
-    case .saveThat: return "Save that"
-    case .pauseResume: return "Pause or resume listening"
-    case .stopTalking: return "Stop talking"
-    case .yes: return "Yes"
-    case .no: return "No / cancel"
-    case .volumeUp: return "Speech louder"
-    case .volumeDown: return "Speech quieter"
-    case .repeatLast: return "Say the last reply again"
-    }
-  }
-}
+  func action(_ id: String) -> ControlAction? { actions.first { $0.id == id } }
+  func input(_ id: String) -> ControlInput? { inputs.first { $0.id == id } }
+  func title(_ input: String) -> String { self.input(input)?.title ?? input }
 
-/// Which gesture does what. Editable in Settings and kept on the phone.
-struct SilentMapping: Codable, Equatable {
-  private var actions: [String: SilentAction]
-
-  static let storageKey = "silentMapping"
-
-  static let defaults = SilentMapping(actions: [
-    SilentGesture.captureShort.rawValue: .snapAndAsk,
-    SilentGesture.captureDouble.rawValue: .saveThat,
-    SilentGesture.captureHold.rawValue: .pauseResume,
-    // The glasses keep a single tap for themselves: it pauses the DAT session and the app is
-    // never sent the tap. Sidekick can only react to the pause, which it does by going quiet.
-    SilentGesture.touchTap.rawValue: .stopTalking,
-    SilentGesture.touchDoubleTap.rawValue: .stopTalking,
-    SilentGesture.swipeUp.rawValue: .volumeUp,
-    SilentGesture.swipeDown.rawValue: .volumeDown,
-    SilentGesture.swipeLeft.rawValue: .none,
-    SilentGesture.swipeRight.rawValue: .repeatLast,
-    SilentGesture.actionButton.rawValue: .none,
-    SilentGesture.nod.rawValue: .yes,
-    SilentGesture.shake.rawValue: .no,
-    SilentGesture.thumbsUp.rawValue: .yes,
-    SilentGesture.openPalm.rawValue: .stopTalking,
-  ])
-
-  subscript(gesture: SilentGesture) -> SilentAction {
-    get { actions[gesture.rawValue] ?? Self.defaults.actions[gesture.rawValue] ?? .none }
-    set { actions[gesture.rawValue] = newValue }
+  /// Group names in the order the backend lists them.
+  var groups: [String] {
+    var seen: [String] = []
+    for input in inputs where !seen.contains(input.group) { seen.append(input.group) }
+    return seen
   }
 
-  static func load(from store: UserDefaults = .standard) -> SilentMapping {
-    guard let data = store.data(forKey: storageKey),
-      let saved = try? JSONDecoder().decode(SilentMapping.self, from: data)
-    else { return defaults }
-    return saved
+  /// The copy kept on the phone, used until the backend answers.
+  static func load(from store: UserDefaults = .standard) -> ControlsBundle? {
+    store.data(forKey: storageKey).flatMap { try? JSONDecoder().decode(ControlsBundle.self, from: $0) }
   }
 
   func save(to store: UserDefaults = .standard) {
@@ -122,29 +108,49 @@ struct FeatureFlags: Equatable {
   var inputs = false
   /// DAT Motion: nod and head shake from the glasses' gyroscope.
   var headGestures = false
-  /// Hand signs read from camera frames, only while a stream is already running.
+  /// Hand signs read from camera frames during a gesture window.
   var handSigns = false
+  /// A spoken brief when the glasses are put on.
+  var wearBrief = false
+  /// The iPhone's Action Button, through an App Intent.
+  var actionButton = false
+
+  static let names = ["inputs", "headGestures", "handSigns", "wearBrief", "actionButton"]
+
+  private init(on: (String) -> Bool) {
+    inputs = on("inputs")
+    headGestures = on("headGestures")
+    handSigns = on("handSigns")
+    wearBrief = on("wearBrief")
+    actionButton = on("actionButton")
+  }
+
+  init(
+    inputs: Bool = false, headGestures: Bool = false, handSigns: Bool = false, wearBrief: Bool = false,
+    actionButton: Bool = false
+  ) {
+    self.inputs = inputs
+    self.headGestures = headGestures
+    self.handSigns = handSigns
+    self.wearBrief = wearBrief
+    self.actionButton = actionButton
+  }
 
   static func load(from store: UserDefaults = .standard, launch: String? = nil) -> FeatureFlags {
     // UI tests pass the flags at launch, for example "inputs,headGestures".
     if let launch {
       let on = Set(launch.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })
-      return FeatureFlags(
-        inputs: on.contains("inputs"), headGestures: on.contains("headGestures"),
-        handSigns: on.contains("handSigns"))
+      return FeatureFlags { on.contains($0) }
     }
-    return FeatureFlags(
-      inputs: store.bool(forKey: "flag.inputs"), headGestures: store.bool(forKey: "flag.headGestures"),
-      handSigns: store.bool(forKey: "flag.handSigns"))
+    return FeatureFlags { store.bool(forKey: "flag.\($0)") }
   }
 
   func save(to store: UserDefaults = .standard) {
-    store.set(inputs, forKey: "flag.inputs")
-    store.set(headGestures, forKey: "flag.headGestures")
-    store.set(handSigns, forKey: "flag.handSigns")
+    let values = [inputs, headGestures, handSigns, wearBrief, actionButton]
+    for (name, value) in zip(Self.names, values) { store.set(value, forKey: "flag.\(name)") }
   }
 
-  var anyOn: Bool { inputs || headGestures || handSigns }
+  var anyOn: Bool { inputs || headGestures || handSigns || wearBrief || actionButton }
 }
 
 /// Sorts out capture-button presses.
@@ -159,26 +165,26 @@ struct PressResolver {
   var window: Int64 = 450
   private(set) var pendingShortAt: Int64?
 
-  /// A press arrived at `ms`. Returns the gesture to act on now, if any.
-  mutating func press(_ press: Press, at ms: Int64) -> SilentGesture? {
+  /// A press arrived at `ms`. Returns the input to act on now, if any.
+  mutating func press(_ press: Press, at ms: Int64) -> String? {
     switch press {
     case .short:
       pendingShortAt = ms
       return nil
     case .double:
       pendingShortAt = nil
-      return .captureDouble
+      return "capture_double"
     case .hold:
       pendingShortAt = nil
-      return .captureHold
+      return "capture_hold"
     }
   }
 
   /// Call once the window has passed. Returns the short press if nothing replaced it.
-  mutating func due(at ms: Int64) -> SilentGesture? {
+  mutating func due(at ms: Int64) -> String? {
     guard let started = pendingShortAt, ms - started >= window else { return nil }
     pendingShortAt = nil
-    return .captureShort
+    return "capture_short"
   }
 }
 
@@ -276,7 +282,19 @@ struct HeadGestureDetector {
   }
 }
 
-enum HandSign: String, Equatable { case thumbsUp, openPalm }
+/// The hand signs Sidekick knows. The raw values are the backend's input names.
+enum HandSign: String, CaseIterable, Equatable, Sendable {
+  case finger1 = "finger_1"
+  case finger2 = "finger_2"
+  case finger3 = "finger_3"
+  case finger4 = "finger_4"
+  case openPalm = "open_palm"
+  case thumbsUp = "thumbs_up"
+  case thumbsDown = "thumbs_down"
+  case point
+  case frame
+  case lensCover = "lens_cover"
+}
 
 /// Names a hand sign from the positions of the hand's joints.
 ///
@@ -288,6 +306,8 @@ enum HandSignClassifier {
     /// Tip and middle joint of thumb, index, middle, ring and little finger, in that order.
     var tips: [CGPoint]
     var middles: [CGPoint]
+    /// The knuckle at the base of the index finger, for telling which way it points.
+    var indexBase: CGPoint
   }
 
   private static func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
@@ -301,44 +321,229 @@ enum HandSignClassifier {
     }
   }
 
+  /// Thumb and index out, the rest curled: one half of a two-hand frame.
+  static func isCorner(_ hand: Hand) -> Bool {
+    guard hand.tips.count == 5, hand.middles.count == 5 else { return false }
+    return extended(hand) == [true, true, false, false, false]
+  }
+
+  /// Which way the index finger points, as a unit vector (y up).
+  static func pointing(_ hand: Hand) -> CGVector {
+    let dx = hand.tips[1].x - hand.indexBase.x
+    let dy = hand.tips[1].y - hand.indexBase.y
+    let length = max(hypot(dx, dy), 0.0001)
+    return CGVector(dx: dx / length, dy: dy / length)
+  }
+
   static func classify(_ hand: Hand) -> HandSign? {
     guard hand.tips.count == 5, hand.middles.count == 5 else { return nil }
     let straight = extended(hand)
-    let fingers = straight.dropFirst()
-    if straight[0], fingers.allSatisfy({ $0 }) { return .openPalm }
-    // Thumb straight and pointing up, the other four curled in.
+    let thumb = straight[0]
+    let fingers = Array(straight.dropFirst())
     let size = distance(hand.middles[2], hand.wrist)
-    if straight[0], fingers.allSatisfy({ !$0 }), hand.tips[0].y - hand.wrist.y > size * 0.6 {
-      return .thumbsUp
+    switch fingers.filter({ $0 }).count {
+    case 4:
+      return thumb ? .openPalm : .finger4
+    case 3:
+      // Index, middle and ring. Other threes are too easy to make by accident.
+      return fingers == [true, true, true, false] ? .finger3 : nil
+    case 2:
+      return fingers == [true, true, false, false] ? .finger2 : nil
+    case 1:
+      guard fingers[0] else { return nil }
+      // One finger held up is a count. A finger aimed anywhere else is pointing. A finger
+      // aimed away from the camera looks short, so a short finger is pointing too.
+      let way = pointing(hand)
+      let length = distance(hand.tips[1], hand.indexBase)
+      let upright = way.dy > 0.85
+      return upright && length > size * 0.6 ? .finger1 : .point
+    default:
+      // A fist with the thumb out: up or down by where the thumb tip is against the wrist.
+      guard thumb else { return nil }
+      let rise = hand.tips[0].y - hand.wrist.y
+      if rise > size * 0.6 { return .thumbsUp }
+      if rise < -size * 0.6 { return .thumbsDown }
+      return nil
     }
-    return nil
+  }
+
+  /// One or two hands. Two corners make a frame; otherwise the first hand decides.
+  static func classify(_ hands: [Hand]) -> HandSign? {
+    if hands.count >= 2, hands.prefix(2).allSatisfy(isCorner) { return .frame }
+    return hands.first.flatMap { classify($0) }
   }
 }
 
-/// A sign only counts once it has been seen in several frames in a row.
-struct HandSignDebouncer {
-  var framesNeeded = 3
-  private var last: HandSign?
-  private var count = 0
-  private var reported: HandSign?
+/// A hand over the lens: the picture goes from bright to nearly black. A dark room is not a
+/// covered lens, so darkness only counts after a bright frame in the same gesture window.
+struct LensCoverDetector {
+  var dark = 0.06
+  var bright = 0.18
+  private var seenBright = false
 
-  mutating func add(_ sign: HandSign?) -> HandSign? {
-    if sign == last {
-      count += 1
-    } else {
-      last = sign
-      count = 1
+  mutating func reset() { seenBright = false }
+
+  /// `brightness` is the average of the frame, 0 (black) to 1 (white).
+  mutating func add(brightness: Double) -> Bool {
+    if brightness >= bright {
+      seenBright = true
+      return false
     }
-    if sign == nil {
-      reported = nil
+    return seenBright && brightness <= dark
+  }
+}
+
+/// A sign only counts once it has been held still for a set time, and then counts once.
+struct SignHold {
+  var seconds: Double
+  /// One frame where the hand was lost does not start the count again.
+  var missesAllowed = 1
+  private var current: String?
+  private var since = 0.0
+  private var misses = 0
+  private var reported = false
+
+  init(seconds: Double = 0.5) { self.seconds = seconds }
+
+  mutating func reset() {
+    current = nil
+    misses = 0
+    reported = false
+  }
+
+  /// Feed what one frame showed. Returns the sign at the moment it has been held long enough.
+  mutating func add(_ sign: String?, at time: Double) -> String? {
+    if sign == nil, current != nil, misses < missesAllowed {
+      misses += 1
       return nil
     }
-    // Report a held sign once, not on every frame.
-    if count >= framesNeeded, reported != sign {
-      reported = sign
-      return sign
+    if sign != current {
+      current = sign
+      since = time
+      reported = false
     }
-    return nil
+    misses = 0
+    guard let sign, !reported, time - since >= seconds else { return nil }
+    reported = true
+    return sign
+  }
+}
+
+/// Where to crop a photo when the wearer points at something: a square a little beyond the
+/// fingertip, in the direction the finger points.
+enum PointCrop {
+  /// `fingertip` and `direction` are in Vision coordinates (0 to 1, y up). The result is in
+  /// pixels with y down, ready for cropping an image of `size`.
+  static func rect(fingertip: CGPoint, direction: CGVector, size: CGSize) -> CGRect {
+    let short = min(size.width, size.height)
+    let side = short * 0.45
+    let reach = short * 0.18
+    let centerX = fingertip.x * size.width + direction.dx * reach
+    let centerY = (1 - fingertip.y) * size.height - direction.dy * reach
+    let x = min(max(centerX - side / 2, 0), size.width - side)
+    let y = min(max(centerY - side / 2, 0), size.height - side)
+    return CGRect(x: x, y: y, width: side, height: side).integral
+  }
+}
+
+/// Short sounds that say which input was recognised, so the wearer need not look at the phone.
+/// Every hand sign has its own pattern.
+enum Earcon {
+  struct Tone: Equatable {
+    var hz: Double
+    var seconds: Double
+  }
+
+  private static func beeps(_ count: Int, hz: Double = 880) -> [Tone] {
+    var tones: [Tone] = []
+    for index in 0..<count {
+      if index > 0 { tones.append(Tone(hz: 0, seconds: 0.05)) }
+      tones.append(Tone(hz: hz, seconds: 0.07))
+    }
+    return tones
+  }
+
+  static func pattern(for name: String) -> [Tone] {
+    switch name {
+    case "finger_1": return beeps(1)
+    case "finger_2": return beeps(2)
+    case "finger_3": return beeps(3)
+    case "finger_4": return beeps(4)
+    case "open_palm": return [Tone(hz: 330, seconds: 0.25)]
+    case "thumbs_up": return [Tone(hz: 660, seconds: 0.08), Tone(hz: 990, seconds: 0.12)]
+    case "thumbs_down": return [Tone(hz: 660, seconds: 0.08), Tone(hz: 440, seconds: 0.12)]
+    case "point": return [Tone(hz: 1320, seconds: 0.04), Tone(hz: 0, seconds: 0.03), Tone(hz: 1320, seconds: 0.04)]
+    case "frame": return [Tone(hz: 523, seconds: 0.07), Tone(hz: 659, seconds: 0.07), Tone(hz: 784, seconds: 0.1)]
+    case "lens_cover": return [Tone(hz: 220, seconds: 0.3)]
+    case "window_open": return [Tone(hz: 990, seconds: 0.05)]
+    case "window_closed": return [Tone(hz: 440, seconds: 0.05)]
+    case "listening": return [Tone(hz: 740, seconds: 0.06), Tone(hz: 880, seconds: 0.06)]
+    default: return [Tone(hz: 700, seconds: 0.08)]
+    }
+  }
+
+  /// A mono 16-bit WAV of the tones. A tone of 0 Hz is silence.
+  static func wav(_ tones: [Tone], sampleRate: Int = 22050) -> Data {
+    var samples: [Int16] = []
+    for tone in tones {
+      let count = Int(tone.seconds * Double(sampleRate))
+      for index in 0..<count {
+        guard tone.hz > 0 else {
+          samples.append(0)
+          continue
+        }
+        // A short fade at each end avoids a click.
+        let edge = min(Double(index), Double(count - 1 - index)) / (0.005 * Double(sampleRate))
+        let level = 0.5 * min(1, max(0, edge))
+        let value = sin(2 * Double.pi * tone.hz * Double(index) / Double(sampleRate)) * level
+        samples.append(Int16(value * Double(Int16.max)))
+      }
+    }
+    func bytes<T: FixedWidthInteger>(_ value: T) -> Data {
+      withUnsafeBytes(of: value.littleEndian) { Data($0) }
+    }
+    let dataSize = UInt32(samples.count * 2)
+    var out = Data("RIFF".utf8)
+    out.append(bytes(36 + dataSize))
+    out.append(Data("WAVEfmt ".utf8))
+    out.append(bytes(UInt32(16)))
+    out.append(bytes(UInt16(1)))  // PCM
+    out.append(bytes(UInt16(1)))  // mono
+    out.append(bytes(UInt32(sampleRate)))
+    out.append(bytes(UInt32(sampleRate * 2)))
+    out.append(bytes(UInt16(2)))
+    out.append(bytes(UInt16(16)))
+    out.append(Data("data".utf8))
+    out.append(bytes(dataSize))
+    for sample in samples { out.append(bytes(sample)) }
+    return out
+  }
+}
+
+/// The put-on brief is spoken at most once every few hours.
+enum BriefLimiter {
+  static func due(last: Date?, now: Date, hours: Double) -> Bool {
+    guard let last else { return true }
+    return now.timeIntervalSince(last) >= hours * 3600
+  }
+}
+
+/// Counts likely false triggers: an input whose action the wearer stops within a few seconds.
+/// The count goes to the backend log, and the dashboard shows the rate.
+struct UndoTracker {
+  var seconds = 5.0
+  private var last: (input: String, at: Double)?
+
+  /// Call for every input acted on. Returns the earlier input this one has just undone, if any.
+  mutating func acted(_ input: String, action: String, at time: Double) -> String? {
+    guard action == "stop" else {
+      last = (input, time)
+      return nil
+    }
+    let earlier = last
+    last = nil
+    guard let earlier, time - earlier.at <= seconds, earlier.input != input else { return nil }
+    return earlier.input
   }
 }
 

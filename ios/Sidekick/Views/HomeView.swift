@@ -35,9 +35,9 @@ struct HomeView: View {
           }
         }
 
-        if model.flags.inputs || model.flags.headGestures || model.micPaused {
+        if model.flags.anyOn || model.micPaused {
           Section {
-            ControlsStatusRow(controls: model.controls, flags: model.flags)
+            ControlsStatusRow(controls: model.controls, flags: model.flags, windowNote: model.windowNote)
             if model.micPaused {
               Label("Listening is paused", systemImage: "mic.slash").accessibilityIdentifier("mic_paused")
             }

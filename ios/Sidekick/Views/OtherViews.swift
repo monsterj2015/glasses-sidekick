@@ -123,10 +123,10 @@ struct SettingsView: View {
           Text(voiceMessage ?? "Replies are spoken by the backend. Offline, the phone uses its best installed US English voice; Premium and Enhanced voices are a free download in the iPhone's Settings under Accessibility, in the spoken content voices list.")
         }
         Section {
-          NavigationLink("Silent controls") { SilentControlsView(controls: model.controls) }
+          NavigationLink("Controls") { ControlsView(controls: model.controls) }
             .accessibilityIdentifier("silent_controls_link")
         } footer: {
-          Text("Control Sidekick without speaking: the capture button, the touchpad, a nod or a head shake. Experimental, and off until you turn it on.")
+          Text("Control Sidekick without speaking: hand signs, the capture button, the touchpad, a nod or a head shake. Choose what each one does. Experimental, and off until you turn it on.")
         }
         Section {
           Toggle("See through the phone's camera", isOn: $mock.liveCamera)

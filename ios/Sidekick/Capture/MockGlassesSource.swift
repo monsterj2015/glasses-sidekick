@@ -55,38 +55,36 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
   }
 
   /// Makes the mock glasses do a gesture, so the mapping can be tried without real glasses.
-  /// Returns false for gestures the mock can't make. Hand signs need a real hand in view.
+  /// Returns false for inputs the mock can't make. Hand signs need a real hand in view.
   /// https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios
-  func simulate(_ gesture: SilentGesture, nodAxis: GyroAxis, shakeAxis: GyroAxis) -> Bool {
+  func simulate(_ input: String, nodAxis: GyroAxis, shakeAxis: GyroAxis) -> Bool {
     guard let device else { return false }
-    let input = device.services.input
-    switch gesture {
-    case .captureShort: input.capture(pressType: .shortPress)
-    case .captureDouble:
+    let buttons = device.services.input
+    switch input {
+    case "capture_short": buttons.capture(pressType: .shortPress)
+    case "capture_double":
       // Sent the way real glasses send it in DAT 1.1: a short press, then the double press.
-      input.capture(pressType: .shortPress)
-      input.capture(pressType: .doublePress)
-    case .captureHold: input.capture(pressType: .hold)
-    case .touchTap: device.services.captouch.tap()
-    case .touchDoubleTap: input.select()
-    case .swipeUp: input.navUp()
-    case .swipeDown: input.navDown()
-    case .swipeLeft: input.navLeft()
-    case .swipeRight: input.navRight()
-    case .actionButton: input.button()
-    case .nod, .shake:
+      buttons.capture(pressType: .shortPress)
+      buttons.capture(pressType: .doublePress)
+    case "capture_hold": buttons.capture(pressType: .hold)
+    case "touch_tap": device.services.captouch.tap()
+    case "touch_double": buttons.select()
+    case "donned":
+      device.doff()
+      device.don()
+    case "nod", "shake":
       let readings = HeadGestureDetector.sample(
-        gesture == .nod ? .nod : .shake, nodAxis: nodAxis, shakeAxis: shakeAxis,
+        input == "nod" ? .nod : .shake, nodAxis: nodAxis, shakeAxis: shakeAxis,
         startNs: Int64(DispatchTime.now().uptimeNanoseconds))
       device.services.motion.setMotionFeed(
         readings.map {
           MotionSample(
             timestampNs: $0.timestampNs, gyroscope: Vector3(x: $0.x, y: $0.y, z: $0.z), source: .glasses)
         })
-    case .thumbsUp, .openPalm:
+    default:
       return false
     }
-    Log.info("mock", "gesture", gesture.rawValue)
+    Log.info("mock", "input", input)
     return true
   }
 

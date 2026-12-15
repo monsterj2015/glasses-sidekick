@@ -85,6 +85,11 @@ final class Speaker {
     return Double(text.count) / 15
   }
 
+  /// Keeps a reply for "repeat" without saying it now (silent mode).
+  func remember(_ wav: Data?, text: String) {
+    lastReply = (wav, text)
+  }
+
   /// Says the last reply again. Returns false if there is none yet.
   func repeatLast() -> Bool {
     guard let lastReply else { return false }

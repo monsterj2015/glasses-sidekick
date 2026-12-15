@@ -179,6 +179,45 @@ struct BackendClient {
     return try JSONDecoder().decode(CommandReply.self, from: data)
   }
 
+  /// GET /v1/controls: the silent-controls mapping and the lists an editor needs.
+  func controls() async throws -> ControlsBundle {
+    let data = try await send(request("v1/controls", method: "GET", timeout: 10))
+    return try JSONDecoder().decode(ControlsBundle.self, from: data)
+  }
+
+  /// PUT /v1/controls. The backend checks the mapping and answers with the stored one.
+  func saveControls(_ mapping: ControlsMapping) async throws -> ControlsBundle {
+    var req = request("v1/controls", method: "PUT", timeout: 10)
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = try JSONEncoder().encode(mapping)
+    return try JSONDecoder().decode(ControlsBundle.self, from: try await send(req))
+  }
+
+  func resetControls() async throws -> ControlsBundle {
+    let data = try await send(request("v1/controls/reset", method: "POST", timeout: 10))
+    return try JSONDecoder().decode(ControlsBundle.self, from: data)
+  }
+
+  /// POST /v1/frames: keeps a photo in memory without asking a model anything.
+  func sendFrame(_ jpeg: Data, labels: String) async throws {
+    let boundary = "sidekick-\(UUID().uuidString)"
+    var req = request("v1/frames", method: "POST", timeout: 30)
+    req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    var body = Self.multipartBody(
+      fields: [("labels", labels), ("time", Self.isoNow())], jpeg: nil, boundary: boundary)
+    // Put the picture in front of the closing line that multipartBody wrote.
+    let closing = "--\(boundary)--\r\n".data(using: .utf8)!
+    body.removeLast(closing.count)
+    body.append("--\(boundary)\r\n".data(using: .utf8)!)
+    body.append("Content-Disposition: form-data; name=\"image\"; filename=\"photo.jpg\"\r\n".data(using: .utf8)!)
+    body.append("Content-Type: image/jpeg\r\n\r\n".data(using: .utf8)!)
+    body.append(jpeg)
+    body.append("\r\n".data(using: .utf8)!)
+    body.append(closing)
+    req.httpBody = body
+    _ = try await send(req)
+  }
+
   func voices() async throws -> VoiceList {
     let data = try await send(request("v1/voices", method: "GET", timeout: 10))
     return try JSONDecoder().decode(VoiceList.self, from: data)

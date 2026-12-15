@@ -99,7 +99,8 @@ final class SidekickUITests: XCTestCase {
   }
 
   /// Silent controls end to end on mock glasses: with the Inputs flag on, a double press of the
-  /// capture button sends "save that" without anyone touching the phone.
+  /// capture button sends "save that" without anyone touching the phone. The mapping that says
+  /// so is downloaded from the backend.
   func testDoublePressOnMockGlassesSendsSaveThat() async throws {
     app.launchEnvironment["SIDEKICK_FLAGS"] = "inputs"
     await launch(source: "mockGlasses")
@@ -117,18 +118,46 @@ final class SidekickUITests: XCTestCase {
 
     XCTAssertTrue(text("save that").waitForExistence(timeout: 30), "The double press should send \"save that\"")
     XCTAssertTrue(text("I had nothing to save.").waitForExistence(timeout: 30), "The backend's reply should be shown")
-    XCTAssertFalse(text("What am I looking at?").exists, "The short press inside the double press must not act")
+    XCTAssertFalse(
+      anyElement(containing: "Gesture window").exists,
+      "The short press inside the double press must not open the gesture window")
   }
 
-  func testSilentControlsAreOffByDefault() async throws {
+  /// A short press alone is mapped to "open the gesture window". With hand signs switched off
+  /// the app says so instead of starting the camera.
+  func testShortPressAsksForTheGestureWindow() async throws {
+    app.launchEnvironment["SIDEKICK_FLAGS"] = "inputs"
+    await launch(source: "mockGlasses")
+    glasses = try await mockClient.kit.pairGlasses()
+    try await glasses.powerOn()
+    try await glasses.don()
+    XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
+    try await glasses.services.input.capture(pressType: .shortPress)
+    XCTAssertTrue(
+      anyElement(containing: "Last input: Short press").waitForExistence(timeout: 30),
+      "The short press should be recognised after the double-press wait")
+    app.tabBars.buttons["Settings"].tap()
+    app.buttons["silent_controls_link"].tap()
+    XCTAssertTrue(
+      anyElement(containing: "hand signs are switched off").waitForExistence(timeout: 10),
+      "With the hand-signs flag off the gesture window must not open")
+  }
+
+  func testControlsAreOffByDefaultAndTheEditorListsTheBackendsInputs() async throws {
     await launch(source: "testImage")
     XCTAssertFalse(anyElement(containing: "Silent controls:").exists, "Nothing is shown with the flags off")
     app.tabBars.buttons["Settings"].tap()
     app.buttons["silent_controls_link"].tap()
     XCTAssertTrue(anyElement(containing: "Experimental features").waitForExistence(timeout: 10))
-    XCTAssertEqual(app.switches["flag_inputs"].value as? String, "0")
-    XCTAssertEqual(app.switches["flag_head"].value as? String, "0")
-    XCTAssertEqual(app.switches["flag_hands"].value as? String, "0")
+    for flag in ["flag_inputs", "flag_head", "flag_hands", "flag_wear", "flag_action"] {
+      XCTAssertEqual(app.switches[flag].value as? String, "0", "\(flag) should start off")
+    }
+    // The rows come from the backend's list of inputs.
+    let row = anyElement(containing: "One finger up")
+    // The list only builds the rows near the screen, so scroll once if it is not there yet.
+    if !row.waitForExistence(timeout: 40) { app.swipeUp() }
+    XCTAssertTrue(row.waitForExistence(timeout: 10), "The editor should list the backend's inputs")
+    XCTAssertTrue(anyElement(containing: "Answering a question").exists)
   }
 
   func testSettingsListsTheBackendVoices() async throws {

@@ -1,8 +1,10 @@
+import AVFoundation
 import Combine
 import Foundation
 import MWDATCore
 import MWDATMockDevice
 import SwiftUI
+import UIKit
 
 /// One command and what became of it, for the list on the main screen.
 struct HistoryItem: Identifiable, Equatable {
@@ -62,13 +64,14 @@ final class AppModel: ObservableObject {
       applyFlags()
     }
   }
-  @Published var mapping = SilentMapping.load() {
-    didSet { mapping.save() }
-  }
-  /// What a "take a photo and ask" gesture asks.
-  @Published var snapQuestion = UserDefaults.standard.string(forKey: "snapQuestion") ?? "What am I looking at?" {
-    didSet { UserDefaults.standard.set(snapQuestion, forKey: "snapQuestion") }
-  }
+  /// The mapping and the lists that go with it, from the backend. The copy kept on the phone is
+  /// used until the backend answers.
+  @Published private(set) var controlsBundle = ControlsBundle.load()
+  /// Why the last change to the mapping was not saved, if it wasn't.
+  @Published private(set) var controlsError: String?
+  /// True while the camera is running to read a hand sign.
+  @Published private(set) var windowOpen = false
+  @Published private(set) var windowNote = ""
   @Published var speechVolume = SpeechVolume.load() {
     didSet { speaker.volume = speechVolume }
   }
@@ -93,6 +96,14 @@ final class AppModel: ObservableObject {
   private var awaitingReply = false
   private var awaitingTask: Task<Void, Never>?
   private var cancelRequested = false
+  private var savingControls = false
+  private var windowTask: Task<Void, Never>?
+  /// A gesture's command is about to take its photo from the open window.
+  private var windowHandedOver = false
+  private var undo = UndoTracker()
+  private let phoneFeed = PhoneFrameFeed()
+  private var watcher: HandSignWatcher?
+  private var earcon: AVAudioPlayer?
   private var arming = false
   private var lastArmError = ""
   private var watchers = Set<AnyCancellable>()
@@ -173,7 +184,9 @@ final class AppModel: ObservableObject {
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
 
-    controls.onGesture = { [weak self] gesture in self?.handle(gesture) }
+    controls.onInput = { [weak self] input in self?.handle(input) }
+    controls.titles = Dictionary(
+      uniqueKeysWithValues: (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) })
     glasses.onSessionStarted = { [weak self] session in
       guard let self, self.flags.inputs || self.flags.headGestures else { return }
       // Known issue in DAT 1.1: experimental capabilities do not come back by themselves after
@@ -182,8 +195,23 @@ final class AppModel: ObservableObject {
       self.controls.attach(to: session, flags: self.flags)
     }
     glasses.onSessionPaused = { [weak self] in
+      // A single tap on the touchpad pauses the session on the glasses. The tap itself is never
+      // sent to an app, so the pause is what is acted on.
       guard let self, self.flags.inputs else { return }
-      self.controls.report(.touchTap)
+      self.controls.report("touch_tap")
+    }
+    glasses.onDonned = { [weak self] in
+      guard let self, self.flags.wearBrief else { return }
+      self.controls.report("donned")
+    }
+    // The Action Button's App Intent lands here, including one that launched the app.
+    IntentInbox.shared.handler = { [weak self] in
+      guard let self else { return }
+      guard self.flags.actionButton else {
+        self.controlNote = "Action Button: its switch is off in Settings > Controls."
+        return
+      }
+      self.controls.report("action_button")
     }
     glasses.onSessionEnded = { [weak self] in self?.controls.detach() }
     glasses.$hasActiveDevice.removeDuplicates()
@@ -241,6 +269,7 @@ final class AppModel: ObservableObject {
       backendOK = false
     }
     if backendOK == true {
+      await loadControls()
       await loadVoices()
       await drainQueue()
     }
@@ -305,12 +334,13 @@ final class AppModel: ObservableObject {
       $0.display = message
     }
     Log.error("command", event, message, ["id": id])
-    speaker.play(nil, text: message)
+    if silent { buzz(2) } else { speaker.play(nil, text: message) }
   }
 
   /// A full command: acknowledge, take the photo, blur faces, send, speak the reply.
   /// `photo` overrides the "take a photo with each command" switch for this one command.
-  func send(_ text: String, photo: Bool? = nil) async {
+  /// `taken` is a photo that already exists, such as one from an open gesture window.
+  func send(_ text: String, photo: Bool? = nil, taken: Data? = nil) async {
     let transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
     let attachPhoto = photo ?? self.attachPhoto
     guard !busy, !(transcript.isEmpty && !attachPhoto) else { return }
@@ -321,13 +351,14 @@ final class AppModel: ObservableObject {
     let command = PendingCommand(
       id: UUID().uuidString, transcript: transcript, time: BackendClient.isoNow(), hasImage: attachPhoto)
     history.insert(HistoryItem(id: command.id, transcript: transcript, state: .working), at: 0)
-    speaker.say("On it")
+    if !silent { speaker.say("On it") }
     Log.info("command", "start", transcript, ["id": command.id, "source": selectedSource.rawValue])
 
     var jpeg: Data?
     if attachPhoto {
       do {
-        let raw = try await source(for: selectedSource).capturePhoto()
+        let raw: Data
+        if let taken { raw = taken } else { raw = try await source(for: selectedSource).capturePhoto() }
         let checked = try FaceBlur.process(raw)
         jpeg = checked.jpeg
         update(command.id) { $0.photo = checked.jpeg }
@@ -372,8 +403,15 @@ final class AppModel: ObservableObject {
       }
       Log.info("command", "reply", reply.speech, ["id": command.id, "mode": reply.data.mode ?? ""])
       // After a cancel the reply is still shown, but not spoken.
-      let seconds = speak && !cancelRequested
-        ? speaker.play(reply.audio?.wav, text: reply.speech, remember: true) : 0
+      var seconds: TimeInterval = 0
+      if silent {
+        // Silent mode: one buzz for yes or done, two for no or nothing saved. The words are
+        // kept so "repeat" can still say them.
+        speaker.remember(reply.audio?.wav, text: reply.speech)
+        buzz(reply.data.saved == false ? 2 : 1)
+      } else if speak && !cancelRequested {
+        seconds = speaker.play(reply.audio?.wav, text: reply.speech, remember: true)
+      }
       expectAnswer(reply.data.awaiting_reply == true, speechSeconds: seconds)
     } catch let error as BackendError where error.shouldRetry {
       if case .unreachable = error { backendOK = false }
@@ -395,7 +433,7 @@ final class AppModel: ObservableObject {
         fail(command.id, "Couldn't save the command for later. \(error.localizedDescription)", event: "queue_failed")
         return
       }
-      speaker.say("I can't reach the backend. I'll send it when I can.")
+      if silent { buzz(2) } else { speaker.say("I can't reach the backend. I'll send it when I can.") }
       Log.error("command", "queued", why, ["id": command.id])
     }
     queued = queue.pending().count
@@ -461,21 +499,56 @@ final class AppModel: ObservableObject {
     }
   }
 
+  /// Push-to-talk from a gesture. The glasses report a held capture button once, when it is let
+  /// go, so there is no "while held": listening starts here and stops when the words stop.
+  func listenOnce() {
+    guard !micPaused, talkStart == nil, !talk.isListening, !busy else { return }
+    playEarcon("listening")
+    talkPressed()
+    Task {
+      var last = ""
+      var quiet = 0.0
+      var total = 0.0
+      // Stop 1.5 seconds after the last new word, after 5 seconds of nothing, or at 15 seconds.
+      while total < 15 {
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        total += 0.25
+        let heard = talk.partial
+        if heard == last { quiet += 0.25 } else { quiet = 0 }
+        last = heard
+        if (!last.isEmpty && quiet >= 1.5) || (last.isEmpty && total >= 5) { break }
+      }
+      talkReleased()
+    }
+  }
+
   // MARK: - Silent controls
+
+  private var silent: Bool { controlsBundle?.mapping.silent_mode == true }
+
+  /// Sidekick is "answering" for a short while after a reply that asked something.
+  var context: ControlContext { awaitingReply ? .answering : .idle }
 
   private func applyFlags() {
     if flags.handSigns {
-      glasses.handSigns = HandSignWatcher { [weak self] sign in
-        Task { @MainActor in self?.controls.report(sign == .thumbsUp ? .thumbsUp : .openPalm) }
+      if watcher == nil {
+        watcher = HandSignWatcher { [weak self] sign, reading in
+          Task { @MainActor in self?.signSeen(sign, reading) }
+        }
       }
     } else {
-      glasses.handSigns = nil
+      closeWindow()
+      watcher = nil
     }
+    glasses.handSigns = watcher
     controls.detector = HeadGestureDetector(nodAxis: nodAxis, shakeAxis: shakeAxis)
     if !(flags.inputs || flags.headGestures) { controls.detach() }
     Log.info(
       "controls", "flags", "",
-      ["inputs": "\(flags.inputs)", "head": "\(flags.headGestures)", "hands": "\(flags.handSigns)"])
+      [
+        "inputs": "\(flags.inputs)", "head": "\(flags.headGestures)", "hands": "\(flags.handSigns)",
+        "wear": "\(flags.wearBrief)", "action_button": "\(flags.actionButton)",
+      ])
     Task { await armControls() }
   }
 
@@ -504,51 +577,296 @@ final class AppModel: ObservableObject {
     }
   }
 
-  private func handle(_ gesture: SilentGesture) {
-    perform(mapping[gesture], from: gesture)
+  // MARK: The mapping, kept on the backend
+
+  private func adopt(_ bundle: ControlsBundle) {
+    controlsBundle = bundle
+    controls.titles = Dictionary(uniqueKeysWithValues: bundle.inputs.map { ($0.id, $0.title) })
+    if !options.uiTesting { bundle.save() }
   }
 
-  /// Carries out one action. Gestures arrive here; Settings can call it too.
-  func perform(_ action: SilentAction, from gesture: SilentGesture? = nil) {
-    let name = gesture?.title ?? "Button"
-    func note(_ text: String) {
-      controlNote = "\(name): \(text)"
-      Log.info("controls", "action", text, ["action": action.rawValue, "gesture": gesture?.rawValue ?? ""])
+  /// Downloads the mapping. Runs on the 30-second refresh, so a change made on the dashboard
+  /// reaches the phone within half a minute.
+  private func loadControls() async {
+    guard !savingControls, let client, let bundle = try? await client.controls() else { return }
+    if bundle != controlsBundle { adopt(bundle) }
+  }
+
+  /// Changes the mapping and sends it to the backend, which checks it and reports conflicts.
+  func editControls(_ change: (inout ControlsMapping) -> Void) {
+    guard var bundle = controlsBundle else { return }
+    let before = bundle
+    change(&bundle.mapping)
+    guard bundle != before else { return }
+    controlsBundle = bundle
+    let mapping = bundle.mapping
+    savingControls = true
+    Task {
+      defer { savingControls = false }
+      guard let client else {
+        controlsError = "The backend isn't set up yet, so the change was not saved."
+        controlsBundle = before
+        return
+      }
+      do {
+        adopt(try await client.saveControls(mapping))
+        controlsError = nil
+      } catch {
+        controlsError = "Not saved. \(error.localizedDescription)"
+        controlsBundle = before
+      }
     }
-    switch action {
-    case .none:
-      note("nothing is assigned")
-    case .snapAndAsk:
-      note("photo and \"\(snapQuestion)\"")
-      Task { await send(snapQuestion, photo: true) }
-    case .saveThat:
-      note("save that")
-      Task { await send("save that", photo: false) }
-    case .pauseResume:
-      setPaused(!micPaused)
-      note(micPaused ? "paused" : "resumed")
-    case .stopTalking:
-      speaker.stop()
-      note("stopped talking")
-    case .yes:
-      // A nod only means yes when something was asked. Otherwise it is just a nod.
-      guard awaitingReply else { return note("ignored, nothing is waiting for a yes or no") }
-      note("yes")
-      Task { await send("yes", photo: false) }
-    case .no:
+  }
+
+  func editBinding(_ input: String, _ context: ControlContext, _ change: (inout ControlBinding) -> Void) {
+    editControls { mapping in
+      var binding = mapping.binding(input, context)
+      change(&binding)
+      mapping.set(binding, for: input, context)
+    }
+  }
+
+  func resetControls() async {
+    guard let client else { return }
+    do {
+      adopt(try await client.resetControls())
+      controlsError = nil
+    } catch {
+      controlsError = "Not reset. \(error.localizedDescription)"
+    }
+  }
+
+  // MARK: Inputs and actions
+
+  /// Every recognised input arrives here, whatever it came from.
+  private func handle(_ input: String, reading: HandReading? = nil) {
+    guard let bundle = controlsBundle else {
+      controlNote = "The controls mapping hasn't been downloaded from the backend yet."
+      return
+    }
+    let context = self.context
+    let title = bundle.title(input)
+    guard let binding = bundle.mapping.active(input, context) else {
+      controlNote = "\(title): nothing is assigned while \(context == .idle ? "idle" : "answering")."
+      Log.info("controls", "unassigned", input, ["context": context.rawValue])
+      return
+    }
+    // The backend counts these to work out how often an input fires by mistake.
+    Log.info("controls", "input", input, ["context": context.rawValue, "action": binding.action])
+    if let undone = undo.acted(input, action: binding.action, at: Date().timeIntervalSinceReferenceDate) {
+      Log.info("controls", "undone", undone, ["by": input])
+    }
+    perform(binding, input: input, title: title, reading: reading)
+  }
+
+  private func perform(_ binding: ControlBinding, input: String, title: String, reading: HandReading?) {
+    func note(_ text: String) { controlNote = "\(title): \(text)" }
+    switch binding.action {
+    case "stop":
       speaker.stop()
       if busy { cancelRequested = true }
-      guard awaitingReply else { return note(busy ? "cancelled" : "stopped talking") }
-      note("no")
-      Task { await send("no", photo: false) }
-    case .volumeUp:
-      speechVolume = SpeechVolume.clamp(speechVolume + SpeechVolume.step)
-      note("speech volume \(Int(speechVolume * 100))%")
-    case .volumeDown:
-      speechVolume = SpeechVolume.clamp(speechVolume - SpeechVolume.step)
-      note("speech volume \(Int(speechVolume * 100))%")
-    case .repeatLast:
+      closeWindow()
+      note("stopped")
+    case "repeat":
       note(speaker.repeatLast() ? "said it again" : "nothing to repeat yet")
+    case "pause_resume":
+      setPaused(!micPaused)
+      note(micPaused ? "paused" : "resumed")
+    case "privacy_pause":
+      // Camera off and microphone off, until "resume".
+      closeWindow()
+      setPaused(true)
+      note("privacy pause: camera and microphone off")
+    case "save_that":
+      note("save that")
+      run("save that", photo: false)
+    case "volume_up", "volume_down":
+      let step = binding.action == "volume_up" ? SpeechVolume.step : -SpeechVolume.step
+      speechVolume = SpeechVolume.clamp(speechVolume + step)
+      note("speech volume \(Int(speechVolume * 100))%")
+    case "hq_photo":
+      note("photo to memory")
+      keepPhoto()
+    case "gesture_window":
+      openWindow()
+    case "push_to_talk":
+      note("listening")
+      closeWindow()
+      listenOnce()
+    case "point_ask":
+      note("asking about what you're pointing at")
+      run("What is this I'm pointing at?", photo: true, pointing: reading)
+    case "brief":
+      if input == "donned" {
+        // At most one brief every few hours, however often the glasses come off and on.
+        let last = UserDefaults.standard.object(forKey: "lastBrief") as? Date
+        let hours = controlsBundle?.mapping.brief_hours ?? 4
+        guard BriefLimiter.due(last: last, now: Date(), hours: hours) else {
+          return note("already briefed in the last \(String(format: "%g", hours)) hours")
+        }
+        UserDefaults.standard.set(Date(), forKey: "lastBrief")
+      }
+      note("what did I miss")
+      run("what did I miss?", photo: false)
+    case "yes", "no":
+      if binding.action == "no" { speaker.stop() }
+      note(binding.action)
+      run(binding.action, photo: false)
+    case "say":
+      note("\"\(binding.text)\"")
+      run(binding.text, photo: binding.photo)
+    default:
+      if binding.action.hasPrefix("option_"), let number = binding.action.split(separator: "_").last {
+        note("option \(number)")
+        run("option \(number)", photo: false)
+      } else if let action = controlsBundle?.action(binding.action), let words = action.say {
+        // A mode. The words and whether it wants a photo come from the backend.
+        note("\"\(words)\"")
+        run(words, photo: action.photo ?? false)
+      } else {
+        note("this app version doesn't know the action \"\(binding.action)\"")
+        closeWindow()
+      }
+    }
+  }
+
+  /// Sends a gesture's command. If a gesture window is open, its camera supplies the photo.
+  private func run(_ text: String, photo: Bool, pointing: HandReading? = nil) {
+    windowHandedOver = windowOpen
+    Task {
+      var taken: Data?
+      if photo, windowOpen { taken = await windowPhoto() }
+      windowHandedOver = false
+      closeWindow()
+      if let photoData = taken, let tip = pointing?.fingertip, let way = pointing?.direction {
+        taken = Self.crop(photoData, fingertip: tip, direction: way) ?? photoData
+      }
+      await send(text, photo: photo, taken: taken)
+    }
+  }
+
+  /// "Photo to memory": keeps a photo on the backend without asking a model anything.
+  private func keepPhoto() {
+    windowHandedOver = windowOpen
+    Task {
+      var raw: Data?
+      if windowOpen { raw = await windowPhoto() }
+      windowHandedOver = false
+      closeWindow()
+      do {
+        if raw == nil { raw = try await source(for: selectedSource).capturePhoto() }
+        guard let photo = raw, let client else { throw CaptureError.failed("The backend isn't set up yet.") }
+        let checked = try FaceBlur.process(photo)
+        try await client.sendFrame(checked.jpeg, labels: "gesture")
+        if silent { buzz(1) } else { speaker.say("Saved the photo.") }
+        Log.info("controls", "photo_kept", "\(checked.jpeg.count) bytes", ["faces_blurred": "\(checked.faces)"])
+      } catch {
+        controlNote = "Photo to memory failed. \(error.localizedDescription)"
+        Log.error("controls", "photo_failed", error.localizedDescription)
+        if silent { buzz(2) } else { speaker.say("I couldn't save the photo.") }
+      }
+    }
+  }
+
+  static func crop(_ jpeg: Data, fingertip: CGPoint, direction: CGVector) -> Data? {
+    guard let image = UIImage(data: jpeg)?.cgImage else { return nil }
+    let size = CGSize(width: image.width, height: image.height)
+    let rect = PointCrop.rect(fingertip: fingertip, direction: direction, size: size)
+    return image.cropping(to: rect).flatMap { UIImage(cgImage: $0).jpegData(compressionQuality: 0.9) }
+  }
+
+  // MARK: The gesture window
+
+  /// Runs the camera for a few seconds and watches for one hand sign.
+  func openWindow() {
+    guard flags.handSigns, let watcher else {
+      controlNote = "Gesture window: hand signs are switched off in Settings > Controls."
+      return
+    }
+    guard !windowOpen, !busy, !micPaused, let mapping = controlsBundle?.mapping else { return }
+    windowOpen = true
+    windowNote = "Gesture window: opening"
+    let kind = selectedSource
+    windowTask = Task {
+      do {
+        switch kind {
+        case .mockGlasses:
+          try await mockSource.prepareIfNeeded()
+          try await glasses.openStream()
+        case .phoneCamera:
+          try await phoneFeed.start(watcher: watcher)
+        case .glasses:
+          throw CaptureError.unavailable("Real glasses arrive in Phase 3.")
+        case .testImage:
+          throw CaptureError.unavailable("The test image has no camera to watch.")
+        }
+      } catch {
+        windowOpen = false
+        windowNote = "Gesture window couldn't open. \(error.localizedDescription)"
+        Log.error("controls", "window_failed", error.localizedDescription)
+        playEarcon("window_closed")
+        return
+      }
+      guard !Task.isCancelled, windowOpen else {
+        glasses.closeStream()
+        phoneFeed.stop()
+        return
+      }
+      watcher.arm(holdSeconds: mapping.hold_seconds)
+      windowNote = "Gesture window: open"
+      playEarcon("window_open")
+      Log.info("controls", "window_open", kind.rawValue)
+      try? await Task.sleep(nanoseconds: UInt64(mapping.window_seconds * 1_000_000_000))
+      guard !Task.isCancelled else { return }
+      closeWindow(note: "Gesture window: closed, no sign seen")
+      playEarcon("window_closed")
+    }
+  }
+
+  private func closeWindow(note: String? = nil) {
+    guard windowOpen else { return }
+    windowTask?.cancel()
+    windowTask = nil
+    watcher?.disarm()
+    glasses.closeStream()
+    phoneFeed.stop()
+    windowOpen = false
+    windowNote = note ?? "Gesture window: closed"
+    Log.info("controls", "window_closed", windowNote)
+  }
+
+  private func windowPhoto() async -> Data? {
+    if selectedSource == .phoneCamera { return phoneFeed.latestJPEG() }
+    return try? await glasses.photoFromOpenStream()
+  }
+
+  private func signSeen(_ sign: HandSign, _ reading: HandReading) {
+    guard windowOpen else { return }
+    // One sign per window.
+    watcher?.disarm()
+    playEarcon(sign.rawValue)
+    windowNote = "Gesture window: saw \(controlsBundle?.title(sign.rawValue) ?? sign.rawValue)"
+    controls.show(sign.rawValue)
+    handle(sign.rawValue, reading: reading)
+    // Actions that send a command close the window themselves, after taking their photo.
+    if !windowHandedOver { closeWindow(note: windowNote) }
+  }
+
+  private func playEarcon(_ name: String) {
+    guard !micPaused || name == "lens_cover" else { return }
+    earcon = try? AVAudioPlayer(data: Earcon.wav(Earcon.pattern(for: name)))
+    earcon?.volume = speechVolume
+    earcon?.play()
+  }
+
+  /// Silent mode's replies: one buzz for yes or done, two for no or an error.
+  private func buzz(_ times: Int) {
+    Task {
+      let generator = UIImpactFeedbackGenerator(style: .heavy)
+      for index in 0..<times {
+        if index > 0 { try? await Task.sleep(nanoseconds: 300_000_000) }
+        generator.impactOccurred()
+      }
     }
   }
 
@@ -556,7 +874,7 @@ final class AppModel: ObservableObject {
     guard paused != micPaused else { return }
     micPaused = paused
     if paused, talkStart != nil { talkReleased() }
-    speaker.say(paused ? "Paused." : "Listening again.")
+    if silent { buzz(1) } else { speaker.say(paused ? "Paused." : "Listening again.") }
     Log.info("talk", paused ? "paused" : "resumed")
   }
 
@@ -587,19 +905,19 @@ final class AppModel: ObservableObject {
     return "Learned: a \(gesture == .nod ? "nod" : "head shake") moves the \(axis.rawValue) axis."
   }
 
-  /// Settings: make the mock glasses do a gesture, to try the mapping without real glasses.
-  func tryOnMock(_ gesture: SilentGesture) async {
+  /// Settings: make the mock glasses do an input, to try the mapping without real glasses.
+  func tryOnMock(_ input: String) async {
     guard selectedSource == .mockGlasses else {
       controlNote = "Set \"Photo from\" to Mock glasses first."
       return
     }
     await armControls()
-    if gesture == .nod || gesture == .shake {
+    if input == "nod" || input == "shake" {
       // Watch for a few seconds, as after a reply.
       expectAnswer(awaitingReply, speechSeconds: 4)
     }
-    if !mockSource.simulate(gesture, nodAxis: nodAxis, shakeAxis: shakeAxis) {
-      controlNote = "\(gesture.title): the mock glasses can't do this one."
+    if !mockSource.simulate(input, nodAxis: nodAxis, shakeAxis: shakeAxis) {
+      controlNote = "\(controlsBundle?.title(input) ?? input): the mock glasses can't do this one."
     }
   }
 }

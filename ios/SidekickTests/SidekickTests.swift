@@ -162,46 +162,71 @@ final class SidekickTests: XCTestCase {
 
   // MARK: - Silent controls
 
-  func testDefaultMappingMatchesTheSpec() {
-    let map = SilentMapping.defaults
-    XCTAssertEqual(map[.captureShort], .snapAndAsk)
-    XCTAssertEqual(map[.captureDouble], .saveThat)
-    XCTAssertEqual(map[.captureHold], .pauseResume)
-    XCTAssertEqual(map[.touchTap], .stopTalking)
-    XCTAssertEqual(map[.touchDoubleTap], .stopTalking)
-    XCTAssertEqual(map[.nod], .yes)
-    XCTAssertEqual(map[.shake], .no)
-    XCTAssertEqual(map[.swipeUp], .volumeUp)
-    XCTAssertEqual(map[.swipeDown], .volumeDown)
+  /// A cut-down copy of what GET /v1/controls returns.
+  private static let bundleJSON = #"""
+    {"inputs":[
+       {"id":"finger_1","group":"Hand signs","title":"One finger up","via":"phone"},
+       {"id":"touch_tap","group":"Touchpad","title":"Single tap","via":"indirect","note":"Kept by the glasses."},
+       {"id":"nod","group":"Head","title":"Nod","via":"exposed"}],
+     "actions":[
+       {"id":"none","title":"Nothing"},
+       {"id":"yes","title":"Yes"},
+       {"id":"mode:ask","title":"Ask","say":"What is this?","photo":true}],
+     "contexts":["idle","answering"],
+     "defaults":{"something":"the app ignores"},
+     "conflicts":["Example warning"],
+     "mapping":{"version":1,"updated_at":null,"hold_seconds":0.5,"window_seconds":5.0,
+       "brief_hours":4.0,"silent_mode":false,
+       "bindings":{
+         "finger_1":{"idle":{"on":true,"action":"mode:ask","text":"","photo":false},
+                     "answering":{"on":true,"action":"yes","text":"","photo":false}},
+         "nod":{"idle":{"on":false,"action":"none","text":"","photo":false},
+                "answering":{"on":true,"action":"yes","text":"","photo":false}}}}}
+    """#
+
+  private func sampleBundle() throws -> ControlsBundle {
+    try JSONDecoder().decode(ControlsBundle.self, from: Data(Self.bundleJSON.utf8))
   }
 
-  func testMappingEditsSurviveSavingAndLoading() {
-    let store = UserDefaults(suiteName: "silent-\(UUID().uuidString)")!
-    XCTAssertEqual(SilentMapping.load(from: store), .defaults)
-    var map = SilentMapping.defaults
-    map[.captureShort] = .repeatLast
-    map[.nod] = .none
-    map.save(to: store)
-    let loaded = SilentMapping.load(from: store)
-    XCTAssertEqual(loaded[.captureShort], .repeatLast)
-    XCTAssertEqual(loaded[.nod], SilentAction.none)
-    XCTAssertEqual(loaded[.captureDouble], .saveThat, "Untouched gestures keep their default")
+  func testTheBackendsMappingIsReadAndDependsOnContext() throws {
+    let bundle = try sampleBundle()
+    XCTAssertEqual(bundle.groups, ["Hand signs", "Touchpad", "Head"])
+    XCTAssertEqual(bundle.title("touch_tap"), "Single tap")
+    XCTAssertEqual(bundle.action("mode:ask")?.say, "What is this?")
+    XCTAssertEqual(bundle.mapping.active("finger_1", .idle)?.action, "mode:ask")
+    XCTAssertEqual(bundle.mapping.active("finger_1", .answering)?.action, "yes")
+    XCTAssertNil(bundle.mapping.active("nod", .idle), "A nod means nothing while idle")
+    XCTAssertEqual(bundle.mapping.active("nod", .answering)?.action, "yes")
+    XCTAssertNil(bundle.mapping.active("touch_tap", .idle), "An input with no binding does nothing")
+  }
+
+  func testMappingEditsSurviveEncodingAndTheCopyOnThePhone() throws {
+    var bundle = try sampleBundle()
+    bundle.mapping.set(ControlBinding(on: true, action: "yes", text: "", photo: false), for: "touch_tap", .idle)
+    bundle.mapping.hold_seconds = 0.8
+    let sent = try JSONDecoder().decode(ControlsMapping.self, from: JSONEncoder().encode(bundle.mapping))
+    XCTAssertEqual(sent, bundle.mapping)
+    let store = UserDefaults(suiteName: "controls-\(UUID().uuidString)")!
+    XCTAssertNil(ControlsBundle.load(from: store))
+    bundle.save(to: store)
+    XCTAssertEqual(ControlsBundle.load(from: store), bundle)
   }
 
   func testEveryFlagIsOffUntilTurnedOn() {
     let store = UserDefaults(suiteName: "flags-\(UUID().uuidString)")!
     XCTAssertEqual(FeatureFlags.load(from: store), FeatureFlags())
     XCTAssertFalse(FeatureFlags.load(from: store).anyOn)
-    FeatureFlags(inputs: true, headGestures: false, handSigns: true).save(to: store)
-    XCTAssertEqual(FeatureFlags.load(from: store), FeatureFlags(inputs: true, headGestures: false, handSigns: true))
-    XCTAssertEqual(FeatureFlags.load(from: store, launch: "headGestures"), FeatureFlags(headGestures: true))
+    let some = FeatureFlags(inputs: true, handSigns: true, actionButton: true)
+    some.save(to: store)
+    XCTAssertEqual(FeatureFlags.load(from: store), some)
+    XCTAssertEqual(FeatureFlags.load(from: store, launch: "headGestures, wearBrief"), FeatureFlags(headGestures: true, wearBrief: true))
   }
 
   func testAShortPressWaitsForAPossibleDoublePress() {
     var presses = PressResolver()
     XCTAssertNil(presses.press(.short, at: 1000), "A short press is held back at first")
     XCTAssertNil(presses.due(at: 1200), "Too early to call it a short press")
-    XCTAssertEqual(presses.due(at: 1450), .captureShort)
+    XCTAssertEqual(presses.due(at: 1450), "capture_short")
     XCTAssertNil(presses.due(at: 2000), "It is reported once")
   }
 
@@ -209,9 +234,9 @@ final class SidekickTests: XCTestCase {
     // DAT 1.1 sends a double press as a short press and then a double press.
     var presses = PressResolver()
     XCTAssertNil(presses.press(.short, at: 1000))
-    XCTAssertEqual(presses.press(.double, at: 1250), .captureDouble)
+    XCTAssertEqual(presses.press(.double, at: 1250), "capture_double")
     XCTAssertNil(presses.due(at: 1500), "The held short press is dropped")
-    XCTAssertEqual(presses.press(.hold, at: 3000), .captureHold)
+    XCTAssertEqual(presses.press(.hold, at: 3000), "capture_hold")
   }
 
   private func feed(
@@ -235,17 +260,21 @@ final class SidekickTests: XCTestCase {
 
   func testOrdinaryHeadMovementIsNotAGesture() {
     var detector = HeadGestureDetector()
-    // Walking: small, regular movement on every axis.
-    let walking = HeadGestureDetector.sample(.nod, seconds: 4, peak: 0.5)
-    XCTAssertEqual(feed(&detector, walking), [])
+    // Walking: small, regular movement.
+    XCTAssertEqual(feed(&detector, HeadGestureDetector.sample(.nod, seconds: 4, peak: 0.5)), [])
     // Looking down and back up once: strong, but only two swings.
-    let glance: [(timestampNs: Int64, x: Float, y: Float, z: Float)] = (0..<30).map {
-      (Int64($0) * 33_000_000, $0 < 10 ? 2.5 : ($0 < 20 ? -2.5 : 0), 0, 0)
+    var glance: [(timestampNs: Int64, x: Float, y: Float, z: Float)] = []
+    for index in 0..<30 {
+      let x: Float = index < 10 ? 2.5 : (index < 20 ? -2.5 : 0)
+      glance.append((timestampNs: Int64(index) * 33_000_000, x: x, y: 0, z: 0))
     }
     XCTAssertEqual(feed(&detector, glance), [])
     // Rolling the head around: both axes busy at once.
-    let rolling = HeadGestureDetector.sample(.nod).map { ($0.timestampNs + 9_000_000_000, $0.x, $0.x, Float(0)) }
-    XCTAssertEqual(feed(&detector, rolling.map { (timestampNs: $0.0, x: $0.1, y: $0.2, z: $0.3) }), [])
+    var rolling: [(timestampNs: Int64, x: Float, y: Float, z: Float)] = []
+    for reading in HeadGestureDetector.sample(.nod, startNs: 9_000_000_000) {
+      rolling.append((timestampNs: reading.timestampNs, x: reading.x, y: reading.x, z: 0))
+    }
+    XCTAssertEqual(feed(&detector, rolling), [])
   }
 
   func testALongNodCountsOnce() {
@@ -254,37 +283,155 @@ final class SidekickTests: XCTestCase {
   }
 
   func testTheBusiestAxisIsLearned() {
-    let nod = HeadGestureDetector.sample(.nod, nodAxis: .z).map { (x: $0.x, y: $0.y, z: $0.z) }
+    var nod: [(x: Float, y: Float, z: Float)] = []
+    for reading in HeadGestureDetector.sample(.nod, nodAxis: .z) {
+      nod.append((x: reading.x, y: reading.y, z: reading.z))
+    }
     XCTAssertEqual(HeadGestureDetector.busiestAxis(nod), .z)
-    XCTAssertNil(HeadGestureDetector.busiestAxis(Array(repeating: (x: Float(0.01), y: Float(0), z: Float(0)), count: 60)))
+    let still = [(x: Float, y: Float, z: Float)](repeating: (x: 0.01, y: 0, z: 0), count: 60)
+    XCTAssertNil(HeadGestureDetector.busiestAxis(still))
   }
 
-  /// A made-up hand: wrist at the bottom, fingers pointing up when straight.
-  private func hand(thumbUp: Bool, fingersUp: Bool) -> HandSignClassifier.Hand {
-    let wrist = CGPoint(x: 0.5, y: 0.2)
+  /// A made-up hand seen from behind: wrist at the bottom, straight fingers pointing up.
+  /// `up` is thumb, index, middle, ring, little.
+  private func hand(
+    _ up: [Bool], indexTip: CGPoint? = nil, thumbTip: CGPoint? = nil, shiftX: CGFloat = 0
+  ) -> HandSignClassifier.Hand {
     let xs: [CGFloat] = [0.40, 0.46, 0.50, 0.54, 0.58]
     var tips: [CGPoint] = []
     var middles: [CGPoint] = []
     for (index, x) in xs.enumerated() {
-      let straight = index == 0 ? thumbUp : fingersUp
-      middles.append(CGPoint(x: x, y: 0.40))
+      middles.append(CGPoint(x: x + shiftX, y: 0.40))
       // A curled finger's tip comes back down towards the palm.
-      tips.append(CGPoint(x: x, y: straight ? 0.58 : 0.36))
+      tips.append(CGPoint(x: x + shiftX, y: up[index] ? 0.58 : 0.36))
     }
-    return .init(wrist: wrist, tips: tips, middles: middles)
+    if let indexTip { tips[1] = indexTip }
+    if let thumbTip { tips[0] = thumbTip }
+    return .init(
+      wrist: CGPoint(x: 0.5 + shiftX, y: 0.2), tips: tips, middles: middles,
+      indexBase: CGPoint(x: 0.46 + shiftX, y: 0.34))
   }
 
-  func testHandSignsAreNamedFromTheShapeOfTheHand() {
-    XCTAssertEqual(HandSignClassifier.classify(hand(thumbUp: true, fingersUp: true)), .openPalm)
-    XCTAssertEqual(HandSignClassifier.classify(hand(thumbUp: true, fingersUp: false)), .thumbsUp)
-    XCTAssertNil(HandSignClassifier.classify(hand(thumbUp: false, fingersUp: false)), "A fist is not a sign")
-    XCTAssertNil(HandSignClassifier.classify(hand(thumbUp: false, fingersUp: true)))
+  func testFingerCountsAreRead() {
+    XCTAssertEqual(HandSignClassifier.classify(hand([false, true, false, false, false])), .finger1)
+    XCTAssertEqual(HandSignClassifier.classify(hand([false, true, true, false, false])), .finger2)
+    XCTAssertEqual(HandSignClassifier.classify(hand([false, true, true, true, false])), .finger3)
+    XCTAssertEqual(HandSignClassifier.classify(hand([false, true, true, true, true])), .finger4)
+    XCTAssertEqual(HandSignClassifier.classify(hand([true, true, true, true, true])), .openPalm)
+    // The thumb is ignored for one to three, because people hold it differently.
+    XCTAssertEqual(HandSignClassifier.classify(hand([true, true, true, false, false])), .finger2)
   }
 
-  func testAHandSignMustBeHeldAndIsReportedOnce() {
-    var steady = HandSignDebouncer()
-    let seen: [HandSign?] = [.thumbsUp, nil, .thumbsUp, .thumbsUp, .thumbsUp, .thumbsUp, nil, .openPalm]
-    XCTAssertEqual(seen.compactMap { steady.add($0) }, [.thumbsUp])
+  func testAFistAndOddShapesAreNotSigns() {
+    XCTAssertNil(HandSignClassifier.classify(hand([false, false, false, false, false])), "A fist")
+    XCTAssertNil(HandSignClassifier.classify(hand([false, false, true, false, false])), "Middle finger alone")
+    XCTAssertNil(HandSignClassifier.classify(hand([false, true, false, false, true])), "Index and little finger")
+    XCTAssertNil(HandSignClassifier.classify(hand([false, false, true, true, true])), "Three without the index")
+  }
+
+  func testThumbsUpAndDownAreToldApart() {
+    XCTAssertEqual(HandSignClassifier.classify(hand([true, false, false, false, false])), .thumbsUp)
+    // Thumb straight but pointing below the wrist.
+    let down = hand([false, false, false, false, false], thumbTip: CGPoint(x: 0.28, y: 0.0))
+    XCTAssertEqual(HandSignClassifier.classify(down), .thumbsDown)
+    // Thumb straight out sideways, level with the wrist: neither.
+    let sideways = hand([false, false, false, false, false], thumbTip: CGPoint(x: 0.10, y: 0.22))
+    XCTAssertNil(HandSignClassifier.classify(sideways))
+  }
+
+  func testPointingIsNotOneFingerUp() {
+    // The index finger aimed to the side.
+    let sideways = hand([false, true, false, false, false], indexTip: CGPoint(x: 0.80, y: 0.36))
+    XCTAssertEqual(HandSignClassifier.classify(sideways), .point)
+    XCTAssertGreaterThan(HandSignClassifier.pointing(sideways).dx, 0.9)
+    // Aimed away from the camera: it points up in the picture but looks short.
+    let away = hand([false, true, false, false, false], indexTip: CGPoint(x: 0.46, y: 0.455))
+    XCTAssertEqual(HandSignClassifier.classify(away), .point)
+  }
+
+  func testTwoCornersMakeAFrame() {
+    let corner: [Bool] = [true, true, false, false, false]
+    XCTAssertEqual(HandSignClassifier.classify([hand(corner, shiftX: -0.2), hand(corner, shiftX: 0.2)]), .frame)
+    // One corner alone is just a finger.
+    XCTAssertEqual(HandSignClassifier.classify([hand(corner)]), .finger1)
+    // Two hands that are not corners: the first hand decides.
+    let palm: [Bool] = [true, true, true, true, true]
+    XCTAssertEqual(HandSignClassifier.classify([hand(palm, shiftX: -0.2), hand(corner, shiftX: 0.2)]), .openPalm)
+    XCTAssertNil(HandSignClassifier.classify([HandSignClassifier.Hand]()))
+  }
+
+  func testASignMustBeHeldAndIsReportedOnce() {
+    var hold = SignHold(seconds: 0.5)
+    XCTAssertNil(hold.add("finger_2", at: 0.0))
+    XCTAssertNil(hold.add("finger_2", at: 0.25))
+    XCTAssertNil(hold.add(nil, at: 0.375), "One lost frame does not start the count again")
+    XCTAssertEqual(hold.add("finger_2", at: 0.5), "finger_2")
+    XCTAssertNil(hold.add("finger_2", at: 0.75), "Reported once while it stays up")
+    // A different sign starts its own count.
+    XCTAssertNil(hold.add("open_palm", at: 1.0))
+    XCTAssertNil(hold.add("open_palm", at: 1.25))
+    XCTAssertEqual(hold.add("open_palm", at: 1.5), "open_palm")
+    // A sign that flickers never gets there.
+    var flicker = SignHold(seconds: 0.5)
+    let seen: [String?] = ["finger_1", "finger_2", "finger_1", "finger_2", "finger_1", "finger_2"]
+    let reported = seen.enumerated().compactMap { flicker.add($0.element, at: Double($0.offset) * 0.125) }
+    XCTAssertEqual(reported, [])
+  }
+
+  func testACoveredLensIsDarkAfterBright() {
+    var cover = LensCoverDetector()
+    XCTAssertFalse(cover.add(brightness: 0.02), "A dark room is not a covered lens")
+    XCTAssertFalse(cover.add(brightness: 0.03))
+    XCTAssertFalse(cover.add(brightness: 0.5))
+    XCTAssertFalse(cover.add(brightness: 0.12), "Dim is not covered")
+    XCTAssertTrue(cover.add(brightness: 0.02))
+    cover.reset()
+    XCTAssertFalse(cover.add(brightness: 0.02), "Each gesture window starts fresh")
+  }
+
+  func testThePointingCropSitsBeyondTheFingertipAndInsideThePhoto() {
+    let size = CGSize(width: 1000, height: 2000)
+    // Fingertip in the middle, pointing right: the square is centred to the right of it.
+    let right = PointCrop.rect(fingertip: CGPoint(x: 0.5, y: 0.5), direction: CGVector(dx: 1, dy: 0), size: size)
+    XCTAssertEqual(right.width, 450)
+    XCTAssertEqual(right.midX, 680, accuracy: 1)
+    XCTAssertEqual(right.midY, 1000, accuracy: 1)
+    // Pointing up in Vision's coordinates is towards the top of the picture, where y is small.
+    let up = PointCrop.rect(fingertip: CGPoint(x: 0.5, y: 0.5), direction: CGVector(dx: 0, dy: 1), size: size)
+    XCTAssertEqual(up.midY, 820, accuracy: 1)
+    // Near a corner the square is pushed back inside.
+    let corner = PointCrop.rect(fingertip: CGPoint(x: 0.98, y: 0.99), direction: CGVector(dx: 1, dy: 1), size: size)
+    XCTAssertTrue(CGRect(origin: .zero, size: size).contains(corner))
+  }
+
+  func testEveryHandSignHasItsOwnSound() {
+    let patterns = HandSign.allCases.map { Earcon.pattern(for: $0.rawValue) }
+    for (index, pattern) in patterns.enumerated() {
+      XCTAssertFalse(pattern.isEmpty)
+      XCTAssertFalse(patterns[..<index].contains(pattern), "\(HandSign.allCases[index]) sounds like another sign")
+    }
+    let wav = Earcon.wav(Earcon.pattern(for: "finger_3"))
+    XCTAssertEqual(String(decoding: wav.prefix(4), as: UTF8.self), "RIFF")
+    XCTAssertEqual(String(decoding: wav[8..<12], as: UTF8.self), "WAVE")
+    // Three beeps of 0.07 s and two gaps of 0.05 s at 22,050 samples a second, 2 bytes each.
+    let samples = 3 * Int(0.07 * 22050) + 2 * Int(0.05 * 22050)
+    XCTAssertEqual(wav.count, 44 + samples * 2)
+  }
+
+  func testThePutOnBriefIsLimited() {
+    let now = Date()
+    XCTAssertTrue(BriefLimiter.due(last: nil, now: now, hours: 4))
+    XCTAssertFalse(BriefLimiter.due(last: now.addingTimeInterval(-3 * 3600), now: now, hours: 4))
+    XCTAssertTrue(BriefLimiter.due(last: now.addingTimeInterval(-4 * 3600 - 1), now: now, hours: 4))
+  }
+
+  func testAQuickStopCountsAsAFalseTrigger() {
+    var undo = UndoTracker()
+    XCTAssertNil(undo.acted("finger_1", action: "mode:ask", at: 0))
+    XCTAssertEqual(undo.acted("open_palm", action: "stop", at: 3), "finger_1")
+    XCTAssertNil(undo.acted("open_palm", action: "stop", at: 4), "It is counted once")
+    XCTAssertNil(undo.acted("finger_1", action: "mode:ask", at: 10))
+    XCTAssertNil(undo.acted("open_palm", action: "stop", at: 20), "Stopping much later is not an undo")
   }
 
   func testSpeechVolumeStaysInRange() {

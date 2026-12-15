@@ -15,8 +15,11 @@ final class GlassesControls: ObservableObject {
   @Published private(set) var motionText = "off"
   @Published private(set) var lastGesture = "none yet"
 
-  /// Called on the main actor for every gesture that should be acted on.
-  var onGesture: ((SilentGesture) -> Void)?
+  /// Called on the main actor with the name of every input seen, such as "capture_double".
+  /// The names are the backend's (sidekick/controls.py).
+  var onInput: ((String) -> Void)?
+  /// Input names to titles, for the "last gesture" line.
+  var titles: [String: String] = [:]
   var detector = HeadGestureDetector()
 
   private var session: DeviceSession?
@@ -49,7 +52,7 @@ final class GlassesControls: ObservableObject {
   private func attachInputs(_ session: DeviceSession) {
     do {
       // Only the surfaces Ray-Ban Meta has. Asking for fewer leaves the rest to the glasses.
-      let wanted = InputsConfiguration(sources: [.captouch, .captureButton, .actionButton], consumeBack: false)
+      let wanted = InputsConfiguration(sources: [.captouch, .captureButton], consumeBack: false)
       guard let added = try session.addInputs(configuration: wanted) else {
         inputsText = "waiting for the session"
         return
@@ -164,19 +167,15 @@ final class GlassesControls: ObservableObject {
     case .select:
       // A double tap on the touchpad arrives as Select. A single tap never arrives: the glasses
       // use it to pause the session (see GlassesCamera).
-      report(.touchDoubleTap)
+      report("touch_double")
     case .nav(let direction, _, _):
-      // Which swipe gives which direction is up to the glasses and the wearer's settings.
-      switch direction {
-      case .up: report(.swipeUp)
-      case .down: report(.swipeDown)
-      case .left: report(.swipeLeft)
-      case .right: report(.swipeRight)
-      }
-    case .button:
-      report(.actionButton)
-    case .back, .drag:
-      // Back is not delivered by real glasses yet, and drag belongs to the Neural Band.
+      // Swipes are not given an action: on Ray-Ban Meta they change the glasses' own volume,
+      // and Meta's docs do not promise they reach an app. They are logged so real glasses can
+      // show whether they arrive.
+      Log.info("controls", "swipe_seen", String(describing: direction))
+    case .button, .back, .drag:
+      // Ray-Ban Meta has no action button, Back is not delivered by real glasses yet, and
+      // drag belongs to the Neural Band.
       break
     @unknown default:
       break
@@ -200,7 +199,7 @@ final class GlassesControls: ObservableObject {
     shortPressTask = Task { [weak self] in
       try? await Task.sleep(nanoseconds: UInt64(window) * 1_000_000)
       guard !Task.isCancelled, let self else { return }
-      if let gesture = self.presses.due(at: timestampMs + window) { self.report(gesture) }
+      if let input = self.presses.due(at: timestampMs + window) { self.report(input) }
     }
   }
 
@@ -210,13 +209,18 @@ final class GlassesControls: ObservableObject {
       return
     }
     guard watchingHead, let gesture = detector.add(timestampNs: timestampNs, x: x, y: y, z: z) else { return }
-    report(gesture == .nod ? .nod : .shake)
+    report(gesture == .nod ? "nod" : "shake")
   }
 
-  /// Also used for gestures that come from elsewhere: a session pause, or a hand sign.
-  func report(_ gesture: SilentGesture) {
-    lastGesture = gesture.title
-    Log.info("controls", "gesture", gesture.rawValue)
-    onGesture?(gesture)
+  /// Also used for inputs that come from elsewhere: a session pause, a hand sign, the glasses
+  /// being put on, the iPhone's Action Button.
+  func report(_ input: String) {
+    show(input)
+    onInput?(input)
+  }
+
+  /// Shows an input as the last one seen, without acting on it.
+  func show(_ input: String) {
+    lastGesture = titles[input] ?? input
   }
 }

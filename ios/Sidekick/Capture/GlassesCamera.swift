@@ -1,6 +1,7 @@
 import Foundation
 import MWDATCamera
 import MWDATCore
+import UIKit
 
 /// Takes one photo through the DAT SDK: device session, then camera stream, then capture.
 /// The same code drives mock glasses now and real glasses in Phase 3, because MockDeviceKit
@@ -38,8 +39,14 @@ final class GlassesCamera: ObservableObject {
   /// https://wearables.developer.meta.com/docs/develop/dat/inputs (Interactions reserved by the device)
   var onSessionPaused: (() -> Void)?
   var onSessionEnded: (() -> Void)?
-  /// Given every video frame while a stream runs, when hand signs are switched on.
+  /// Offered every video frame while a stream runs. It ignores them unless a gesture window is open.
   var handSigns: HandSignWatcher?
+  /// The glasses were put on (they went from "not worn" to "worn").
+  /// https://wearables.developer.meta.com/docs/develop/dat/device-state
+  var onDonned: (() -> Void)?
+  @Published private(set) var wornText = "unknown"
+  private var donState: DonState = .unknown
+  private let deviceTokens = ListenerTokenBag()
 
   init(wearables: WearablesInterface) {
     self.wearables = wearables
@@ -51,6 +58,7 @@ final class GlassesCamera: ObservableObject {
         for await device in selector.activeDeviceStream() {
           self?.hasActiveDevice = device != nil
           Log.info("dat", "active_device", device == nil ? "none" : "present")
+          self?.watchWear(device)
         }
       })
     monitors.append(
@@ -83,6 +91,52 @@ final class GlassesCamera: ObservableObject {
 
   func endSession() {
     session?.stop()
+  }
+
+  /// Listens for the glasses being put on or taken off. This needs no session and no camera.
+  private func watchWear(_ identifier: DeviceIdentifier?) {
+    deviceTokens.clear()
+    guard let identifier, let device = wearables.deviceForIdentifier(identifier) else { return }
+    // The listener is called straight away with the current state, then on every change.
+    device.addDeviceStateListener { [weak self] state in
+      Task { @MainActor in self?.wearChanged(state.donState) }
+    }.store(in: deviceTokens)
+  }
+
+  private func wearChanged(_ state: DonState) {
+    let before = donState
+    guard state != before else { return }
+    donState = state
+    wornText = String(describing: state)
+    Log.info("dat", "don_state", wornText)
+    // Only a real change from "not worn" counts, not the first report after connecting.
+    if before == .doffed, state == .donned { onDonned?() }
+  }
+
+  // MARK: - Gesture window
+
+  /// Starts the camera stream and leaves it running, so hand signs can be read from its frames.
+  /// The glasses' capture LED is on for as long as the stream runs, as for any capture.
+  func openStream() async throws {
+    lastError = nil
+    do {
+      try await ensureSession()
+      try await ensureStream()
+    } catch {
+      lastError = error.localizedDescription
+      Log.error("dat", "open_stream_failed", error.localizedDescription)
+      stopStream()
+      throw error
+    }
+  }
+
+  /// A photo from the stream that `openStream` started.
+  func photoFromOpenStream() async throws -> Data {
+    try await takePhoto()
+  }
+
+  func closeStream() {
+    stopStream()
   }
 
   /// The session, but only while it is started and can take capabilities.
@@ -167,7 +221,7 @@ final class GlassesCamera: ObservableObject {
       }.store(in: streamTokens)
       let watcher = handSigns
       stream.videoFramePublisher.listen { [weak self] frame in
-        watcher?.consider(frame)
+        watcher?.consider { frame.makeUIImage()?.cgImage }
         Task { @MainActor in self?.frameArrived() }
       }.store(in: streamTokens)
       setStream(.starting)
