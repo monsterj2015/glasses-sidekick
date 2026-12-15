@@ -4,6 +4,8 @@
 
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
+- Silent controls are built behind feature flags (all off by default): a context-sensitive mapping stored on the backend, editable in the app (Settings > Controls) and on the dashboard. Proven on mock glasses in CI for the capture button; everything about real glasses and real hands is untested. See "Silent controls" under Done and the list just below.
+- "Save that" now keeps the audio clip as well as the text, on the backend side. The phone does not record or send a clip yet, because the listening pipeline is not built.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - Real-model spend on checks so far: about 7 cents in total (limit: $1).
 
@@ -19,15 +21,57 @@ Needs real hardware:
 - Speech through the glasses speakers instead of the phone.
 - The combined manual test below, and the offline-queue step from the Phase 2 test, which is still to do.
 
-Needs a decision:
+Silent controls, to test on real glasses and with real hands (each has its own switch in Settings > Controls):
 
-- **Lyrics.** The glance lyrics card needs a licensed lyrics service, which is usually paid, plus a way to know what is playing. Until one is chosen, "show me the lyrics" says so and shows nothing.
-- **Lock Screen Live Activity** for glance needs a widget extension: a second signed target and a second App ID under free signing. Unknown whether Sideloadly signs it cleanly. Try it, or skip it?
-- **"Save that": text only, or audio too?** It now keeps the transcript of the last two minutes and never the audio. Keeping audio would need a SPEC change.
-- **Real photos for accuracy checks.** Inventory, find, plant and pet are tested with a fake model, so the logic is proven and the model's eyesight is not. A real check needs about five photos of your own fridge, shelf, plant and pet (kept under `data/`, never committed) and a few cents.
-- **Price checks use web search**, about 1 to 3 cents each. Say if that is too much for a casual "is this a good price?".
+- Developer Center: turn on **Inputs** and **Motion** for Sidekick (experimental capabilities), then make a new version on the Beta channel. Without this the status line says "error: permissionDenied".
+- Capture button: does a short press still take the glasses' own photo, and does a hold still start their own video, while Sidekick is listening? If so, "short = open the gesture window" also takes a photo every time, and the mapping needs rethinking.
+- Touchpad: a single tap pauses the glasses' session; check that Sidekick stops talking when it does, and that a second tap brings the buttons back. Check that a double tap repeats the last reply. Watch the log for `swipe_seen`: it shows whether swipes reach the app at all.
+- Nod and shake: use "Learn from my nod" and "Learn from my head shake" first (Meta's known issue turns the axes by 90 degrees). Then say whether a normal nod is caught and whether walking sets it off.
+- Hand signs: go through "Try it" for each sign with the phone camera and note which are recognised, and which are confused (one finger up against pointing is the likely one). Then try them through the glasses: the low-resolution stream may be too coarse.
+- The gesture window runs the camera, so the capture LED is on for those 5 seconds. Say if that is acceptable.
+- Put-on brief: take the glasses off and on, and check one brief is spoken and a second one within 4 hours is not.
+- Action Button: iPhone Settings > Action Button > Shortcut > "Trigger Sidekick". Needs an iPhone that has the button, and it is unknown whether a Sideloadly-signed app's shortcut shows up there.
+- Battery: silent controls keep a glasses session open the whole time. How fast does that drain the glasses?
+- False triggers: after a day of use, open the dashboard's Controls page and send me the rate.
+
+Decided on 2026-12-15 (these were the open questions):
+
+- **Lyrics: skipped for now.** "Show me the lyrics" keeps replying that it isn't set up.
+- **Lock Screen Live Activity: try it.** Not started yet. It needs a widget extension with a second App ID; if Sideloadly can't sign it, I log that and move on.
+- **"Save that" keeps the audio too.** Done on the backend; see Done.
+- **Real-photo check: yes.** The command is ready. Take these five photos with your phone, with no people in them (the PC does not blur faces; the phone app does), and put them in `data\eval_photos\` with these names:
+  1. `fridge.jpg`: your open fridge, straight on, shelves visible.
+  2. `shelf.jpg`: one pantry shelf or cupboard with 5 to 15 things on it.
+  3. `keys.jpg`: your keys lying somewhere ordinary, with enough of the surroundings to tell where.
+  4. `plant.jpg`: one houseplant, whole plant in frame.
+  5. `pet.jpg`: your pet, if you have one. Leave it out otherwise.
+
+  Then run `.venv\Scripts\python -m sidekick eval photos`. It costs a few cents, prints what Sidekick said for each, and saves nothing. Send me the output with what was right and wrong.
+- **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Silent controls and "save that" audio (2026-12-15)
+
+What the glasses really expose, checked in Meta's docs first (DAT_NOTES section 9 has the table):
+
+- Exposed to apps: capture button short press, double press and hold; touchpad double tap; nod and head shake through the gyroscope; glasses put on or taken off.
+- Not exposed: touchpad single tap (the glasses use it to pause their own session; Sidekick reacts to the pause), tap-and-hold, volume, and there is no action button. Swipes: unknown, logged if they arrive.
+- A hold is reported once, when the button is let go. So "hold = push-to-talk" means: let go, then speak; listening stops when you stop.
+
+Built:
+
+- Backend: the mapping lives in the database with `GET` and `PUT /v1/controls` and a Controls page on the dashboard. Every input has an idle action and an answering action. The action list is built from the mode registry (a new mode appears by itself) plus stop, repeat, pause/resume, privacy pause, save that, volume, photo to memory, push-to-talk, yes/no, options 1 to 5 and a custom spoken command. Bad mappings are refused; conflicts are explained in plain words.
+- App: Settings > Controls edits the same mapping (switch and action per input and context, hold time, window length, silent mode, reset). It syncs on the 30-second refresh, so a dashboard edit reaches the phone in half a minute, with no new build.
+- Hand signs: ten of them through Apple Vision, read during a gesture window, with a hold time, an earcon per sign, a crop for pointing and a dark-frame check for a covered lens. "Try it" shows live what is recognised and how confident Vision is, using the phone camera.
+- Capture button with the double-press workaround, touchpad, nod/shake with learnable axes, the put-on brief (once per 4 hours), an App Intent for the Action Button, haptic replies in silent mode, and Sidekick's own speech volume.
+- False triggers: the phone logs every input and every one stopped within 5 seconds; the dashboard shows the rate.
+- "Save that": the backend stores the clip under `data/audio/` (gitignored), plays it on the dashboard, deletes it with "forget that", "forget today" and after 30 days. The clip is never passed to a mode or to Claude; a test checks that no model is called at all.
+- `eval photos`: the real-photo check described above.
+
+Tested: 163 backend tests; on the simulator, unit tests for every piece of gesture logic and UI tests where mock glasses double-press ("save that" is sent) and short-press.
+
+**Measured false-trigger rate: none yet.** Nothing can be measured without real use: zero inputs have been logged. The simulator has no hands or head. The dashboard's Controls page will show it once the features are used.
 
 ### Phases 4 to 6, PC side (2026-12-15)
 
@@ -87,8 +131,10 @@ Needs a decision:
 
 1. Collan: the combined manual test below.
 2. Collan: the "Waiting on Collan" list above.
-3. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
-4. On approval: Phase 3, real glasses.
+3. The latency pass (asked for on 2026-12-15, not started): timing per stage, streaming replies sentence by sentence, on-device routing to skip the photo, earcons, and a before/after measurement.
+4. The Lock Screen Live Activity trial.
+5. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
+6. On approval: Phase 3, real glasses.
 
 ## Combined manual test (2026-12-15)
 
@@ -163,6 +209,13 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 
 ## Known issues and risks
 
+- **Silent controls have only been run on a simulator.** The capture-button path is proven end to end with mock glasses. Hand signs, head gestures, the put-on brief, the Action Button and haptics compile and their logic is unit tested, but none has been seen working on a phone or on glasses.
+- **Hand-sign rules are simple geometry and will misfire.** One finger up against pointing is the weak spot: from the glasses' point of view a finger pointing at something often also points up. Pointing is decided by direction and by how short the finger looks. Expect to tune this after "Try it".
+- **"Save that" from a gesture has nothing to save yet**, and no audio is recorded on the phone. The 2-minute buffer, the clip upload and the rich transcript (speaker labels, timestamps, SoundAnalysis tags) belong to the listening pipeline, which is not built. I have not found an Apple API that labels speakers; that needs checking before it is promised.
+- **The gesture window does not work with real glasses yet**, like every other glasses capture: that is Phase 3. It works with mock glasses and with the phone camera.
+- **Photo to memory uses the stream's photo**, not the standalone high-quality capture, which arrives with Phase 3.
+- **Silent mode's two buzzes mean "error or nothing saved".** A reply has no general yes/no flag, so a spoken "no" answer still gets one buzz.
+- **Earcons may be silent when the phone's ring switch is off**, until Sidekick has spoken once in that session.
 - **The app does not use most of the new backend features yet.** It speaks and shows every reply, but it does not draw glance cards, show the photo for "where are my keys?", read barcodes, or listen in the background. See Next, item 3.
 - **The new vision modes are untested against a real model.** Inventory, find, plant, pet, compare and games were checked with FakeClaude only, to stay inside the $1 limit and because there are no real photos to check against. Expect prompt tuning once real photos go through.
 - **The nightly review only runs while `serve` is running.** It is queued the first time the backend is up after 3 AM and collected when the batch finishes, usually within the hour. `brain now` runs one at once at full price (about a cent). The nightly run costs about half a cent a night, inside the $15 monthly guard.
@@ -188,6 +241,18 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 
 ## Decisions
 
+- 2026-12-15, from Collan: "save that" keeps the audio clip too (this reverses the text-only decision below). Clips go under `data/audio/`, follow the 30-day retention, are playable on the dashboard and are covered by the forget commands. Audio is never sent to Claude; a rich on-device transcript is.
+- 2026-12-15, silent controls, my choices:
+  - The mapping uses the backend's input and action names end to end, and the app has no built-in copy of the defaults. Until the phone has reached the backend once, gestures do nothing and Settings says why.
+  - Hand signs are only read during a gesture window, never continuously, so the camera is not left running and the LED is not left on.
+  - "One finger = what is this" and "four fingers = log receipt" take their photo from the gesture window's own stream, so the camera does not restart.
+  - A nod is off while idle by default; nodding along in conversation would set it off. A head shake while idle stops Sidekick talking.
+  - The put-on brief only fires on a real change from "not worn" to "worn", not on the first report after connecting.
+  - Swipes get no action, because the glasses use them for their own volume.
+  - A covered lens counts only after a bright frame in the same window, so a dark room is not a privacy pause. Privacy pause stays on until "resume".
+  - A false trigger is counted when a "stop" follows another input within 5 seconds.
+  - "Three fingers = ask the assistant" starts listening, the same as push-to-talk.
+  - Options are sent as the words "option 2"; yes and no as "yes" and "no".
 - 2026-12-15, from Collan: listening changes to the middle-ground design, now in SPEC sections 3 and 6. The microphone is on for the whole session, audio lives only in a rolling 2-minute RAM buffer on the phone, and it is kept only on "Sidekick, save that" or a command. Audio never goes to Claude or the backend. "Pause" and "resume" replace auto-pause places. Checked in the docs first (DAT_NOTES section 6): Meta documents no time limit for HFP and says nothing about background use; Apple's SpeechAnalyzer needs iOS 26 and takes live audio with no stated length limit. Neither confirms that it works for hours, so it has to be tried on the phone.
   - My reading, open to correction: "save that" keeps the transcript of the buffer, not the audio.
   - Apple's `SpeechDetector` may be able to replace Silero VAD. To be decided on the device.

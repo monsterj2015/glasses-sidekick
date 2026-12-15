@@ -206,3 +206,35 @@ def test_fake_server_answers_every_mode(settings, photo):
         assert reply.data["mode"] == mode and reply.speech, text
     assert brain_job.review_now(conn, demo.claude) == 0
     conn.close()
+
+
+def test_real_photo_check_runs_each_photo_through_its_mode(settings, fake, photo, tmp_path):
+    from sidekick.evals import PHOTO_CHECKS, find_photos, run_photo_eval
+    from sidekick.router import match_keywords
+
+    # Every command is routed by a keyword rule, so routing costs nothing.
+    for _, steps in PHOTO_CHECKS:
+        for command, _ in steps:
+            assert match_keywords(command) is not None, command
+
+    folder = tmp_path / "eval_photos"
+    folder.mkdir()
+    (folder / "fridge.jpg").write_bytes(photo)
+    (folder / "keys-desk.JPG").write_bytes(photo)
+    (folder / "notes.txt").write_text("not a photo")
+    found, missing = find_photos(folder)
+    assert sorted(found) == ["fridge", "keys"] and missing == ["shelf", "plant", "pet"]
+
+    fake.answers = [
+        scan("eggs", "milk"),
+        Spot(place="on the desk"),
+    ]
+    results, missing = run_photo_eval(settings, fake, folder)
+    assert [(r.name, r.mode) for r in results] == [
+        ("fridge", "inventory"),
+        ("keys", "find"),
+        ("keys", "find"),
+    ]
+    assert "desk" in results[2].speech
+    # The check runs in a scratch folder: the real data folder is untouched.
+    assert not settings.data_dir.exists()

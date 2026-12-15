@@ -188,3 +188,73 @@ def run_brain_eval(claude: Claude) -> tuple[dict[str, bool], list[str], list[str
     }
     decoys = [d for d in BRAIN_DECOYS if any(d in t for t in lowered)]
     return planted, decoys, found
+
+
+# --- real photos -------------------------------------------------------------------------------
+
+# Collan's own photos, kept under data/ (gitignored, never committed). Each is run through its
+# mode with the real model, in a scratch database so nothing lands in the real one. There is no
+# answer key: the replies are printed for a person to judge.
+PHOTO_DIR_NAME = "eval_photos"
+PHOTO_CHECKS: list[tuple[str, list[tuple[str, bool]]]] = [
+    ("fridge", [("inventory the fridge", True)]),
+    ("shelf", [("inventory the pantry", True)]),
+    ("keys", [("remember my keys are here", True), ("where are my keys?", False)]),
+    ("plant", [("check my plant", True)]),
+    ("pet", [("check on my pet", True)]),
+]
+PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".heic")
+
+
+@dataclass
+class PhotoResult:
+    name: str
+    command: str
+    speech: str
+    display: str
+    mode: str
+    cost_usd: float
+
+
+def find_photos(folder: Path) -> tuple[dict[str, Path], list[str]]:
+    """The photos that are there, by name, and the names that are missing."""
+    found: dict[str, Path] = {}
+    for name, _ in PHOTO_CHECKS:
+        for kind in PHOTO_TYPES:
+            matches = [p for p in folder.glob(f"{name}*") if p.suffix.lower() == kind]
+            if matches:
+                found[name] = sorted(matches)[0]
+                break
+    return found, [name for name, _ in PHOTO_CHECKS if name not in found]
+
+
+def run_photo_eval(settings, backend, folder: Path) -> tuple[list[PhotoResult], list[str]]:
+    import tempfile
+    from dataclasses import replace
+
+    from .pipeline import build_deps, handle_command
+
+    found, missing = find_photos(folder)
+    results: list[PhotoResult] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        deps = build_deps(replace(settings, data_dir=Path(tmp)), backend)
+        try:
+            for name, steps in PHOTO_CHECKS:
+                if name not in found:
+                    continue
+                photo = found[name].read_bytes()
+                for command, with_photo in steps:
+                    reply = handle_command(deps, command, [photo] if with_photo else [])
+                    results.append(
+                        PhotoResult(
+                            name=name,
+                            command=command,
+                            speech=reply.speech,
+                            display=reply.display,
+                            mode=str(reply.data.get("mode", "")),
+                            cost_usd=float(reply.data.get("cost_usd") or 0),
+                        )
+                    )
+        finally:
+            deps.conn.close()
+    return results, missing

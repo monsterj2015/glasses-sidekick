@@ -149,6 +149,34 @@ Doc: [inputs](https://wearables.developer.meta.com/docs/develop/dat/inputs). Exp
 - Reserved by the glasses and never delivered: one-finger single tap (pause/resume) and tap-and-hold (stop).
 - Current limits: `Back` isn't delivered by real glasses; volume isn't exposed; the action button isn't validated on all hardware.
 
+### What silent controls can use on Ray-Ban Meta Gen 2 (checked 2026-12-15, DAT 1.1)
+
+| Input | Reaches an app? | How |
+|---|---|---|
+| Capture button: short press, double press, hold | Yes | Inputs, `.capture(pressType)`. One event per press, sent on release, so a hold is reported when the button is let go. |
+| Touchpad double tap | Yes | Inputs, `.select` from `.captouch`. |
+| Touchpad single tap | No | Reserved: it pauses the device session, and a second tap resumes it. The app only sees the session go to `paused`. |
+| Touchpad tap-and-hold | No | Reserved: it stops the session. |
+| Touchpad swipes | Unknown | The docs map swipes to `.nav`, but on these glasses swipes change the system volume, and the docs say volume is not exposed. Sidekick logs any `.nav` it gets and gives swipes no action. Check on real glasses. |
+| Volume | No | "The system owns volume." Sidekick scales its own speech instead. |
+| Action button | No | Ray-Ban Meta has none. |
+| Nod, head shake | Yes | Motion (section below): gyroscope samples, recognised on the phone. |
+| Glasses put on or taken off | Yes | Core, not experimental: `Device.addDeviceStateListener` gives `DeviceState.donState` (`donned`, `doffed`, `unknown`). [device-state](https://wearables.developer.meta.com/docs/develop/dat/device-state) |
+| Hand signs | Not a DAT input | Apple Vision hand pose on the phone, from stream frames. Needs the camera stream, so the capture LED is on while signs are read. |
+
+Known issues that shape the code ([knownissues](https://wearables.developer.meta.com/docs/develop/dat/knownissues)):
+- A double press arrives as `shortPress` and then `doublePress`. Each short press is held for 450 ms and dropped if a double press follows.
+- Experimental capabilities do not come back after a session pause and resume, and Inputs stops after the glasses are taken off and put back on with Wear Detection. Sidekick adds the capabilities again whenever the session starts and checks them every 30 seconds.
+
+### Motion
+
+Doc: [motion](https://wearables.developer.meta.com/docs/develop/dat/motion). Experimental, module `MWDATMotion`, enabled in the Developer Center like Inputs, no runtime permission.
+
+- `session.addMotion(configuration: MotionConfiguration(samplingRate:))` returns a stopped capability; `start()` and `stop()` can be called repeatedly. Rates: 5, 10, 15, 24, 30, 60 Hz. Sidekick uses 30 Hz and only runs it while a nod or shake could mean something.
+- `MotionSample`: `timestampNs`, and optional `accelerometer`, `gyroscope` (rad/s), `magnetometer`, `orientation`. No magnetometer on Ray-Ban Meta.
+- Known issue: motion data is rotated by 90 degrees on glasses without a display. Sidekick makes the nod and shake axes a setting, with a "learn from my nod" button.
+- Open, needs real glasses: which axis is which, good thresholds, and the battery cost of a session that stays open to listen for inputs.
+
 ## 10. Voice Invocations
 
 Doc: [voice invocations](https://wearables.developer.meta.com/docs/develop/dat/voice-invocations). Experimental, in `MWDATCore`.

@@ -221,10 +221,34 @@ def _eval_text(what: str, deps) -> int:
     return 0 if ok else 1
 
 
+def _eval_photos(args: argparse.Namespace) -> int:
+    from .claude_client import AnthropicBackend
+    from .evals import PHOTO_DIR_NAME, find_photos, run_photo_eval
+
+    settings = load_settings()
+    folder = Path(args.dir) if args.dir else settings.data_dir / PHOTO_DIR_NAME
+    found, missing = find_photos(folder) if folder.is_dir() else ({}, [])
+    if not found:
+        print(f"No photos in {folder}. Put fridge, shelf, keys, plant and pet photos there.")
+        return 2
+    results, missing = run_photo_eval(settings, AnthropicBackend(), folder)
+    for r in results:
+        print(f"\n== {r.name}: {r.command!r} -> {r.mode} (${r.cost_usd:.4f})")
+        print(f"   says: {r.speech}")
+        for line in r.display.splitlines():
+            print(f"   | {line}")
+    if missing:
+        print(f"\nNot checked, no photo found: {', '.join(missing)}")
+    print(f"\nTotal cost: ${sum(r.cost_usd for r in results):.4f}. Nothing was saved.")
+    return 0
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     from .evals import PASS_MARK, RECEIPT_FIXTURES, run_receipt_eval
     from .modes.receipt import money
 
+    if args.what == "photos":
+        return _eval_photos(args)
     deps = _real_deps(load_settings(), check_models=True)
     if args.what in ("router", "brain"):
         return _eval_text(args.what, deps)
@@ -282,8 +306,8 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
-    p.add_argument("what", choices=["receipts", "router", "brain"])
-    p.add_argument("--dir", help="folder with receipt images and expected.json")
+    p.add_argument("what", choices=["receipts", "router", "brain", "photos"])
+    p.add_argument("--dir", help="folder with receipt images and expected.json, or with photos")
     p.set_defaults(func=cmd_eval)
 
     p = sub.add_parser("brain", help="the nightly review (runs by itself while serve is up)")

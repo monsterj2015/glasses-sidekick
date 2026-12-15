@@ -21,6 +21,7 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m sidekick logs --follow    # logs the app sent
 .venv\Scripts\python -m sidekick eval receipts    # real-model accuracy check, about 5 cents; never in CI
 .venv\Scripts\python -m sidekick eval router      # routing check, under a cent (eval brain: about a cent)
+.venv\Scripts\python -m sidekick eval photos      # my own photos in data\eval_photos through the real model; a few cents
 .venv\Scripts\python -m sidekick brain digest     # what the nightly review would send; free
 .venv\Scripts\python -m sidekick retention --dry-run
 .venv\Scripts\python -m sidekick voice setup      # one time: download the Kokoro speech model (340 MB)
@@ -48,11 +49,11 @@ If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\G
 
 - Never identify people or run face recognition. Blur faces on-device before an image is stored or uploaded.
 - Never interfere with the glasses' capture LED or other privacy indicators.
-- Listening: mic on during a session, audio only in a rolling 2-minute RAM buffer on the phone. Kept only on "Sidekick, save that" (transcript saved) or a command. Never written to disk or uploaded otherwise.
-- Audio never goes to Claude or the backend; only on-device transcripts do. Act only on speech after the wake word or a trigger.
+- Listening: mic on during a session, audio only in a rolling 2-minute RAM buffer on the phone. Kept only on "Sidekick, save that" (clip saved under `data/audio/`, plus an on-device transcript) or a command. Never written to disk or uploaded otherwise.
+- Audio never goes to Claude, ever; only on-device transcripts do. The backend stores a clip only for "save that". Speaker labels are "Speaker 1", never a name. Act only on speech after the wake word or a trigger.
 - "Pause" turns the mic off until "resume". No auto-pause places.
 - Don't use in-stream Audio Streaming.
-- Raw images auto-delete after 30 days (configurable). "Forget that" and "forget today" delete captures.
+- Raw images and saved clips auto-delete after 30 days (configurable). "Forget that" and "forget today" delete captures, clips included.
 - The repo is PUBLIC: never commit secrets, tokens, `.env`, `PRIVATE.md`, `data/`, logs, photos or real receipts. Fixtures are synthetic or scrubbed.
 - Tests use a FakeClaude client and cost nothing.
 - Experimental DAT features sit behind feature flags. With all of them off, the app still works with push-to-talk and the phone camera.
