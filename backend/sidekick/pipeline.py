@@ -11,13 +11,14 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
-from . import budget
+from . import brain_job, budget
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso
 from .images import load_image, store_image
 from .modes import MODES, CommandContext, Reply
-from .router import route
+from .modes.games import active_game
+from .router import match_keywords, route
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
 
@@ -54,6 +55,8 @@ def handle_command(
     lat: float | None = None,
     lon: float | None = None,
     command_id: str | None = None,
+    barcode: str | None = None,
+    buffer: str | None = None,
 ) -> Reply:
     """Run one command and return {speech, display, data}.
 
@@ -71,11 +74,26 @@ def handle_command(
                 data = {**json.loads(row["data_json"]), "replayed": True}
                 return Reply(row["speech"], row["display"], data)
         return _handle(
-            deps, transcript.strip(), image_bytes or [], when, place, lat, lon, command_id
+            deps,
+            transcript.strip(),
+            image_bytes or [],
+            when,
+            place,
+            lat,
+            lon,
+            command_id,
+            barcode,
+            buffer,
         )
 
 
-def _handle(deps, transcript, image_bytes, when, place, lat, lon, command_id=None) -> Reply:
+# Modes whose replies should not have a nightly-review heads-up put in front of them.
+NO_HEADS_UP = {"games", "brain", "forget", "note"}
+
+
+def _handle(
+    deps, transcript, image_bytes, when, place, lat, lon, command_id=None, barcode=None, buffer=None
+) -> Reply:
     conn, settings = deps.conn, deps.settings
     capture_id = command_id or uuid.uuid4().hex
     created = now_iso()
@@ -88,13 +106,17 @@ def _handle(deps, transcript, image_bytes, when, place, lat, lon, command_id=Non
 
     before = budget.status(conn, settings.monthly_budget_usd)
     # Once the budget is gone, routing falls back to keyword rules, which are free.
-    mode_name = route(
-        transcript, deps.claude, allow_model=not before.blocked, capture_id=capture_id
-    )
+    if match_keywords(transcript) is None and active_game(conn) is not None:
+        # Mid-game, anything that isn't another command is the next answer or guess.
+        mode_name = "games"
+    else:
+        mode_name = route(
+            transcript, deps.claude, allow_model=not before.blocked, capture_id=capture_id
+        )
     mode = MODES[mode_name]
 
     image_path = None
-    if before.blocked and not mode.essential:
+    if before.blocked and not (mode.essential or mode.free(transcript)):
         reply = Reply(before.refusal(), before.refusal(), {"refused": "budget"})
     else:
         if images:
@@ -127,12 +149,21 @@ def _handle(deps, transcript, image_bytes, when, place, lat, lon, command_id=Non
             conn=conn,
             claude=deps.claude,
             settings=settings,
+            barcode=barcode,
+            buffer=buffer,
         )
         try:
             reply = mode.handle(ctx)
         except ClaudeError as e:
             conn.rollback()
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
+        else:
+            if mode_name not in NO_HEADS_UP:
+                # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
+                news = brain_job.heads_up(conn)
+                if news:
+                    reply.speech = f"{news} {reply.speech}"
+                    reply.display = f"{news}\n\n{reply.display}"
 
     after = budget.status(conn, settings.monthly_budget_usd)
     reply.data = {
@@ -155,3 +186,61 @@ def _handle(deps, transcript, image_bytes, when, place, lat, lon, command_id=Non
         conn.execute("INSERT INTO search (capture_id, text) VALUES (?, ?)", (capture_id, text))
     conn.commit()
     return reply
+
+
+# Memory mode (SPEC mode 2): one low-res frame every 20 seconds, labelled on the phone.
+# Claude never sees these unless a later question needs one.
+FRAME_HASH_DISTANCE = 6
+
+
+def dhash(image) -> int:
+    """A 64-bit perceptual hash: near-identical frames differ in only a few bits."""
+    small = image.convert("L").resize((9, 8))
+    px = small.tobytes()
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            bits = (bits << 1) | (px[row * 9 + col] > px[row * 9 + col + 1])
+    return bits
+
+
+def store_frame(
+    deps: Deps, image_bytes: bytes, labels: list[str], when: str | None, place: str | None
+) -> dict:
+    """Keep a memory-mode frame unless it is a near-duplicate of the last one."""
+    try:
+        image = load_image(image_bytes)
+    except (UnidentifiedImageError, OSError) as e:
+        raise ValueError("The image file could not be read") from e
+    fingerprint = dhash(image)
+    with deps.lock:
+        conn = deps.conn
+        last = conn.execute(
+            "SELECT data_json FROM captures WHERE mode = 'memory'"
+            " ORDER BY created_at DESC, rowid DESC LIMIT 1"
+        ).fetchone()
+        if last is not None:
+            previous = int(json.loads(last["data_json"]).get("dhash", "0"), 16)
+            if (previous ^ fingerprint).bit_count() <= FRAME_HASH_DISTANCE:
+                return {"stored": False, "reason": "near_duplicate"}
+        capture_id = uuid.uuid4().hex
+        created = now_iso()
+        path = store_image(image, deps.settings.images_dir, capture_id, created)
+        labels = [label.strip().lower() for label in labels if label.strip()][:40]
+        conn.execute(
+            "INSERT INTO captures (id, created_at, mode, transcript, image_path, place, lat, lon,"
+            " speech, display, data_json) VALUES (?,?,'memory','',?,?,NULL,NULL,'',?,?)",
+            (
+                capture_id,
+                when or created,
+                path.as_posix(),
+                place,
+                ", ".join(labels),
+                json.dumps({"dhash": f"{fingerprint:016x}", "labels": labels}),
+            ),
+        )
+        conn.execute(
+            "INSERT INTO search (capture_id, text) VALUES (?, ?)", (capture_id, " ".join(labels))
+        )
+        conn.commit()
+    return {"stored": True, "capture_id": capture_id}

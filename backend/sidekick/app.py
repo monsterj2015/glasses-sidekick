@@ -9,11 +9,12 @@ import secrets
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, budget
+from . import __version__, budget, forget
 from .db import now_iso
-from .pipeline import Deps, handle_command
+from .pipeline import Deps, handle_command, store_frame
 from .voice import Voice, label
 
 log = logging.getLogger("sidekick")
@@ -79,6 +80,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         lon: Annotated[float | None, Form()] = None,
         voice: Annotated[str | None, Form()] = None,
         audio: Annotated[bool, Form()] = False,
+        barcode: Annotated[str | None, Form()] = None,
+        buffer: Annotated[str | None, Form(max_length=20000)] = None,
         images: Annotated[list[UploadFile] | None, File()] = None,
     ) -> dict:
         uploads = images or []
@@ -94,7 +97,16 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             raise HTTPException(422, "Send a transcript, an image or both")
         try:
             reply = handle_command(
-                deps, transcript, blobs, when=time, place=place, lat=lat, lon=lon, command_id=id
+                deps,
+                transcript,
+                blobs,
+                when=time,
+                place=place,
+                lat=lat,
+                lon=lon,
+                command_id=id,
+                barcode=barcode,
+                buffer=buffer,
             )
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
@@ -122,6 +134,31 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             "default": default,
             "voices": [{"id": n, "label": label(n)} for n in names],
         }
+
+    @app.post("/v1/frames", dependencies=auth)
+    def frame(
+        image: Annotated[UploadFile, File()],
+        labels: Annotated[str, Form()] = "",
+        time: Annotated[str | None, Form()] = None,
+        place: Annotated[str | None, Form()] = None,
+    ) -> dict:
+        """A memory-mode frame with the labels the phone gave it. No model is involved."""
+        blob = image.file.read(MAX_IMAGE_BYTES + 1)
+        if len(blob) > MAX_IMAGE_BYTES:
+            raise HTTPException(413, "Image is larger than 15 MB")
+        try:
+            return store_frame(deps, blob, labels.split(","), time, place)
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from e
+
+    @app.get("/v1/captures/{capture_id}/image", dependencies=auth)
+    def capture_image(capture_id: str) -> FileResponse:
+        """The stored photo for a capture, for the phone to show."""
+        with deps.lock:
+            path = forget.image_file(deps.conn, deps.settings, capture_id)
+        if path is None:
+            raise HTTPException(404, "No photo is stored for that capture")
+        return FileResponse(path, media_type="image/jpeg")
 
     @app.post("/v1/logs", dependencies=auth)
     def logs(batch: LogBatch) -> dict:

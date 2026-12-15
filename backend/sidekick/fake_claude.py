@@ -22,6 +22,7 @@ class FakeCall:
     schema: type[BaseModel] | None
     max_tokens: int
     effort: str
+    web_search: bool = False
 
 
 Answer = BaseModel | str | ClaudeReply | Exception
@@ -39,16 +40,37 @@ class FakeBackend:
     responder: Callable[[FakeCall], Answer] | None = None
     usage: Usage = field(default_factory=lambda: Usage(input_tokens=1000, output_tokens=200))
     calls: list[FakeCall] = field(default_factory=list)
+    batches: dict[str, FakeCall] = field(default_factory=dict)
+    # Set to False to make a batch look unfinished.
+    batches_done: bool = True
 
-    def complete(self, *, model, system, text, images, schema, max_tokens, effort) -> ClaudeReply:
-        call = FakeCall(model, system, text, images, schema, max_tokens, effort)
+    def complete(
+        self, *, model, system, text, images, schema, max_tokens, effort, web_search=False
+    ) -> ClaudeReply:
+        call = FakeCall(model, system, text, images, schema, max_tokens, effort, web_search)
         self.calls.append(call)
+        return self._answer(call)
+
+    def submit_batch(self, *, model, system, text, schema, max_tokens, effort) -> str:
+        batch_id = f"batch_{len(self.batches) + 1}"
+        self.batches[batch_id] = FakeCall(model, system, text, [], schema, max_tokens, effort)
+        return batch_id
+
+    def fetch_batch(self, batch_id: str, schema) -> ClaudeReply | None:
+        if not self.batches_done:
+            return None
+        call = self.batches[batch_id]
+        self.calls.append(call)
+        return self._answer(call)
+
+    def _answer(self, call: FakeCall) -> ClaudeReply:
+        model = call.model
         if self.responder is not None:
             answer = self.responder(call)
         elif self.answers:
             answer = self.answers.pop(0)
         else:
-            raise AssertionError(f"FakeBackend got an unexpected call: {text!r}")
+            raise AssertionError(f"FakeBackend got an unexpected call: {call.text!r}")
         if isinstance(answer, Exception):
             raise answer
         if isinstance(answer, ClaudeReply):

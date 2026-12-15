@@ -39,6 +39,7 @@ class Usage:
     output_tokens: int = 0
     cache_write_tokens: int = 0
     cache_read_tokens: int = 0
+    web_searches: int = 0
 
 
 @dataclass(frozen=True)
@@ -63,7 +64,25 @@ class Backend(Protocol):
         schema: type[BaseModel] | None,
         max_tokens: int,
         effort: str,
+        web_search: bool = False,
     ) -> ClaudeReply: ...
+
+    def submit_batch(
+        self,
+        *,
+        model: str,
+        system: str,
+        text: str,
+        schema: type[BaseModel],
+        max_tokens: int,
+        effort: str,
+    ) -> str:
+        """Queue one request on the Message Batches API (half price). Returns the batch ID."""
+        ...
+
+    def fetch_batch(self, batch_id: str, schema: type[BaseModel]) -> ClaudeReply | None:
+        """The batch's answer, or None while it is still being processed."""
+        ...
 
 
 def price_for(model: str, prices: dict[str, Price]) -> Price | None:
@@ -74,15 +93,34 @@ def price_for(model: str, prices: dict[str, Price]) -> Price | None:
     return None
 
 
-def cost_of(usage: Usage, price: Price | None) -> float:
+# The web search tool is billed per search on top of tokens.
+WEB_SEARCH_USD = 0.01
+MAX_WEB_SEARCHES = 3
+BATCH_DISCOUNT = 0.5
+
+
+def cost_of(usage: Usage, price: Price | None, discount: float = 1.0) -> float:
+    searches = usage.web_searches * WEB_SEARCH_USD
     if price is None:
-        return 0.0
-    return (
+        return searches
+    tokens = (
         usage.input_tokens * price.input
         + usage.output_tokens * price.output
         + usage.cache_write_tokens * price.cache_write
         + usage.cache_read_tokens * price.cache_read
     ) / 1_000_000
+    return tokens * discount + searches
+
+
+def _usage(u) -> Usage:
+    tools = getattr(u, "server_tool_use", None)
+    return Usage(
+        input_tokens=u.input_tokens or 0,
+        output_tokens=u.output_tokens or 0,
+        cache_write_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
+        cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
+        web_searches=getattr(tools, "web_search_requests", 0) or 0,
+    )
 
 
 class AnthropicBackend:
@@ -115,6 +153,7 @@ class AnthropicBackend:
         schema: type[BaseModel] | None,
         max_tokens: int,
         effort: str,
+        web_search: bool = False,
     ) -> ClaudeReply:
         anthropic = self._anthropic
         # Images go before the text: the vision docs say Claude reads them best that way.
@@ -135,6 +174,12 @@ class AnthropicBackend:
             "messages": [{"role": "user", "content": content}],
             "output_config": {"effort": effort},
         }
+        if web_search:
+            # Runs on Anthropic's servers; the cap bounds the per-search charge.
+            # https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+            kwargs["tools"] = [
+                {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_WEB_SEARCHES}
+            ]
         if model.startswith(FALLBACK_MODELS):
             messages = self._client.beta.messages
             kwargs["betas"] = [FALLBACK_BETA]
@@ -147,6 +192,15 @@ class AnthropicBackend:
                 response = messages.parse(output_format=schema, **kwargs)
             else:
                 response = messages.create(**kwargs)
+                # A long search can stop part-way; sending the turn back makes it continue.
+                for _ in range(3):
+                    if response.stop_reason != "pause_turn":
+                        break
+                    kwargs["messages"] = [
+                        *kwargs["messages"],
+                        {"role": "assistant", "content": response.content},
+                    ]
+                    response = messages.create(**kwargs)
         except ValidationError as e:
             # The reply was cut off or otherwise did not match the schema.
             raise ClaudeError("I couldn't make sense of Claude's answer. Try again.", str(e)) from e
@@ -163,13 +217,7 @@ class AnthropicBackend:
         except anthropic.APIConnectionError as e:
             raise ClaudeError("I couldn't reach Claude. Check the PC's internet.") from e
 
-        u = response.usage
-        usage = Usage(
-            input_tokens=u.input_tokens or 0,
-            output_tokens=u.output_tokens or 0,
-            cache_write_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
-            cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
-        )
+        usage = _usage(response.usage)
         refused = response.stop_reason == "refusal"
         truncated = response.stop_reason == "max_tokens"
         ok = not refused and not truncated
@@ -181,6 +229,58 @@ class AnthropicBackend:
             refused=refused,
             truncated=truncated,
         )
+
+    # Message Batches: https://platform.claude.com/docs/en/build-with-claude/batch-processing
+    def submit_batch(self, *, model, system, text, schema, max_tokens, effort) -> str:
+        anthropic = self._anthropic
+        try:
+            batch = self._client.messages.batches.create(
+                requests=[
+                    {
+                        "custom_id": "job",
+                        "params": {
+                            "model": model,
+                            "max_tokens": max_tokens,
+                            "system": [
+                                {
+                                    "type": "text",
+                                    "text": system,
+                                    "cache_control": {"type": "ephemeral"},
+                                }
+                            ],
+                            "messages": [{"role": "user", "content": text}],
+                            "output_config": {
+                                "effort": effort,
+                                "format": {
+                                    "type": "json_schema",
+                                    "schema": anthropic.transform_schema(schema),
+                                },
+                            },
+                        },
+                    }
+                ]
+            )
+        except anthropic.APIError as e:
+            raise ClaudeError("I couldn't queue the nightly review.", str(e)) from e
+        return batch.id
+
+    def fetch_batch(self, batch_id: str, schema: type[BaseModel]) -> ClaudeReply | None:
+        anthropic = self._anthropic
+        try:
+            if self._client.messages.batches.retrieve(batch_id).processing_status != "ended":
+                return None
+            result = next(iter(self._client.messages.batches.results(batch_id))).result
+        except anthropic.APIError as e:
+            raise ClaudeError("I couldn't fetch the nightly review.", str(e)) from e
+        if result.type != "succeeded":
+            raise ClaudeError("The nightly review did not finish.", f"batch result: {result.type}")
+        message = result.message
+        text = "".join(b.text for b in message.content if b.type == "text")
+        try:
+            parsed = schema.model_validate_json(text)
+        except ValidationError as e:
+            raise ClaudeError("The nightly review's answer was unreadable.", str(e)) from e
+        return ClaudeReply(model=message.model, usage=_usage(message.usage), parsed=parsed)
 
 
 class Claude:
@@ -203,6 +303,7 @@ class Claude:
         max_tokens: int = 4000,
         effort: str = "low",
         capture_id: str | None = None,
+        web_search: bool = False,
     ) -> ClaudeReply:
         """One request. Raises ClaudeError if there is no usable answer."""
         reply = self.backend.complete(
@@ -213,10 +314,56 @@ class Claude:
             schema=schema,
             max_tokens=max_tokens,
             effort=effort,
+            web_search=web_search,
         )
+        cost = self._log(reply, purpose, capture_id)
+        if reply.refused:
+            raise ClaudeError("I couldn't process that one.", "Claude declined the request")
+        if reply.truncated or (schema is not None and reply.parsed is None):
+            raise ClaudeError("Claude's answer was cut off. Try again.", "max_tokens reached")
+        return ClaudeReply(
+            model=reply.model,
+            usage=reply.usage,
+            parsed=reply.parsed,
+            text=reply.text,
+            cost_usd=cost,
+        )
+
+    def submit_batch(
+        self,
+        *,
+        tier: str,
+        system: str,
+        text: str,
+        schema: type[BaseModel],
+        max_tokens: int = 8000,
+        effort: str = "medium",
+    ) -> str:
+        return self.backend.submit_batch(
+            model=self.settings.model_for(tier),
+            system=system,
+            text=text,
+            schema=schema,
+            max_tokens=max_tokens,
+            effort=effort,
+        )
+
+    def fetch_batch(
+        self, batch_id: str, schema: type[BaseModel], purpose: str
+    ) -> ClaudeReply | None:
+        """A finished batch's answer with its cost logged at the batch rate, or None."""
+        reply = self.backend.fetch_batch(batch_id, schema)
+        if reply is None:
+            return None
+        cost = self._log(reply, purpose, None, discount=BATCH_DISCOUNT)
+        return ClaudeReply(model=reply.model, usage=reply.usage, parsed=reply.parsed, cost_usd=cost)
+
+    def _log(
+        self, reply: ClaudeReply, purpose: str, capture_id: str | None, discount: float = 1.0
+    ) -> float:
         # If a fallback model answered, this prices the whole call at that model's rate,
         # which is close enough for a budget guard.
-        cost = cost_of(reply.usage, price_for(reply.model, self.settings.prices))
+        cost = cost_of(reply.usage, price_for(reply.model, self.settings.prices), discount)
         self.conn.execute(
             "INSERT INTO usage (ts, capture_id, purpose, model, input_tokens, output_tokens,"
             " cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -233,14 +380,4 @@ class Claude:
             ),
         )
         self.conn.commit()
-        if reply.refused:
-            raise ClaudeError("I couldn't process that one.", "Claude declined the request")
-        if reply.truncated or (schema is not None and reply.parsed is None):
-            raise ClaudeError("Claude's answer was cut off. Try again.", "max_tokens reached")
-        return ClaudeReply(
-            model=reply.model,
-            usage=reply.usage,
-            parsed=reply.parsed,
-            text=reply.text,
-            cost_usd=cost,
-        )
+        return cost

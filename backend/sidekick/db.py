@@ -70,6 +70,117 @@ CREATE TABLE IF NOT EXISTS logs (
     data_json   TEXT NOT NULL
 );
 
+-- find: things I asked it to remember
+CREATE TABLE IF NOT EXISTS items (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id  TEXT NOT NULL REFERENCES captures(id),
+    name        TEXT NOT NULL,
+    name_key    TEXT NOT NULL,
+    place       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS items_key ON items (name_key, created_at);
+
+CREATE TABLE IF NOT EXISTS inventory_snapshots (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id    TEXT NOT NULL REFERENCES captures(id),
+    location      TEXT NOT NULL,
+    location_key  TEXT NOT NULL,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS inventory_items (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id  INTEGER NOT NULL REFERENCES inventory_snapshots(id),
+    name         TEXT NOT NULL,
+    name_key     TEXT NOT NULL,
+    count        INTEGER
+);
+
+CREATE TABLE IF NOT EXISTS shopping_list (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    name      TEXT NOT NULL,
+    name_key  TEXT NOT NULL,
+    added_at  TEXT NOT NULL,
+    done_at   TEXT
+);
+
+-- compare: products I price-checked
+CREATE TABLE IF NOT EXISTS watchlist (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id        TEXT NOT NULL REFERENCES captures(id),
+    product           TEXT NOT NULL,
+    barcode           TEXT,
+    best_price_cents  INTEGER,
+    best_store        TEXT,
+    offers_json       TEXT NOT NULL,
+    created_at        TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plants (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    name_key    TEXT NOT NULL UNIQUE,
+    species     TEXT,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS plant_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    plant_id    INTEGER NOT NULL REFERENCES plants(id),
+    capture_id  TEXT REFERENCES captures(id),
+    created_at  TEXT NOT NULL,
+    kind        TEXT NOT NULL,          -- 'check' or 'watered'
+    data_json   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pets (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    name_key    TEXT NOT NULL UNIQUE,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS pet_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    pet_id      INTEGER NOT NULL REFERENCES pets(id),
+    capture_id  TEXT REFERENCES captures(id),
+    created_at  TEXT NOT NULL,
+    worrying    INTEGER NOT NULL,
+    data_json   TEXT NOT NULL
+);
+
+-- games: the one game in progress, if any
+CREATE TABLE IF NOT EXISTS game_state (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    game        TEXT NOT NULL,
+    state_json  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+-- brain: reminders I asked for, and things the nightly review found
+CREATE TABLE IF NOT EXISTS reminders (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id    TEXT REFERENCES captures(id),
+    source        TEXT NOT NULL,        -- 'me', 'brain' or a mode name
+    kind          TEXT NOT NULL,
+    text          TEXT NOT NULL,
+    due           TEXT,                 -- YYYY-MM-DD
+    created_at    TEXT NOT NULL,
+    delivered_at  TEXT,                 -- when it was spoken as a heads-up
+    done_at       TEXT
+);
+
+CREATE TABLE IF NOT EXISTS brain_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at   TEXT NOT NULL,
+    batch_id     TEXT NOT NULL,
+    status       TEXT NOT NULL,         -- 'queued', 'done' or 'failed'
+    finished_at  TEXT,
+    findings     INTEGER,
+    detail       TEXT
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(capture_id UNINDEXED, text);
 """
 

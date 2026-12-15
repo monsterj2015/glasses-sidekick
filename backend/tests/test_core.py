@@ -48,7 +48,7 @@ def test_router_defaults_to_ask(deps, fake):
 def test_router_prompt_is_stable_and_lists_every_mode():
     assert router_prompt(MODES) == router_prompt(MODES)
     assert all(f"- {name}:" in router_prompt(MODES) for name in MODES)
-    assert match_keywords("where are my keys") is None
+    assert match_keywords("what is this bird") is None
 
 
 # Ask mode

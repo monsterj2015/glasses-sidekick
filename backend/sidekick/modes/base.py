@@ -25,6 +25,9 @@ class CommandContext:
     conn: sqlite3.Connection
     claude: Claude
     settings: Settings
+    barcode: str | None = None  # read on the phone (Apple Vision), if any
+    # "Save that": the phone's on-device transcript of its 2-minute buffer. Never audio.
+    buffer: str | None = None
 
 
 @dataclass
@@ -50,6 +53,10 @@ class Mode:
     tier: ClassVar[str] = "fast"  # "fast" or "smart"
     # Essential modes keep working after the monthly budget is used up.
     essential: ClassVar[bool] = False
+
+    def free(self, transcript: str) -> bool:
+        """True if this command needs no model call, so it still runs once the budget is gone."""
+        return False
 
     def handle(self, ctx: CommandContext) -> Reply:
         raise NotImplementedError
