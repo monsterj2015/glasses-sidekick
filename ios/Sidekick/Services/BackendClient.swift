@@ -30,6 +30,8 @@ struct CommandReply: Codable, Equatable {
     var budget: Budget?
     var saved: Bool?
     var replayed: Bool?
+    /// True while the backend is waiting for an answer, such as during a game.
+    var awaiting_reply: Bool?
   }
 
   /// Spoken reply made by the backend. Absent when the backend has no voice set up.

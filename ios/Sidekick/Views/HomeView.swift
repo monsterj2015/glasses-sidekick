@@ -35,6 +35,15 @@ struct HomeView: View {
           }
         }
 
+        if model.flags.inputs || model.flags.headGestures || model.micPaused {
+          Section {
+            ControlsStatusRow(controls: model.controls, flags: model.flags)
+            if model.micPaused {
+              Label("Listening is paused", systemImage: "mic.slash").accessibilityIdentifier("mic_paused")
+            }
+          }
+        }
+
         if model.queued > 0 {
           Section {
             Label("\(model.queued) waiting to send", systemImage: "tray.full")

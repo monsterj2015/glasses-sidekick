@@ -41,6 +41,11 @@ targets:
         product: MWDATCamera
       - package: MetaWearablesDAT
         product: MWDATMockDevice
+      # Experimental capabilities, used only behind feature flags (silent controls).
+      - package: MetaWearablesDAT
+        product: MWDATInputs
+      - package: MetaWearablesDAT
+        product: MWDATMotion
 
   SidekickTests:
     type: bundle.unit-test

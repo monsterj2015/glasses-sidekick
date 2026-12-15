@@ -30,6 +30,17 @@ final class GlassesCamera: ObservableObject {
   private let streamTokens = ListenerTokenBag()
   private var monitors: [Task<Void, Never>] = []
 
+  // Silent controls hang off the same session (see GlassesControls).
+  /// The session reached the started state, at first start or after a pause.
+  var onSessionStarted: ((DeviceSession) -> Void)?
+  /// The glasses paused the session. A single tap on the touchpad does this on the glasses
+  /// themselves; the app is never sent the tap, only this state change.
+  /// https://wearables.developer.meta.com/docs/develop/dat/inputs (Interactions reserved by the device)
+  var onSessionPaused: (() -> Void)?
+  var onSessionEnded: (() -> Void)?
+  /// Given every video frame while a stream runs, when hand signs are switched on.
+  var handSigns: HandSignWatcher?
+
   init(wearables: WearablesInterface) {
     self.wearables = wearables
     self.deviceSelector = AutoDeviceSelector(wearables: wearables)
@@ -74,10 +85,23 @@ final class GlassesCamera: ObservableObject {
     session?.stop()
   }
 
+  /// The session, but only while it is started and can take capabilities.
+  var startedSession: DeviceSession? { sessionState == .started ? session : nil }
+
+  /// Brings the device session up without touching the camera, so the capture button and
+  /// touchpad can be listened to between photos.
+  func startSession() async throws {
+    try await ensureSession()
+  }
+
   // MARK: - Steps
 
   private func ensureSession() async throws {
     if session != nil, sessionState == .started { return }
+    if let session, sessionState == .paused {
+      // Paused from the glasses (a single tap). Ask for it back before using the camera.
+      session.resume()
+    }
     try await wait(10, for: "the glasses to become active") { self.hasActiveDevice }
     if session == nil {
       failure = nil
@@ -141,7 +165,9 @@ final class GlassesCamera: ObservableObject {
       stream.photoDataPublisher.listen { [weak self] data in
         Task { @MainActor in self?.photoArrived(data.data) }
       }.store(in: streamTokens)
-      stream.videoFramePublisher.listen { [weak self] _ in
+      let watcher = handSigns
+      stream.videoFramePublisher.listen { [weak self] frame in
+        watcher?.consider(frame)
         Task { @MainActor in self?.frameArrived() }
       }.store(in: streamTokens)
       setStream(.starting)
@@ -177,8 +203,19 @@ final class GlassesCamera: ObservableObject {
   // MARK: - SDK callbacks
 
   private func sessionChanged(_ state: DeviceSessionState) {
+    let before = sessionState
     setSession(state)
-    if state == .stopped { dropSession() }
+    switch state {
+    case .started:
+      if before != .started, let session { onSessionStarted?(session) }
+    case .paused:
+      if before == .started { onSessionPaused?() }
+    case .stopped:
+      onSessionEnded?()
+      dropSession()
+    default:
+      break
+    }
   }
 
   private func streamChanged(_ state: StreamState) {

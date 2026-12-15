@@ -98,6 +98,39 @@ final class SidekickUITests: XCTestCase {
     assertReceiptSaved(timeout: 120)
   }
 
+  /// Silent controls end to end on mock glasses: with the Inputs flag on, a double press of the
+  /// capture button sends "save that" without anyone touching the phone.
+  func testDoublePressOnMockGlassesSendsSaveThat() async throws {
+    app.launchEnvironment["SIDEKICK_FLAGS"] = "inputs"
+    await launch(source: "mockGlasses")
+    glasses = try await mockClient.kit.pairGlasses()
+    try await glasses.powerOn()
+    try await glasses.don()
+
+    // Events sent before Inputs is active are dropped, so wait for it.
+    XCTAssertTrue(
+      anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90),
+      "Inputs should become active once the mock glasses are on")
+    // Real glasses send a double press as a short press followed by a double press.
+    try await glasses.services.input.capture(pressType: .shortPress)
+    try await glasses.services.input.capture(pressType: .doublePress)
+
+    XCTAssertTrue(text("save that").waitForExistence(timeout: 30), "The double press should send \"save that\"")
+    XCTAssertTrue(text("I had nothing to save.").waitForExistence(timeout: 30), "The backend's reply should be shown")
+    XCTAssertFalse(text("What am I looking at?").exists, "The short press inside the double press must not act")
+  }
+
+  func testSilentControlsAreOffByDefault() async throws {
+    await launch(source: "testImage")
+    XCTAssertFalse(anyElement(containing: "Silent controls:").exists, "Nothing is shown with the flags off")
+    app.tabBars.buttons["Settings"].tap()
+    app.buttons["silent_controls_link"].tap()
+    XCTAssertTrue(anyElement(containing: "Experimental features").waitForExistence(timeout: 10))
+    XCTAssertEqual(app.switches["flag_inputs"].value as? String, "0")
+    XCTAssertEqual(app.switches["flag_head"].value as? String, "0")
+    XCTAssertEqual(app.switches["flag_hands"].value as? String, "0")
+  }
+
   func testSettingsListsTheBackendVoices() async throws {
     await launch(source: "testImage")
     app.tabBars.buttons["Settings"].tap()

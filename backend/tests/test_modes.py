@@ -307,14 +307,17 @@ def test_a_game_keeps_score_and_takes_plain_answers_without_the_router(deps, fak
         turn("Right, Paris. Next: how many sides has a hexagon?", correct=True),
         turn("No, six. Next: what planet is closest to the sun?", correct=False),
     ]
-    assert say(deps, "let's play trivia").data["game"] == "trivia"
+    assert say(deps, "add milk to my shopping list").data["awaiting_reply"] is False
+    started = say(deps, "let's play trivia")
+    assert started.data["game"] == "trivia" and started.data["awaiting_reply"] is True
     r = say(deps, "Paris")  # no keyword: goes to the game, not to ask
     assert r.data["mode"] == "games" and (r.data["right"], r.data["asked"]) == (1, 1)
     r = say(deps, "eight")
     assert (r.data["right"], r.data["asked"]) == (1, 2)
     assert "what is the capital of France" in fake.calls[-1].text  # earlier turns are passed on
     assert say(deps, "what's my score").speech == "1 out of 2."
-    assert say(deps, "stop the game").speech == "Game over. You got 1 out of 2."
+    ended = say(deps, "stop the game")
+    assert ended.speech == "Game over. You got 1 out of 2." and not ended.data["awaiting_reply"]
     assert len(fake.calls) == 3
 
 

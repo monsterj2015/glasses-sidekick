@@ -171,6 +171,9 @@ def _handle(
         "mode": mode_name,
         "cost_usd": round(_command_cost(conn, capture_id), 6),
         "budget": {"spent_usd": round(after.spent_usd, 4), "cap_usd": after.cap_usd},
+        # True while Sidekick is waiting for an answer (a game in progress). The phone uses it
+        # to know when a nod, a head shake or a thumbs-up means "yes" or "no".
+        "awaiting_reply": active_game(conn) is not None,
         **reply.data,
     }
     if (after.warn or after.blocked) and "refused" not in reply.data:

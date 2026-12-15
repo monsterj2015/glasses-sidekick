@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import MWDATCore
 import MWDATMockDevice
@@ -26,6 +27,8 @@ struct LaunchOptions {
   var command: String?
   /// The app pairs and sets up the mock glasses itself, as it does on a real phone.
   var mockSelf = false
+  /// Feature flags to switch on for this launch, such as "inputs,headGestures".
+  var flags: String?
 
   static func fromProcess() -> LaunchOptions {
     let info = ProcessInfo.processInfo
@@ -37,7 +40,8 @@ struct LaunchOptions {
       source: env["SIDEKICK_SOURCE"].flatMap(SourceKind.init(rawValue:)),
       mockPortFile: env["MWDAT_TEST_SERVER_PORT_FILE"],
       command: env["SIDEKICK_COMMAND"],
-      mockSelf: env["SIDEKICK_MOCK_SELF"] == "1")
+      mockSelf: env["SIDEKICK_MOCK_SELF"] == "1",
+      flags: env["SIDEKICK_FLAGS"])
   }
 }
 
@@ -45,8 +49,53 @@ struct LaunchOptions {
 final class AppModel: ObservableObject {
   @Published var config: BackendConfig?
   @Published var selectedSource: SourceKind {
-    didSet { UserDefaults.standard.set(selectedSource.rawValue, forKey: "source") }
+    didSet {
+      UserDefaults.standard.set(selectedSource.rawValue, forKey: "source")
+      Task { await armControls() }
+    }
   }
+
+  // MARK: Silent controls (SPEC section 3). Every part is behind a feature flag.
+  @Published var flags: FeatureFlags {
+    didSet {
+      if !options.uiTesting { flags.save() }
+      applyFlags()
+    }
+  }
+  @Published var mapping = SilentMapping.load() {
+    didSet { mapping.save() }
+  }
+  /// What a "take a photo and ask" gesture asks.
+  @Published var snapQuestion = UserDefaults.standard.string(forKey: "snapQuestion") ?? "What am I looking at?" {
+    didSet { UserDefaults.standard.set(snapQuestion, forKey: "snapQuestion") }
+  }
+  @Published var speechVolume = SpeechVolume.load() {
+    didSet { speaker.volume = speechVolume }
+  }
+  @Published var nodAxis = GyroAxis(rawValue: UserDefaults.standard.string(forKey: "nodAxis") ?? "") ?? .x {
+    didSet {
+      UserDefaults.standard.set(nodAxis.rawValue, forKey: "nodAxis")
+      controls.detector = HeadGestureDetector(nodAxis: nodAxis, shakeAxis: shakeAxis)
+    }
+  }
+  @Published var shakeAxis = GyroAxis(rawValue: UserDefaults.standard.string(forKey: "shakeAxis") ?? "") ?? .y {
+    didSet {
+      UserDefaults.standard.set(shakeAxis.rawValue, forKey: "shakeAxis")
+      controls.detector = HeadGestureDetector(nodAxis: nodAxis, shakeAxis: shakeAxis)
+    }
+  }
+  /// "Pause": the microphone stays off until "resume".
+  @Published private(set) var micPaused = false
+  /// What the last gesture led to, shown in Settings.
+  @Published private(set) var controlNote = ""
+  let controls = GlassesControls()
+  /// True for a short while after a reply that asked for an answer.
+  private var awaitingReply = false
+  private var awaitingTask: Task<Void, Never>?
+  private var cancelRequested = false
+  private var arming = false
+  private var lastArmError = ""
+  private var watchers = Set<AnyCancellable>()
   @Published private(set) var history: [HistoryItem] = []
   @Published private(set) var queued = 0
   @Published private(set) var busy = false
@@ -111,6 +160,7 @@ final class AppModel: ObservableObject {
     }
     glasses = GlassesCamera(wearables: Wearables.shared)
     mockSource = MockGlassesSource(camera: glasses, drivenByTest: options.uiTesting && !options.mockSelf)
+    flags = FeatureFlags.load(launch: options.flags)
 
     let saved = UserDefaults.standard.string(forKey: "source").flatMap(SourceKind.init(rawValue:))
     selectedSource = options.source ?? saved ?? .mockGlasses
@@ -122,6 +172,26 @@ final class AppModel: ObservableObject {
     queued = queue.pending().count
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
+
+    controls.onGesture = { [weak self] gesture in self?.handle(gesture) }
+    glasses.onSessionStarted = { [weak self] session in
+      guard let self, self.flags.inputs || self.flags.headGestures else { return }
+      // Known issue in DAT 1.1: experimental capabilities do not come back by themselves after
+      // a pause, so they are added again every time the session starts.
+      // https://wearables.developer.meta.com/docs/develop/dat/knownissues
+      self.controls.attach(to: session, flags: self.flags)
+    }
+    glasses.onSessionPaused = { [weak self] in
+      guard let self, self.flags.inputs else { return }
+      self.controls.report(.touchTap)
+    }
+    glasses.onSessionEnded = { [weak self] in self?.controls.detach() }
+    glasses.$hasActiveDevice.removeDuplicates()
+      .sink { [weak self] active in
+        if active { Task { await self?.armControls() } }
+      }
+      .store(in: &watchers)
+    applyFlags()
 
     timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
       Task { @MainActor in await self?.refresh() }
@@ -174,6 +244,7 @@ final class AppModel: ObservableObject {
       await loadVoices()
       await drainQueue()
     }
+    await armControls()
     await RemoteLogger.shared.flush()
   }
 
@@ -238,12 +309,15 @@ final class AppModel: ObservableObject {
   }
 
   /// A full command: acknowledge, take the photo, blur faces, send, speak the reply.
-  func send(_ text: String) async {
+  /// `photo` overrides the "take a photo with each command" switch for this one command.
+  func send(_ text: String, photo: Bool? = nil) async {
     let transcript = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let attachPhoto = photo ?? self.attachPhoto
     guard !busy, !(transcript.isEmpty && !attachPhoto) else { return }
     busy = true
     defer { busy = false }
     lastError = nil
+    cancelRequested = false
     let command = PendingCommand(
       id: UUID().uuidString, transcript: transcript, time: BackendClient.isoNow(), hasImage: attachPhoto)
     history.insert(HistoryItem(id: command.id, transcript: transcript, state: .working), at: 0)
@@ -262,6 +336,16 @@ final class AppModel: ObservableObject {
         fail(command.id, error.localizedDescription, event: "capture_failed")
         return
       }
+    }
+    if cancelRequested {
+      // A "no / cancel" gesture arrived while the photo was being taken. Nothing is sent.
+      update(command.id) {
+        $0.state = .failed
+        $0.speech = "Cancelled."
+        $0.display = "Cancelled before it was sent."
+      }
+      Log.info("command", "cancelled", "", ["id": command.id])
+      return
     }
     await deliver(command, jpeg: jpeg, speak: true)
   }
@@ -287,7 +371,10 @@ final class AppModel: ObservableObject {
         $0.cost = reply.data.cost_usd
       }
       Log.info("command", "reply", reply.speech, ["id": command.id, "mode": reply.data.mode ?? ""])
-      if speak { speaker.play(reply.audio?.wav, text: reply.speech) }
+      // After a cancel the reply is still shown, but not spoken.
+      let seconds = speak && !cancelRequested
+        ? speaker.play(reply.audio?.wav, text: reply.speech, remember: true) : 0
+      expectAnswer(reply.data.awaiting_reply == true, speechSeconds: seconds)
     } catch let error as BackendError where error.shouldRetry {
       if case .unreachable = error { backendOK = false }
       keep(command, jpeg: jpeg, why: error.localizedDescription)
@@ -335,6 +422,10 @@ final class AppModel: ObservableObject {
   // MARK: - Push to talk
 
   func talkPressed() {
+    guard !micPaused else {
+      lastError = "Listening is paused. Use your resume gesture, or the switch in Settings."
+      return
+    }
     guard talkStart == nil, !talk.isListening, !busy else { return }
     speaker.stop()
     lastError = nil
@@ -367,6 +458,148 @@ final class AppModel: ObservableObject {
       }
       Log.info("talk", "heard", "\(heard.count) characters")
       await send(heard)
+    }
+  }
+
+  // MARK: - Silent controls
+
+  private func applyFlags() {
+    if flags.handSigns {
+      glasses.handSigns = HandSignWatcher { [weak self] sign in
+        Task { @MainActor in self?.controls.report(sign == .thumbsUp ? .thumbsUp : .openPalm) }
+      }
+    } else {
+      glasses.handSigns = nil
+    }
+    controls.detector = HeadGestureDetector(nodAxis: nodAxis, shakeAxis: shakeAxis)
+    if !(flags.inputs || flags.headGestures) { controls.detach() }
+    Log.info(
+      "controls", "flags", "",
+      ["inputs": "\(flags.inputs)", "head": "\(flags.headGestures)", "hands": "\(flags.handSigns)"])
+    Task { await armControls() }
+  }
+
+  /// Keeps a glasses session open and the listeners attached while a flag needs them.
+  /// Runs at launch, when the glasses appear, when a flag or the source changes, and on the
+  /// 30-second refresh, which also repairs listeners that stopped (DAT 1.1 known issue: inputs
+  /// stop after the glasses are taken off and put back on).
+  func armControls() async {
+    guard flags.inputs || flags.headGestures, !arming else { return }
+    guard selectedSource == .mockGlasses || selectedSource == .glasses else { return }
+    arming = true
+    defer { arming = false }
+    do {
+      if selectedSource == .mockGlasses { try await mockSource.prepareIfNeeded() }
+      try await glasses.startSession()
+      if let session = glasses.startedSession, !controls.healthy(for: flags) {
+        controls.attach(to: session, flags: flags)
+      }
+      lastArmError = ""
+    } catch {
+      // The same failure every 30 seconds is logged once.
+      if error.localizedDescription != lastArmError {
+        lastArmError = error.localizedDescription
+        Log.error("controls", "arm_failed", lastArmError)
+      }
+    }
+  }
+
+  private func handle(_ gesture: SilentGesture) {
+    perform(mapping[gesture], from: gesture)
+  }
+
+  /// Carries out one action. Gestures arrive here; Settings can call it too.
+  func perform(_ action: SilentAction, from gesture: SilentGesture? = nil) {
+    let name = gesture?.title ?? "Button"
+    func note(_ text: String) {
+      controlNote = "\(name): \(text)"
+      Log.info("controls", "action", text, ["action": action.rawValue, "gesture": gesture?.rawValue ?? ""])
+    }
+    switch action {
+    case .none:
+      note("nothing is assigned")
+    case .snapAndAsk:
+      note("photo and \"\(snapQuestion)\"")
+      Task { await send(snapQuestion, photo: true) }
+    case .saveThat:
+      note("save that")
+      Task { await send("save that", photo: false) }
+    case .pauseResume:
+      setPaused(!micPaused)
+      note(micPaused ? "paused" : "resumed")
+    case .stopTalking:
+      speaker.stop()
+      note("stopped talking")
+    case .yes:
+      // A nod only means yes when something was asked. Otherwise it is just a nod.
+      guard awaitingReply else { return note("ignored, nothing is waiting for a yes or no") }
+      note("yes")
+      Task { await send("yes", photo: false) }
+    case .no:
+      speaker.stop()
+      if busy { cancelRequested = true }
+      guard awaitingReply else { return note(busy ? "cancelled" : "stopped talking") }
+      note("no")
+      Task { await send("no", photo: false) }
+    case .volumeUp:
+      speechVolume = SpeechVolume.clamp(speechVolume + SpeechVolume.step)
+      note("speech volume \(Int(speechVolume * 100))%")
+    case .volumeDown:
+      speechVolume = SpeechVolume.clamp(speechVolume - SpeechVolume.step)
+      note("speech volume \(Int(speechVolume * 100))%")
+    case .repeatLast:
+      note(speaker.repeatLast() ? "said it again" : "nothing to repeat yet")
+    }
+  }
+
+  func setPaused(_ paused: Bool) {
+    guard paused != micPaused else { return }
+    micPaused = paused
+    if paused, talkStart != nil { talkReleased() }
+    speaker.say(paused ? "Paused." : "Listening again.")
+    Log.info("talk", paused ? "paused" : "resumed")
+  }
+
+  /// After a reply: remember whether an answer is expected, and watch for a nod or shake while
+  /// the reply plays (a shake stops it) and, if an answer is expected, for 30 seconds after.
+  private func expectAnswer(_ expected: Bool, speechSeconds: TimeInterval) {
+    awaitingTask?.cancel()
+    awaitingReply = expected
+    let window = speechSeconds + (expected ? 30 : 1.5)
+    if flags.headGestures { controls.watchHead(true) }
+    awaitingTask = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(window * 1_000_000_000))
+      guard !Task.isCancelled, let self else { return }
+      self.awaitingReply = false
+      self.controls.watchHead(false)
+    }
+  }
+
+  /// Settings: learn which gyroscope axis a nod or a shake moves, by watching one.
+  func learnAxis(for gesture: HeadGesture) async -> String {
+    guard flags.headGestures, controls.healthy(for: flags) else {
+      return "Head gestures aren't running. Turn the switch on and connect the glasses first."
+    }
+    guard let axis = await controls.learnAxis() else {
+      return "I didn't see enough movement. Try again and keep going for the full four seconds."
+    }
+    if gesture == .nod { nodAxis = axis } else { shakeAxis = axis }
+    return "Learned: a \(gesture == .nod ? "nod" : "head shake") moves the \(axis.rawValue) axis."
+  }
+
+  /// Settings: make the mock glasses do a gesture, to try the mapping without real glasses.
+  func tryOnMock(_ gesture: SilentGesture) async {
+    guard selectedSource == .mockGlasses else {
+      controlNote = "Set \"Photo from\" to Mock glasses first."
+      return
+    }
+    await armControls()
+    if gesture == .nod || gesture == .shake {
+      // Watch for a few seconds, as after a reply.
+      expectAnswer(awaitingReply, speechSeconds: 4)
+    }
+    if !mockSource.simulate(gesture, nodAxis: nodAxis, shakeAxis: shakeAxis) {
+      controlNote = "\(gesture.title): the mock glasses can't do this one."
     }
   }
 }

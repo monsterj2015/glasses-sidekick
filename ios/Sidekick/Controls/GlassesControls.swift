@@ -1,0 +1,222 @@
+import Foundation
+import MWDATCore
+import MWDATInputs
+import MWDATMotion
+
+/// Listens to the glasses for silent controls: the capture button and touchpad through DAT
+/// Inputs, and nods and head shakes through DAT Motion. Both are experimental capabilities, so
+/// each sits behind its own feature flag and nothing here runs with the flags off.
+///
+/// Inputs: https://wearables.developer.meta.com/docs/develop/dat/inputs
+/// Motion: https://wearables.developer.meta.com/docs/develop/dat/motion
+@MainActor
+final class GlassesControls: ObservableObject {
+  @Published private(set) var inputsText = "off"
+  @Published private(set) var motionText = "off"
+  @Published private(set) var lastGesture = "none yet"
+
+  /// Called on the main actor for every gesture that should be acted on.
+  var onGesture: ((SilentGesture) -> Void)?
+  var detector = HeadGestureDetector()
+
+  private var session: DeviceSession?
+  private var inputs: Inputs?
+  private var motion: Motion?
+  private var inputTask: Task<Void, Never>?
+  private var motionTask: Task<Void, Never>?
+  private var shortPressTask: Task<Void, Never>?
+  private var presses = PressResolver()
+  private let tokens = ListenerTokenBag()
+  private var watchingHead = false
+  private var calibration: [(x: Float, y: Float, z: Float)]?
+
+  /// True when the attached capabilities are healthy, or when there is nothing to attach.
+  func healthy(for flags: FeatureFlags) -> Bool {
+    if flags.inputs, inputs == nil || inputs?.state == .inactive { return false }
+    if flags.headGestures, motion == nil { return false }
+    return true
+  }
+
+  /// Adds the capabilities the flags ask for to a session that has started.
+  /// Both `addInputs` and `addMotion` return nil unless the session is in the started state.
+  func attach(to session: DeviceSession, flags: FeatureFlags) {
+    detach()
+    self.session = session
+    if flags.inputs { attachInputs(session) }
+    if flags.headGestures { attachMotion(session) }
+  }
+
+  private func attachInputs(_ session: DeviceSession) {
+    do {
+      // Only the surfaces Ray-Ban Meta has. Asking for fewer leaves the rest to the glasses.
+      let wanted = InputsConfiguration(sources: [.captouch, .captureButton, .actionButton], consumeBack: false)
+      guard let added = try session.addInputs(configuration: wanted) else {
+        inputsText = "waiting for the session"
+        return
+      }
+      inputs = added
+      inputsText = String(describing: added.state)
+      added.statePublisher.listen { [weak self] state in
+        Task { @MainActor in
+          self?.inputsText = String(describing: state)
+          Log.info("controls", "inputs_state", String(describing: state))
+        }
+      }.store(in: tokens)
+      added.errorPublisher.listen { [weak self] error in
+        Task { @MainActor in
+          // permissionDenied means Inputs is not switched on for the app in Meta's Developer
+          // Center. There is no runtime permission to ask for.
+          self?.inputsText = "error: \(error.description)"
+          Log.error("controls", "inputs_error", error.description)
+        }
+      }.store(in: tokens)
+      let events = added.events
+      inputTask = Task { [weak self] in
+        for await event in events { self?.handle(event) }
+      }
+    } catch {
+      inputsText = "couldn't start: \(error.localizedDescription)"
+      Log.error("controls", "inputs_add_failed", error.localizedDescription)
+    }
+  }
+
+  private func attachMotion(_ session: DeviceSession) {
+    do {
+      // 30 Hz is Meta's suggestion for responsive head-motion input. Motion comes back stopped
+      // and is only started while a nod or shake could mean something, to save the battery.
+      guard let added = try session.addMotion(configuration: MotionConfiguration(samplingRate: .hz30)) else {
+        motionText = "waiting for the session"
+        return
+      }
+      motion = added
+      motionText = "ready"
+      added.errorPublisher.listen { [weak self] error in
+        Task { @MainActor in
+          self?.motionText = "error: \(error.description)"
+          Log.error("controls", "motion_error", error.description)
+        }
+      }.store(in: tokens)
+      let samples = added.samples
+      motionTask = Task { [weak self] in
+        for await sample in samples {
+          guard let gyro = sample.gyroscope else { continue }
+          self?.handleGyro(timestampNs: sample.timestampNs, x: gyro.x, y: gyro.y, z: gyro.z)
+        }
+      }
+      if watchingHead { added.start() }
+    } catch {
+      motionText = "couldn't start: \(error.localizedDescription)"
+      Log.error("controls", "motion_add_failed", error.localizedDescription)
+    }
+  }
+
+  func detach() {
+    inputTask?.cancel()
+    motionTask?.cancel()
+    shortPressTask?.cancel()
+    inputTask = nil
+    motionTask = nil
+    shortPressTask = nil
+    tokens.clear()
+    if inputs != nil { try? session?.removeInputs() }
+    if motion != nil { try? session?.removeMotion() }
+    inputs = nil
+    motion = nil
+    session = nil
+    inputsText = "off"
+    motionText = "off"
+  }
+
+  /// Turns head-gesture watching on or off. Samples only flow while it is on.
+  func watchHead(_ on: Bool) {
+    guard on != watchingHead else { return }
+    watchingHead = on
+    detector.reset()
+    guard let motion else { return }
+    if on {
+      motion.start()
+      motionText = "watching"
+    } else {
+      motion.stop()
+      motionText = "ready"
+    }
+  }
+
+  /// Records head movement for a few seconds and reports the axis that moved most.
+  func learnAxis(seconds: Double = 4) async -> GyroAxis? {
+    guard let motion else { return nil }
+    calibration = []
+    let wasWatching = watchingHead
+    if !wasWatching { motion.start() }
+    try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    if !wasWatching { motion.stop() }
+    let readings = calibration ?? []
+    calibration = nil
+    return HeadGestureDetector.busiestAxis(readings)
+  }
+
+  // MARK: - Events
+
+  private func handle(_ event: InputEvent) {
+    switch event {
+    case .capture(let press, _, let timestampMs):
+      handlePress(press, at: timestampMs)
+    case .select:
+      // A double tap on the touchpad arrives as Select. A single tap never arrives: the glasses
+      // use it to pause the session (see GlassesCamera).
+      report(.touchDoubleTap)
+    case .nav(let direction, _, _):
+      // Which swipe gives which direction is up to the glasses and the wearer's settings.
+      switch direction {
+      case .up: report(.swipeUp)
+      case .down: report(.swipeDown)
+      case .left: report(.swipeLeft)
+      case .right: report(.swipeRight)
+      }
+    case .button:
+      report(.actionButton)
+    case .back, .drag:
+      // Back is not delivered by real glasses yet, and drag belongs to the Neural Band.
+      break
+    @unknown default:
+      break
+    }
+  }
+
+  private func handlePress(_ press: CapturePressType, at timestampMs: Int64) {
+    let kind: PressResolver.Press
+    switch press {
+    case .shortPress: kind = .short
+    case .doublePress: kind = .double
+    case .hold: kind = .hold
+    }
+    shortPressTask?.cancel()
+    if let now = presses.press(kind, at: timestampMs) {
+      report(now)
+      return
+    }
+    // A short press waits a moment in case it is the first half of a double press.
+    let window = presses.window
+    shortPressTask = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(window) * 1_000_000)
+      guard !Task.isCancelled, let self else { return }
+      if let gesture = self.presses.due(at: timestampMs + window) { self.report(gesture) }
+    }
+  }
+
+  private func handleGyro(timestampNs: Int64, x: Float, y: Float, z: Float) {
+    if calibration != nil {
+      calibration?.append((x, y, z))
+      return
+    }
+    guard watchingHead, let gesture = detector.add(timestampNs: timestampNs, x: x, y: y, z: z) else { return }
+    report(gesture == .nod ? .nod : .shake)
+  }
+
+  /// Also used for gestures that come from elsewhere: a session pause, or a hand sign.
+  func report(_ gesture: SilentGesture) {
+    lastGesture = gesture.title
+    Log.info("controls", "gesture", gesture.rawValue)
+    onGesture?(gesture)
+  }
+}

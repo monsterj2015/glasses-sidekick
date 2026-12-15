@@ -49,6 +49,47 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
     return try await camera.capturePhoto()
   }
 
+  /// Sets the mock glasses up ahead of the first photo, so silent controls can be tried first.
+  func prepareIfNeeded() async throws {
+    if !drivenByTest { try await prepare() }
+  }
+
+  /// Makes the mock glasses do a gesture, so the mapping can be tried without real glasses.
+  /// Returns false for gestures the mock can't make. Hand signs need a real hand in view.
+  /// https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios
+  func simulate(_ gesture: SilentGesture, nodAxis: GyroAxis, shakeAxis: GyroAxis) -> Bool {
+    guard let device else { return false }
+    let input = device.services.input
+    switch gesture {
+    case .captureShort: input.capture(pressType: .shortPress)
+    case .captureDouble:
+      // Sent the way real glasses send it in DAT 1.1: a short press, then the double press.
+      input.capture(pressType: .shortPress)
+      input.capture(pressType: .doublePress)
+    case .captureHold: input.capture(pressType: .hold)
+    case .touchTap: device.services.captouch.tap()
+    case .touchDoubleTap: input.select()
+    case .swipeUp: input.navUp()
+    case .swipeDown: input.navDown()
+    case .swipeLeft: input.navLeft()
+    case .swipeRight: input.navRight()
+    case .actionButton: input.button()
+    case .nod, .shake:
+      let readings = HeadGestureDetector.sample(
+        gesture == .nod ? .nod : .shake, nodAxis: nodAxis, shakeAxis: shakeAxis,
+        startNs: Int64(DispatchTime.now().uptimeNanoseconds))
+      device.services.motion.setMotionFeed(
+        readings.map {
+          MotionSample(
+            timestampNs: $0.timestampNs, gyroscope: Vector3(x: $0.x, y: $0.y, z: $0.z), source: .glasses)
+        })
+    case .thumbsUp, .openPalm:
+      return false
+    }
+    Log.info("mock", "gesture", gesture.rawValue)
+    return true
+  }
+
   /// Pairs one simulated Ray-Ban Meta, powers it on and puts it "on", once.
   private func prepare() async throws {
     let kit = MockDeviceKit.shared

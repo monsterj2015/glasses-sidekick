@@ -159,4 +159,144 @@ final class SidekickTests: XCTestCase {
     let duration = try await AVURLAsset(url: url).load(.duration)
     XCTAssertEqual(duration.seconds, Double(MockClip.seconds), accuracy: 0.5)
   }
+
+  // MARK: - Silent controls
+
+  func testDefaultMappingMatchesTheSpec() {
+    let map = SilentMapping.defaults
+    XCTAssertEqual(map[.captureShort], .snapAndAsk)
+    XCTAssertEqual(map[.captureDouble], .saveThat)
+    XCTAssertEqual(map[.captureHold], .pauseResume)
+    XCTAssertEqual(map[.touchTap], .stopTalking)
+    XCTAssertEqual(map[.touchDoubleTap], .stopTalking)
+    XCTAssertEqual(map[.nod], .yes)
+    XCTAssertEqual(map[.shake], .no)
+    XCTAssertEqual(map[.swipeUp], .volumeUp)
+    XCTAssertEqual(map[.swipeDown], .volumeDown)
+  }
+
+  func testMappingEditsSurviveSavingAndLoading() {
+    let store = UserDefaults(suiteName: "silent-\(UUID().uuidString)")!
+    XCTAssertEqual(SilentMapping.load(from: store), .defaults)
+    var map = SilentMapping.defaults
+    map[.captureShort] = .repeatLast
+    map[.nod] = .none
+    map.save(to: store)
+    let loaded = SilentMapping.load(from: store)
+    XCTAssertEqual(loaded[.captureShort], .repeatLast)
+    XCTAssertEqual(loaded[.nod], SilentAction.none)
+    XCTAssertEqual(loaded[.captureDouble], .saveThat, "Untouched gestures keep their default")
+  }
+
+  func testEveryFlagIsOffUntilTurnedOn() {
+    let store = UserDefaults(suiteName: "flags-\(UUID().uuidString)")!
+    XCTAssertEqual(FeatureFlags.load(from: store), FeatureFlags())
+    XCTAssertFalse(FeatureFlags.load(from: store).anyOn)
+    FeatureFlags(inputs: true, headGestures: false, handSigns: true).save(to: store)
+    XCTAssertEqual(FeatureFlags.load(from: store), FeatureFlags(inputs: true, headGestures: false, handSigns: true))
+    XCTAssertEqual(FeatureFlags.load(from: store, launch: "headGestures"), FeatureFlags(headGestures: true))
+  }
+
+  func testAShortPressWaitsForAPossibleDoublePress() {
+    var presses = PressResolver()
+    XCTAssertNil(presses.press(.short, at: 1000), "A short press is held back at first")
+    XCTAssertNil(presses.due(at: 1200), "Too early to call it a short press")
+    XCTAssertEqual(presses.due(at: 1450), .captureShort)
+    XCTAssertNil(presses.due(at: 2000), "It is reported once")
+  }
+
+  func testADoublePressReplacesTheShortPressSentBeforeIt() {
+    // DAT 1.1 sends a double press as a short press and then a double press.
+    var presses = PressResolver()
+    XCTAssertNil(presses.press(.short, at: 1000))
+    XCTAssertEqual(presses.press(.double, at: 1250), .captureDouble)
+    XCTAssertNil(presses.due(at: 1500), "The held short press is dropped")
+    XCTAssertEqual(presses.press(.hold, at: 3000), .captureHold)
+  }
+
+  private func feed(
+    _ detector: inout HeadGestureDetector, _ readings: [(timestampNs: Int64, x: Float, y: Float, z: Float)]
+  ) -> [HeadGesture] {
+    readings.compactMap { detector.add(timestampNs: $0.timestampNs, x: $0.x, y: $0.y, z: $0.z) }
+  }
+
+  func testNodAndShakeAreToldApart() {
+    var detector = HeadGestureDetector()
+    XCTAssertEqual(feed(&detector, HeadGestureDetector.sample(.nod)), [.nod])
+    XCTAssertEqual(feed(&detector, HeadGestureDetector.sample(.shake, startNs: 5_000_000_000)), [.shake])
+  }
+
+  func testAxesCanBeSwapped() {
+    // What DAT 1.1 does on glasses without a display: the readings arrive turned by 90 degrees.
+    var detector = HeadGestureDetector(nodAxis: .y, shakeAxis: .x)
+    XCTAssertEqual(feed(&detector, HeadGestureDetector.sample(.nod, nodAxis: .y, shakeAxis: .x)), [.nod])
+    XCTAssertEqual(feed(&detector, HeadGestureDetector.sample(.nod, startNs: 5_000_000_000)), [.shake])
+  }
+
+  func testOrdinaryHeadMovementIsNotAGesture() {
+    var detector = HeadGestureDetector()
+    // Walking: small, regular movement on every axis.
+    let walking = HeadGestureDetector.sample(.nod, seconds: 4, peak: 0.5)
+    XCTAssertEqual(feed(&detector, walking), [])
+    // Looking down and back up once: strong, but only two swings.
+    let glance: [(timestampNs: Int64, x: Float, y: Float, z: Float)] = (0..<30).map {
+      (Int64($0) * 33_000_000, $0 < 10 ? 2.5 : ($0 < 20 ? -2.5 : 0), 0, 0)
+    }
+    XCTAssertEqual(feed(&detector, glance), [])
+    // Rolling the head around: both axes busy at once.
+    let rolling = HeadGestureDetector.sample(.nod).map { ($0.timestampNs + 9_000_000_000, $0.x, $0.x, Float(0)) }
+    XCTAssertEqual(feed(&detector, rolling.map { (timestampNs: $0.0, x: $0.1, y: $0.2, z: $0.3) }), [])
+  }
+
+  func testALongNodCountsOnce() {
+    var detector = HeadGestureDetector()
+    XCTAssertEqual(feed(&detector, HeadGestureDetector.sample(.nod, seconds: 2.5)), [.nod])
+  }
+
+  func testTheBusiestAxisIsLearned() {
+    let nod = HeadGestureDetector.sample(.nod, nodAxis: .z).map { (x: $0.x, y: $0.y, z: $0.z) }
+    XCTAssertEqual(HeadGestureDetector.busiestAxis(nod), .z)
+    XCTAssertNil(HeadGestureDetector.busiestAxis(Array(repeating: (x: Float(0.01), y: Float(0), z: Float(0)), count: 60)))
+  }
+
+  /// A made-up hand: wrist at the bottom, fingers pointing up when straight.
+  private func hand(thumbUp: Bool, fingersUp: Bool) -> HandSignClassifier.Hand {
+    let wrist = CGPoint(x: 0.5, y: 0.2)
+    let xs: [CGFloat] = [0.40, 0.46, 0.50, 0.54, 0.58]
+    var tips: [CGPoint] = []
+    var middles: [CGPoint] = []
+    for (index, x) in xs.enumerated() {
+      let straight = index == 0 ? thumbUp : fingersUp
+      middles.append(CGPoint(x: x, y: 0.40))
+      // A curled finger's tip comes back down towards the palm.
+      tips.append(CGPoint(x: x, y: straight ? 0.58 : 0.36))
+    }
+    return .init(wrist: wrist, tips: tips, middles: middles)
+  }
+
+  func testHandSignsAreNamedFromTheShapeOfTheHand() {
+    XCTAssertEqual(HandSignClassifier.classify(hand(thumbUp: true, fingersUp: true)), .openPalm)
+    XCTAssertEqual(HandSignClassifier.classify(hand(thumbUp: true, fingersUp: false)), .thumbsUp)
+    XCTAssertNil(HandSignClassifier.classify(hand(thumbUp: false, fingersUp: false)), "A fist is not a sign")
+    XCTAssertNil(HandSignClassifier.classify(hand(thumbUp: false, fingersUp: true)))
+  }
+
+  func testAHandSignMustBeHeldAndIsReportedOnce() {
+    var steady = HandSignDebouncer()
+    let seen: [HandSign?] = [.thumbsUp, nil, .thumbsUp, .thumbsUp, .thumbsUp, .thumbsUp, nil, .openPalm]
+    XCTAssertEqual(seen.compactMap { steady.add($0) }, [.thumbsUp])
+  }
+
+  func testSpeechVolumeStaysInRange() {
+    XCTAssertEqual(SpeechVolume.clamp(1.4), 1)
+    XCTAssertEqual(SpeechVolume.clamp(-1), SpeechVolume.lowest)
+    let store = UserDefaults(suiteName: "volume-\(UUID().uuidString)")!
+    XCTAssertEqual(SpeechVolume.load(from: store), 1, "Full volume until it is changed")
+  }
+
+  func testReplySaysWhenAnAnswerIsExpected() throws {
+    let json = #"{"speech":"Is it alive?","display":"","data":{"mode":"games","awaiting_reply":true}}"#
+    let reply = try JSONDecoder().decode(CommandReply.self, from: Data(json.utf8))
+    XCTAssertEqual(reply.data.awaiting_reply, true)
+  }
 }

@@ -13,6 +13,17 @@ final class Speaker {
   private var player: AVAudioPlayer?
   /// The backend voice in use, which names the folder of kept phrases.
   var voice = ""
+  /// How loud Sidekick's own speech is, 0.1 to 1. This scales Sidekick's audio only; the
+  /// system volume of the phone and the glasses is left alone.
+  var volume: Float = SpeechVolume.load() {
+    didSet {
+      volume = SpeechVolume.clamp(volume)
+      UserDefaults.standard.set(volume, forKey: SpeechVolume.key)
+      player?.volume = volume
+    }
+  }
+  /// The last reply, kept in memory so it can be said again.
+  private var lastReply: (wav: Data?, text: String)?
 
   /// The best US English voice on this phone: Premium, then Enhanced, then the system default.
   /// Better voices are a free download in the iPhone's Settings.
@@ -52,17 +63,33 @@ final class Speaker {
   }
 
   /// Plays the backend's audio, or speaks the text with the phone's voice when there is none.
-  func play(_ wav: Data?, text: String) {
+  /// Returns roughly how long it will take, in seconds.
+  @discardableResult
+  func play(_ wav: Data?, text: String, remember: Bool = false) -> TimeInterval {
     stop()
     activate()
-    if let wav, let made = try? AVAudioPlayer(data: wav), made.play() {
-      player = made
-      return
+    if remember { lastReply = (wav, text) }
+    if let wav, let made = try? AVAudioPlayer(data: wav) {
+      made.volume = volume
+      if made.play() {
+        player = made
+        return made.duration
+      }
     }
-    guard !text.isEmpty else { return }
+    guard !text.isEmpty else { return 0 }
     let utterance = AVSpeechUtterance(string: text)
     utterance.voice = Self.bestBuiltInVoice()
+    utterance.volume = volume
     synth.speak(utterance)
+    // About 15 characters a second at the default rate.
+    return Double(text.count) / 15
+  }
+
+  /// Says the last reply again. Returns false if there is none yet.
+  func repeatLast() -> Bool {
+    guard let lastReply else { return false }
+    play(lastReply.wav, text: lastReply.text)
+    return true
   }
 
   /// Says something the app decided on its own, using kept backend audio if there is any.
