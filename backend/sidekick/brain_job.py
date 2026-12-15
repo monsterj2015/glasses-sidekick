@@ -33,6 +33,11 @@ no sign that it was done.
 - deadline: a date on a flyer, form, sign or note that needs action before it passes.
 - running_low: an item that has dropped out of an inventory, or is on no shopping list yet.
 - repeat_spending: the same merchant or category showing up often enough to be worth knowing.
+- rule_checkin: the wearer set themselves a rule or plan (mode "rules", marked Plan) and \
+later said how it went (marked Result). Say plainly whether what they say happened matches what \
+they said they would do, using their own words, for example "You planned two trades and \
+reported three." If a plan from an earlier day has no result, say that no result was recorded. \
+One entry per day at most.
 - other: anything else clearly useful that fits none of the above.
 
 Rules:
@@ -42,6 +47,9 @@ Rules:
 example "Return the headphones to Best Buy by Friday." No preamble.
 - due: the date it matters by as YYYY-MM-DD, or null if there is none.
 - capture_ids: the IDs, shown in square brackets in the digest, that the entry is based on.
+- For rule_checkin use nothing but the wearer's own Plan and Result. Do not bring in market \
+prices, news or any outside fact, do not judge whether the plan or the trade was a good one, \
+and never give advice about trading, investing or money, or suggest what to do next.
 - If nothing needs attention, return an empty list. A short list of things that matter beats a \
 long one. At most 8 entries, most pressing first.
 
@@ -56,7 +64,13 @@ MAX_DIGEST_CHARS = 60_000
 
 class Finding(BaseModel):
     kind: Literal[
-        "return_deadline", "follow_up", "deadline", "running_low", "repeat_spending", "other"
+        "return_deadline",
+        "follow_up",
+        "deadline",
+        "running_low",
+        "repeat_spending",
+        "rule_checkin",
+        "other",
     ]
     text: str
     due: str | None

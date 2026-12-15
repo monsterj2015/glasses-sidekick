@@ -19,6 +19,8 @@ from .note import NoteMode
 from .pet import PetMode
 from .plant import PlantMode
 from .receipt import ReceiptMode
+from .rules import RulesMode
+from .spend import SpendMode
 
 DEFAULT_MODE = "ask"
 
@@ -27,6 +29,8 @@ MODES: dict[str, Mode] = {
     for mode in (
         ForgetMode(),
         NoteMode(),
+        RulesMode(),
+        SpendMode(),
         GlanceMode(),
         GamesMode(),
         BrainMode(),
