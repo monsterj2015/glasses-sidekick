@@ -1,0 +1,135 @@
+import PhotosUI
+import SwiftUI
+
+/// First launch: where the backend is, and the token. Both go into the Keychain.
+struct SetupView: View {
+  var body: some View {
+    NavigationStack {
+      Form { BackendForm() }
+        .navigationTitle("Set up Sidekick")
+    }
+  }
+}
+
+struct BackendForm: View {
+  @EnvironmentObject private var model: AppModel
+  @State private var url = ""
+  @State private var token = ""
+  @State private var message: String?
+  @State private var saving = false
+
+  var body: some View {
+    Section {
+      TextField("https://your-pc.your-tailnet.ts.net", text: $url)
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .keyboardType(.URL)
+        .accessibilityIdentifier("backend_url_field")
+      SecureField("Bearer token", text: $token)
+        .accessibilityIdentifier("backend_token_field")
+      Button(saving ? "Checking…" : "Save and test") {
+        saving = true
+        Task {
+          message = await model.saveConfig(url: url, token: token) ?? "Connected."
+          saving = false
+        }
+      }
+      .disabled(saving || url.isEmpty || token.isEmpty)
+      .accessibilityIdentifier("backend_save_button")
+    } header: {
+      Text("Backend")
+    } footer: {
+      Text(message ?? "The address of your PC on Tailscale and the token from its .env file. Both are stored in the iPhone's Keychain.")
+    }
+    .onAppear {
+      if url.isEmpty { url = model.config?.baseURL.absoluteString ?? "" }
+    }
+  }
+}
+
+struct StatusView: View {
+  @EnvironmentObject private var model: AppModel
+  @ObservedObject var glasses: GlassesCamera
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section("Backend") {
+          row("Connection", model.backendOK == nil ? "not checked" : (model.backendOK == true ? "connected" : "unreachable"), id: "status_backend")
+          row("Address", model.config?.baseURL.host ?? "not set")
+          if let status = model.backendStatus {
+            row("Spent today", String(format: "$%.4f", status.spend_today_usd), id: "status_spend_today")
+            row("Spent this month", String(format: "$%.2f of $%.0f", status.spend_month_usd, status.budget_usd))
+            row("Backend version", status.version)
+          }
+          row("Waiting to send", "\(model.queued)")
+        }
+        Section("Glasses") {
+          row("Photo source", model.selectedSource.title)
+          row("Registration", glasses.registrationText)
+          row("Device", glasses.hasActiveDevice ? "active" : "none")
+          row("Session", glasses.sessionText, id: "status_session")
+          row("Stream", glasses.streamText)
+          // Battery and thermal warnings come from real hardware and are wired up in Phase 3.
+          row("Battery and heat", "from Phase 3")
+        }
+        Section("Last error") {
+          Text(model.lastError ?? glasses.lastError ?? "none")
+        }
+        Section("App") {
+          row("Build", AppModel.build, id: "status_build")
+          row("Signature", SigningInfo.daysLeft().map { "\($0) days left" } ?? "no profile (simulator)")
+        }
+      }
+      .navigationTitle("Status")
+      .refreshable { await model.refresh() }
+    }
+  }
+
+  private func row(_ label: String, _ value: String, id: String? = nil) -> some View {
+    LabeledContent(label, value: value).accessibilityIdentifier(id ?? label)
+  }
+}
+
+struct SettingsView: View {
+  @EnvironmentObject private var model: AppModel
+  @ObservedObject var mock: MockGlassesSource
+  @ObservedObject private var logger = RemoteLogger.shared
+  @State private var picked: PhotosPickerItem?
+
+  var body: some View {
+    NavigationStack {
+      Form {
+        BackendForm()
+        Section {
+          PhotosPicker("Choose what the mock glasses see", selection: $picked, matching: .images)
+          if mock.customPhoto != nil {
+            Button("Use the built-in sample receipt") { mock.setCustomPhoto(nil) }
+          }
+        } header: {
+          Text("Mock glasses")
+        } footer: {
+          Text(mock.customPhoto == nil ? "Using the built-in sample receipt." : "Using your chosen photo.")
+        }
+        Section("Log (newest first)") {
+          ForEach(Array(logger.recent.reversed().prefix(60).enumerated()), id: \.offset) { _, entry in
+            VStack(alignment: .leading) {
+              Text("\(entry.source)/\(entry.event)").font(.caption).bold()
+                .foregroundStyle(entry.level == "error" ? .red : .primary)
+              if !entry.message.isEmpty { Text(entry.message).font(.caption2) }
+            }
+          }
+        }
+      }
+      .navigationTitle("Settings")
+      .onChange(of: picked) { _, item in
+        guard let item else { return }
+        Task {
+          if let data = try? await item.loadTransferable(type: Data.self) {
+            mock.setCustomPhoto(data)
+          }
+        }
+      }
+    }
+  }
+}

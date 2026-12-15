@@ -1,10 +1,17 @@
 # ios/
 
-The Sidekick iPhone app (Swift + SwiftUI) lands here in Phase 2.
+The Sidekick iPhone app (Swift + SwiftUI).
 
-Until then, `.github/workflows/ios.yml` builds Meta's CameraAccess sample straight from
-[meta/meta-wearables-dat-ios](https://github.com/meta/meta-wearables-dat-ios) to prove the
-build-and-sideload pipeline. The sample is checked out in CI and is not copied into this repo.
+There is no Mac in this project and no Xcode project file in the repo. `project.yml` is an
+[XcodeGen](https://github.com/yonaskolb/XcodeGen) spec; `.github/workflows/ios.yml` turns it
+into `Sidekick.xcodeproj`, builds an unsigned `.ipa` and runs the tests on a simulator.
+See [docs/SIDELOAD.md](../docs/SIDELOAD.md) for getting a build onto the iPhone.
 
-There is no Mac in this project: every build and test runs on GitHub Actions. See
-[docs/SIDELOAD.md](../docs/SIDELOAD.md) for getting a build onto the iPhone.
+| Folder | What is in it |
+|---|---|
+| `Sidekick/App` | App entry point and `AppModel`, which runs a command from start to finish |
+| `Sidekick/Capture` | `CaptureSource` and its sources: mock glasses, phone camera, test image, real glasses (Phase 3) |
+| `Sidekick/Services` | Backend client, Keychain, offline queue, remote logs, face blur, speech |
+| `Sidekick/Views` | Main screen, status, settings |
+| `SidekickTests` | Unit tests |
+| `SidekickUITests` | End-to-end tests against a backend started with `serve --fake` |

@@ -1,0 +1,81 @@
+# XcodeGen spec. CI turns this into Sidekick.xcodeproj (`xcodegen generate`), so there is
+# no hand-edited Xcode project in the repo. https://github.com/yonaskolb/XcodeGen
+name: Sidekick
+options:
+  bundleIdPrefix: com.collan
+  deploymentTarget:
+    iOS: "17.2" # the DAT SDK's minimum
+  createIntermediateGroups: true
+
+packages:
+  MetaWearablesDAT:
+    url: https://github.com/meta/meta-wearables-dat-ios
+    exactVersion: 1.1.1
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "1" # CI passes the run number
+    TARGETED_DEVICE_FAMILY: "1"
+    DEVELOPMENT_TEAM: ""
+    META_APP_ID: ""
+    CLIENT_TOKEN: ""
+
+targets:
+  Sidekick:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sidekick
+    settings:
+      base:
+        # Must stay identical in Meta's Developer Center, the app and Sideloadly (SPEC section 0).
+        PRODUCT_BUNDLE_IDENTIFIER: com.collan.sidekick
+        INFOPLIST_FILE: Sidekick/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - package: MetaWearablesDAT
+        product: MWDATCore
+      - package: MetaWearablesDAT
+        product: MWDATCamera
+      - package: MetaWearablesDAT
+        product: MWDATMockDevice
+
+  SidekickTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: SidekickTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.collan.sidekick.tests
+    dependencies:
+      - target: Sidekick
+
+  SidekickUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: SidekickUITests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.collan.sidekick.uitests
+    dependencies:
+      - target: Sidekick
+      - package: MetaWearablesDAT
+        product: MWDATMockDeviceTestClient
+
+schemes:
+  Sidekick:
+    build:
+      targets:
+        Sidekick: all
+        SidekickTests: [test]
+        SidekickUITests: [test]
+    test:
+      targets:
+        - SidekickTests
+        - SidekickUITests

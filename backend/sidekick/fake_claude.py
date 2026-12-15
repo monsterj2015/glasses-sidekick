@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 
 from pydantic import BaseModel
 
@@ -56,6 +58,9 @@ class FakeBackend:
         return ClaudeReply(model=model, usage=self.usage, text=answer)
 
 
+_demo_counter = itertools.count()
+
+
 def demo_responder(call: FakeCall) -> Answer:
     """Canned answers for `python -m sidekick serve --fake`. No model is involved.
 
@@ -63,10 +68,12 @@ def demo_responder(call: FakeCall) -> Answer:
     """
     name = call.schema.__name__ if call.schema else ""
     if name == "ReceiptExtraction":
+        # A new purchase date each time, so repeated test commands are not duplicates.
+        day = date(2026, 1, 1) + timedelta(days=next(_demo_counter))
         return call.schema(
             is_receipt=True,
             merchant="Corner Brew Cafe",
-            date="2026-11-28",
+            date=day.isoformat(),
             items=[
                 {"name": "Latte 12oz", "qty": 1, "price": "4.75"},
                 {"name": "Blueberry muffin", "qty": 1, "price": "3.50"},

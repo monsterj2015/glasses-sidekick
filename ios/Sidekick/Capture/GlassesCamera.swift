@@ -1,0 +1,241 @@
+import Foundation
+import MWDATCamera
+import MWDATCore
+
+/// Takes one photo through the DAT SDK: device session, then camera stream, then capture.
+/// The same code drives mock glasses now and real glasses in Phase 3, because MockDeviceKit
+/// swaps the SDK's device layer underneath it.
+///
+/// The call order follows Meta's CameraAccess sample (CameraViewModel.swift).
+/// Lifecycle: https://wearables.developer.meta.com/docs/develop/dat/lifecycle-events
+/// Streaming and capturePhoto: https://wearables.developer.meta.com/docs/develop/dat/streaming
+@MainActor
+final class GlassesCamera: ObservableObject {
+  @Published private(set) var hasActiveDevice = false
+  @Published private(set) var sessionText = "idle"
+  @Published private(set) var streamText = "stopped"
+  @Published private(set) var registrationText = "unknown"
+  @Published private(set) var lastError: String?
+
+  private let wearables: WearablesInterface
+  private let deviceSelector: AutoDeviceSelector
+  private var session: DeviceSession?
+  private var camera: MWDATCamera.Camera?
+  private var sessionState: DeviceSessionState = .idle
+  private var streamState: StreamState = .stopped
+  private var photo: Data?
+  private var failure: String?
+  private var frames = 0
+  private let sessionTokens = ListenerTokenBag()
+  private let streamTokens = ListenerTokenBag()
+  private var monitors: [Task<Void, Never>] = []
+
+  init(wearables: WearablesInterface) {
+    self.wearables = wearables
+    self.deviceSelector = AutoDeviceSelector(wearables: wearables)
+    registrationText = String(describing: wearables.registrationState)
+    monitors.append(
+      Task { [weak self] in
+        guard let selector = self?.deviceSelector else { return }
+        for await device in selector.activeDeviceStream() {
+          self?.hasActiveDevice = device != nil
+          Log.info("dat", "active_device", device == nil ? "none" : "present")
+        }
+      })
+    monitors.append(
+      Task { [weak self] in
+        guard let wearables = self?.wearables else { return }
+        for await state in wearables.registrationStateStream() {
+          self?.registrationText = String(describing: state)
+          Log.info("dat", "registration_state", String(describing: state))
+        }
+      })
+  }
+
+  /// Starts whatever is not running yet, takes one photo, then stops the stream.
+  /// The device session stays up so the next photo is quicker.
+  func capturePhoto() async throws -> Data {
+    lastError = nil
+    do {
+      try await ensureSession()
+      try await ensureStream()
+      let data = try await takePhoto()
+      stopStream()
+      return data
+    } catch {
+      lastError = error.localizedDescription
+      Log.error("dat", "capture_failed", error.localizedDescription, ["frames": "\(frames)"])
+      stopStream()
+      throw error
+    }
+  }
+
+  func endSession() {
+    session?.stop()
+  }
+
+  // MARK: - Steps
+
+  private func ensureSession() async throws {
+    if session != nil, sessionState == .started { return }
+    try await wait(10, for: "the glasses to become active") { self.hasActiveDevice }
+    if session == nil {
+      failure = nil
+      do {
+        let created = try wearables.createSession(deviceSelector: deviceSelector)
+        session = created
+        // Listen before start() so no early state change is missed.
+        created.statePublisher.listen { [weak self] state in
+          Task { @MainActor in self?.sessionChanged(state) }
+        }.store(in: sessionTokens)
+        created.errorPublisher.listen { [weak self] error in
+          Task { @MainActor in self?.fail("session", error.localizedDescription) }
+        }.store(in: sessionTokens)
+        setSession(.starting)
+        try created.start()
+      } catch {
+        dropSession()
+        throw CaptureError.failed("Couldn't start a glasses session. \(error.localizedDescription)")
+      }
+    }
+    try await wait(20, for: "the glasses session to start") { self.sessionState == .started }
+  }
+
+  private func ensureStream() async throws {
+    // A previous stream may still be shutting down.
+    try await wait(10, for: "the previous stream to stop") { self.camera == nil }
+    guard let session, sessionState == .started else {
+      throw CaptureError.failed("The glasses session stopped.")
+    }
+    // Permissions: https://wearables.developer.meta.com/docs/develop/dat/permissions-requests
+    do {
+      if try await wearables.checkPermissionStatus(.camera) != .granted {
+        // With real glasses this opens the Meta AI app; the mock grants it directly.
+        guard try await wearables.requestPermission(.camera) == .granted else {
+          throw CaptureError.unavailable("Camera permission for the glasses was denied.")
+        }
+      }
+    } catch let error as CaptureError {
+      throw error
+    } catch {
+      throw CaptureError.failed("Couldn't check camera permission. \(error.localizedDescription)")
+    }
+
+    failure = nil
+    frames = 0
+    photo = nil
+    let config = StreamConfiguration(
+      videoCodec: VideoCodec.hvc1, resolution: StreamingResolution.low, frameRate: 24)
+    do {
+      guard let created = try session.addCamera(config: config) else {
+        throw CaptureError.failed("The glasses camera could not be created.")
+      }
+      camera = created
+      let stream = created.stream
+      stream.statePublisher.listen { [weak self] state in
+        Task { @MainActor in self?.streamChanged(state) }
+      }.store(in: streamTokens)
+      stream.errorPublisher.listen { [weak self] error in
+        Task { @MainActor in self?.fail("stream", error.localizedDescription) }
+      }.store(in: streamTokens)
+      stream.photoDataPublisher.listen { [weak self] data in
+        Task { @MainActor in self?.photoArrived(data.data) }
+      }.store(in: streamTokens)
+      stream.videoFramePublisher.listen { [weak self] _ in
+        Task { @MainActor in self?.frameArrived() }
+      }.store(in: streamTokens)
+      setStream(.starting)
+      stream.start()
+    } catch let error as CaptureError {
+      throw error
+    } catch {
+      camera = nil
+      throw CaptureError.failed("Couldn't start the camera stream. \(error.localizedDescription)")
+    }
+    try await wait(25, for: "the camera stream to start") { self.streamState == .streaming }
+  }
+
+  private func takePhoto() async throws -> Data {
+    guard let camera else { throw CaptureError.failed("The camera stream stopped.") }
+    photo = nil
+    Log.info("dat", "capture_photo", "requested", ["frames": "\(frames)"])
+    guard camera.stream.capturePhoto(format: .jpeg) else {
+      throw CaptureError.failed("The glasses refused the photo. Another capture may be in progress.")
+    }
+    try await wait(20, for: "the photo from the glasses") { self.photo != nil }
+    guard let photo else { throw CaptureError.failed("No photo arrived.") }
+    return photo
+  }
+
+  private func stopStream() {
+    guard let camera, streamState != .stopped, streamState != .stopping else { return }
+    setStream(.stopping)
+    // Stopping the camera also stops its stream and detaches it from the session.
+    camera.stop()
+  }
+
+  // MARK: - SDK callbacks
+
+  private func sessionChanged(_ state: DeviceSessionState) {
+    setSession(state)
+    if state == .stopped { dropSession() }
+  }
+
+  private func streamChanged(_ state: StreamState) {
+    setStream(state)
+    if state == .stopped {
+      streamTokens.clear()
+      camera?.stop()
+      camera = nil
+    }
+  }
+
+  private func photoArrived(_ data: Data) {
+    Log.info("dat", "photo_data", "\(data.count) bytes")
+    photo = data
+  }
+
+  private func frameArrived() {
+    frames += 1
+    if frames == 1 { Log.info("dat", "first_video_frame") }
+  }
+
+  private func fail(_ where_: String, _ message: String) {
+    failure = message
+    lastError = message
+    Log.error("dat", "\(where_)_error", message)
+  }
+
+  private func setSession(_ state: DeviceSessionState) {
+    sessionState = state
+    sessionText = String(describing: state)
+    Log.info("dat", "session_state", sessionText)
+  }
+
+  private func setStream(_ state: StreamState) {
+    streamState = state
+    streamText = String(describing: state)
+    Log.info("dat", "stream_state", streamText)
+  }
+
+  private func dropSession() {
+    sessionTokens.clear()
+    streamTokens.clear()
+    session = nil
+    camera = nil
+    sessionState = .idle
+    streamState = .stopped
+    sessionText = "idle"
+    streamText = "stopped"
+  }
+
+  /// Polls a condition on the main actor. Ends early if the SDK reports an error.
+  private func wait(_ seconds: Double, for what: String, until done: () -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !done() {
+      if let failure { throw CaptureError.failed(failure) }
+      if Date() > deadline { throw CaptureError.timedOut(what) }
+      try await Task.sleep(nanoseconds: 100_000_000)
+    }
+  }
+}

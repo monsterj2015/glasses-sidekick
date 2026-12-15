@@ -1,0 +1,132 @@
+import SwiftUI
+
+struct HomeView: View {
+  @EnvironmentObject private var model: AppModel
+  @ObservedObject var phone: PhoneCameraSource
+  @State private var text = ""
+  @FocusState private var typing: Bool
+
+  var body: some View {
+    NavigationStack {
+      List {
+        Section {
+          Picker("Photo from", selection: $model.selectedSource) {
+            ForEach(model.sources) { Text($0.title).tag($0) }
+          }
+          .accessibilityIdentifier("source_picker")
+          Toggle("Take a photo with each command", isOn: $model.attachPhoto)
+        }
+
+        Section {
+          HStack {
+            TextField("Type a command", text: $text)
+              .focused($typing)
+              .submitLabel(.send)
+              .onSubmit(sendTyped)
+              .accessibilityIdentifier("command_field")
+            Button("Send", action: sendTyped)
+              .disabled(model.busy)
+              .accessibilityIdentifier("send_button")
+          }
+          TalkButton(talk: model.talk, busy: model.busy)
+        } footer: {
+          if let error = model.lastError {
+            Text(error).foregroundStyle(.red).accessibilityIdentifier("last_error")
+          }
+        }
+
+        if model.queued > 0 {
+          Section {
+            Label("\(model.queued) waiting to send", systemImage: "tray.full")
+              .accessibilityIdentifier("queue_count")
+          }
+        }
+
+        Section("Recent") {
+          if model.history.isEmpty {
+            Text("Nothing yet. Try \"log this receipt\".").foregroundStyle(.secondary)
+          }
+          ForEach(model.history) { item in
+            HistoryRow(item: item)
+          }
+        }
+      }
+      .navigationTitle("Sidekick")
+      .fullScreenCover(isPresented: $phone.isPresenting) {
+        CameraPicker { phone.finish($0) }.ignoresSafeArea()
+      }
+      .onAppear {
+        if text.isEmpty { text = model.prefill }
+      }
+    }
+  }
+
+  private func sendTyped() {
+    let command = text
+    text = ""
+    typing = false
+    Task { await model.send(command) }
+  }
+}
+
+/// Hold to talk, let go to send. Listening happens only while it is held.
+private struct TalkButton: View {
+  @EnvironmentObject private var model: AppModel
+  @ObservedObject var talk: PushToTalk
+  let busy: Bool
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Label(talk.isListening ? "Listening… let go to send" : "Hold to talk", systemImage: "mic.fill")
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .background(talk.isListening ? Color.red.opacity(0.2) : Color.accentColor.opacity(0.15))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .gesture(
+          DragGesture(minimumDistance: 0)
+            .onChanged { _ in model.talkPressed() }
+            .onEnded { _ in model.talkReleased() }
+        )
+        .opacity(busy ? 0.5 : 1)
+        .accessibilityIdentifier("talk_button")
+      if !talk.partial.isEmpty {
+        Text(talk.partial).font(.footnote).foregroundStyle(.secondary)
+      }
+    }
+  }
+}
+
+private struct HistoryRow: View {
+  let item: HistoryItem
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      HStack {
+        Text(item.transcript.isEmpty ? "(photo only)" : item.transcript).font(.subheadline).bold()
+        Spacer()
+        switch item.state {
+        case .working: ProgressView()
+        case .queued: Image(systemName: "clock").foregroundStyle(.orange)
+        case .failed: Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
+        case .done:
+          if let cost = item.cost {
+            Text(String(format: "$%.4f", cost)).font(.caption).foregroundStyle(.secondary)
+          }
+        }
+      }
+      if !item.speech.isEmpty {
+        Text(item.speech).accessibilityIdentifier("reply_speech")
+      }
+      if !item.display.isEmpty, item.display != item.speech {
+        Text(item.display).font(.footnote).foregroundStyle(.secondary)
+          .accessibilityIdentifier("reply_display")
+      }
+      if let photo = item.photo, let image = UIImage(data: photo) {
+        Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 160)
+          .clipShape(RoundedRectangle(cornerRadius: 8))
+          .accessibilityIdentifier("reply_photo")
+      }
+    }
+    .padding(.vertical, 4)
+  }
+}
