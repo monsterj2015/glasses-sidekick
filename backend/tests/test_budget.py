@@ -183,11 +183,10 @@ def test_every_continuation_of_a_search_is_counted(monkeypatch):
             sent.append(kwargs)
             return replies[len(sent) - 1]
 
-    monkeypatch.setattr(
-        backend,
-        "_client",
-        SimpleNamespace(messages=Messages(), beta=SimpleNamespace(messages=Messages())),
-    )
+    # No network: every client the backend could use is replaced.
+    stub = SimpleNamespace(messages=Messages(), beta=SimpleNamespace(messages=Messages()))
+    for name in ("_client", "_search_client", "_batch_client"):
+        monkeypatch.setattr(backend, name, stub)
     reply = backend.complete(
         model="claude-sonnet-5-5",
         system="s",

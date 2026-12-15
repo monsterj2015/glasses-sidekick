@@ -7,7 +7,8 @@ import re
 import sqlite3
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
@@ -15,7 +16,7 @@ from PIL import UnidentifiedImageError
 from . import brain_job, budget, forget
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
-from .db import connect, now_iso, parse_time
+from .db import connect, now_iso, open_db, parse_time
 from .images import load_image, store_image
 from .modes import MODES, CommandContext, Reply
 from .modes.forget import CONFIRM
@@ -26,19 +27,55 @@ from .timing import Spans
 ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
+# How long a second request with the same command ID waits for the first one to finish.
+SAME_ID_WAIT_SECONDS = 60
+
+
 @dataclass
 class Deps:
-    """Everything a command needs. Built once per process."""
+    """Everything a command needs. Built once per process.
+
+    `conn` is the one connection shared by quick, database-only work (logs, status, the
+    dashboard); `lock` keeps those from using it at the same moment and is never held across
+    a model call. Anything slow works on its own connection from `session()`.
+    """
 
     settings: Settings
     conn: sqlite3.Connection
     claude: Claude
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # Commands that are running now, by ID, so a retry of one waits instead of running it again.
+    running: dict[str, threading.Event] = field(default_factory=dict)
 
 
 def build_deps(settings: Settings, backend: Backend) -> Deps:
     conn = connect(settings.db_path)
     return Deps(settings=settings, conn=conn, claude=Claude(backend, settings, conn))
+
+
+@contextmanager
+def session(deps: Deps) -> Iterator[Deps]:
+    """The same dependencies on a connection of their own, for work that calls a model."""
+    conn = open_db(deps.settings.db_path)
+    try:
+        yield Deps(
+            settings=deps.settings,
+            conn=conn,
+            claude=Claude(deps.claude.backend, deps.settings, conn),
+            lock=deps.lock,
+            running=deps.running,
+        )
+    finally:
+        conn.close()
+
+
+def _stored_reply(conn: sqlite3.Connection, command_id: str) -> Reply | None:
+    row = conn.execute(
+        "SELECT speech, display, data_json FROM captures WHERE id = ?", (command_id,)
+    ).fetchone()
+    if row is None or not row["speech"]:
+        return None
+    return Reply(row["speech"], row["display"], {**json.loads(row["data_json"]), "replayed": True})
 
 
 def _command_cost(conn: sqlite3.Connection, capture_id: str) -> float:
@@ -79,29 +116,51 @@ def handle_command(
     if command_id is not None and not ID_PATTERN.fullmatch(command_id):
         raise ValueError("command_id must be 8 to 64 letters, digits or dashes")
     when = parse_time(when)
-    with deps.lock:
-        if command_id is not None:
-            row = deps.conn.execute(
-                "SELECT speech, display, data_json FROM captures WHERE id = ?", (command_id,)
-            ).fetchone()
-            if row is not None and row["speech"]:
-                data = {**json.loads(row["data_json"]), "replayed": True}
-                return Reply(row["speech"], row["display"], data)
-        return _handle(
-            deps,
-            transcript.strip(),
-            image_bytes or [],
-            when,
-            place,
-            lat,
-            lon,
-            command_id,
-            barcode,
-            buffer,
-            clip,
-            on_speech,
-            spans or Spans(),
-        )
+    mine: threading.Event | None = None
+    if command_id is not None:
+        # The phone re-sends a command it got no answer to, with the same ID. If the first
+        # try is still running, wait for it and hand back its reply instead of running twice.
+        with deps.lock:
+            other = deps.running.get(command_id)
+            if other is None:
+                mine = deps.running[command_id] = threading.Event()
+        if other is not None:
+            other.wait(SAME_ID_WAIT_SECONDS)
+            with deps.lock:
+                still = deps.running.get(command_id)
+                if still is None:
+                    mine = deps.running[command_id] = threading.Event()
+            if mine is None:
+                busy = "I'm still working on that one."
+                return Reply(busy, busy, {"busy": True, "capture_id": command_id})
+    try:
+        # The command works on its own connection and holds no lock while it runs, so a slow
+        # model call never makes logs, status, the dashboard or another command wait.
+        with session(deps) as own:
+            if command_id is not None:
+                stored = _stored_reply(own.conn, command_id)
+                if stored is not None:
+                    return stored
+            return _handle(
+                own,
+                transcript.strip(),
+                image_bytes or [],
+                when,
+                place,
+                lat,
+                lon,
+                command_id,
+                barcode,
+                buffer,
+                clip,
+                on_speech,
+                spans or Spans(),
+            )
+    finally:
+        if mine is not None:
+            with deps.lock:
+                deps.running.pop(command_id, None)
+            mine.set()
 
 
 # Modes whose replies should not have a nightly-review heads-up put in front of them.
@@ -210,7 +269,6 @@ def _handle(
             spans.mark("model_first")
             spans.mark("model_done")
         except ClaudeError as e:
-            conn.rollback()
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
         else:
             if clip and mode_name == "note" and reply.data.get("saved"):

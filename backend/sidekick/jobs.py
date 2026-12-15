@@ -7,7 +7,7 @@ import threading
 
 from . import brain_job, budget, forget
 from .claude_client import ClaudeError
-from .pipeline import Deps
+from .pipeline import Deps, session
 
 log = logging.getLogger("sidekick")
 CHECK_EVERY_SECONDS = 600
@@ -16,15 +16,17 @@ CHECK_EVERY_SECONDS = 600
 def run_once(deps: Deps) -> dict:
     """One pass: delete expired photos, collect a finished review, queue tonight's if it is due."""
     done: dict = {}
-    with deps.lock:
-        done["photos_deleted"] = forget.run_retention(deps.conn, deps.settings)
+    # On its own connection and with no lock held: collecting and queueing the review are
+    # network calls, and nothing else should wait on them.
+    with session(deps) as own:
+        done["photos_deleted"] = forget.run_retention(own.conn, own.settings)
         try:
-            done["findings"] = brain_job.collect(deps.conn, deps.claude)
-            over = budget.status(deps.conn, deps.settings).blocked
-            has_data = deps.conn.execute("SELECT 1 FROM captures LIMIT 1").fetchone() is not None
-            # The review is not essential, so it stops when the monthly budget is used up.
-            if has_data and not over and brain_job.due_tonight(deps.conn):
-                done["queued"] = brain_job.submit(deps.conn, deps.claude)
+            done["findings"] = brain_job.collect(own.conn, own.claude)
+            over = budget.status(own.conn, own.settings).blocked
+            has_data = own.conn.execute("SELECT 1 FROM captures LIMIT 1").fetchone() is not None
+            # The review is not essential, so it stops when a budget limit is reached.
+            if has_data and not over and brain_job.due_tonight(own.conn):
+                done["queued"] = brain_job.submit(own.conn, own.claude)
         except ClaudeError as e:
             done["error"] = str(e)
     return done

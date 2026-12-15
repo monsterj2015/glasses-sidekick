@@ -103,6 +103,10 @@ def price_for(model: str, prices: dict[str, Price]) -> Price | None:
 WEB_SEARCH_USD = 0.01
 MAX_WEB_SEARCHES = 3
 MAX_CONTINUATIONS = 3
+# See AnthropicBackend.__init__ for how these fit inside the phone's 45-second limit.
+CALL_TIMEOUT_SECONDS = 20.0
+CALL_RETRIES = 1
+SEARCH_TIMEOUT_SECONDS = 40.0
 BATCH_DISCOUNT = 0.5
 
 
@@ -154,8 +158,17 @@ class AnthropicBackend:
         import anthropic
 
         self._anthropic = anthropic
-        # The SDK retries rate limits, overloads and connection errors with backoff.
-        self._client = anthropic.Anthropic(max_retries=3, timeout=60.0)
+        # The phone gives up on a command after 45 seconds, so a call must be over by then:
+        # two tries of at most 20 s each, plus the SDK's short backoff between them. The SDK
+        # retries rate limits, overloads, timeouts and connection errors.
+        self._client = anthropic.Anthropic(max_retries=CALL_RETRIES, timeout=CALL_TIMEOUT_SECONDS)
+        # A web search runs several searches inside one request and can take most of that
+        # time by itself, so it gets one longer try and no retry.
+        self._search_client = self._client.with_options(
+            max_retries=0, timeout=SEARCH_TIMEOUT_SECONDS
+        )
+        # The nightly review is not waited on by anyone.
+        self._batch_client = self._client.with_options(max_retries=2, timeout=60.0)
 
     def check_models(self, models: list[str]) -> list[str]:
         """Return the configured model IDs that GET /v1/models does not know."""
@@ -205,12 +218,13 @@ class AnthropicBackend:
             kwargs["tools"] = [
                 {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_WEB_SEARCHES}
             ]
+        client = self._search_client if web_search else self._client
         if model.startswith(FALLBACK_MODELS):
-            messages = self._client.beta.messages
+            messages = client.beta.messages
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
         else:
-            messages = self._client.messages
+            messages = client.messages
 
         earlier: list[Usage] = []
         try:
@@ -249,6 +263,8 @@ class AnthropicBackend:
             raise ClaudeError("Claude rejected that request.", e.message) from e
         except anthropic.APIStatusError as e:
             raise ClaudeError("Claude had a server problem. Try again.", e.message) from e
+        except anthropic.APITimeoutError as e:
+            raise ClaudeError("Claude took too long to answer. Try again.") from e
         except anthropic.APIConnectionError as e:
             raise ClaudeError("I couldn't reach Claude. Check the PC's internet.") from e
 
@@ -269,7 +285,7 @@ class AnthropicBackend:
     def submit_batch(self, *, model, system, text, schema, max_tokens, effort) -> str:
         anthropic = self._anthropic
         try:
-            batch = self._client.messages.batches.create(
+            batch = self._batch_client.messages.batches.create(
                 requests=[
                     {
                         "custom_id": "job",
@@ -302,9 +318,10 @@ class AnthropicBackend:
     def fetch_batch(self, batch_id: str, schema: type[BaseModel]) -> ClaudeReply | None:
         anthropic = self._anthropic
         try:
-            if self._client.messages.batches.retrieve(batch_id).processing_status != "ended":
+            batches = self._batch_client.messages.batches
+            if batches.retrieve(batch_id).processing_status != "ended":
                 return None
-            result = next(iter(self._client.messages.batches.results(batch_id))).result
+            result = next(iter(batches.results(batch_id))).result
         except anthropic.APIError as e:
             raise ClaudeError("I couldn't fetch the nightly review.", str(e)) from e
         if result.type != "succeeded":

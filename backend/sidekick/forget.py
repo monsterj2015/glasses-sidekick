@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .config import Settings
-from .db import now_iso
+from .db import now_iso, transaction
 
 # App logs are for debugging. They are pruned after this many days.
 LOG_RETENTION_DAYS = 7
@@ -49,6 +49,12 @@ def delete_capture(conn: sqlite3.Connection, settings: Settings, capture_id: str
         return False
     _remove_file(settings, row["image_path"])
     _remove_file(settings, row["audio_path"], settings.audio_dir)
+    with transaction(conn):
+        _delete_rows(conn, capture_id)
+    return True
+
+
+def _delete_rows(conn: sqlite3.Connection, capture_id: str) -> None:
     one = (capture_id,)
     conn.execute(
         "DELETE FROM receipt_items WHERE receipt_id IN"
@@ -81,8 +87,6 @@ def delete_capture(conn: sqlite3.Connection, settings: Settings, capture_id: str
     conn.execute("DELETE FROM search WHERE capture_id = ?", one)
     conn.execute("DELETE FROM captures WHERE id = ?", one)
     purge_logs(conn, [capture_id])
-    conn.commit()
-    return True
 
 
 def purge_logs(conn: sqlite3.Connection, capture_ids: list[str]) -> int:
@@ -181,6 +185,13 @@ def forget_everything(conn: sqlite3.Connection, settings: Settings, skip: str) -
     rows = conn.execute("SELECT id FROM captures WHERE id != ?", (skip,)).fetchall()
     for row in rows:
         delete_capture(conn, settings, row["id"])
+    with transaction(conn):
+        _delete_everything_else(conn, skip)
+    tidy(conn)
+    return len(rows)
+
+
+def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
     for table in (
         "receipt_items",
         "receipts",
@@ -200,9 +211,6 @@ def forget_everything(conn: sqlite3.Connection, settings: Settings, skip: str) -
         conn.execute(f"DELETE FROM {table}")
     conn.execute("DELETE FROM search WHERE capture_id != ?", (skip,))
     conn.execute("DELETE FROM settings_kv WHERE key = ?", (PENDING_KEY,))
-    conn.commit()
-    tidy(conn)
-    return len(rows)
 
 
 def run_retention(conn: sqlite3.Connection, settings: Settings, dry_run: bool = False) -> int:

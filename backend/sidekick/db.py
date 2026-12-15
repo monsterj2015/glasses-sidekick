@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -216,16 +218,53 @@ def parse_time(value: str | None) -> str | None:
     return parsed.astimezone(UTC).isoformat(timespec="seconds")
 
 
+# How long one connection waits for another's write to finish before giving up.
+BUSY_TIMEOUT_MS = 10_000
+
+
+def open_db(db_path: Path | str) -> sqlite3.Connection:
+    """One more connection to a database that `connect` has already set up.
+
+    Each command gets its own, so a slow model call in one command never makes another wait.
+    Connections are in autocommit mode: every statement is its own transaction unless it is
+    inside `transaction()`. Nothing is ever left open across a model call, so nothing ever
+    waits on one. WAL lets readers carry on while one connection writes.
+    """
+    # check_same_thread=False: FastAPI runs sync endpoints in a thread pool.
+    conn = sqlite3.connect(db_path, check_same_thread=False, isolation_level=None)
+    conn.row_factory = sqlite3.Row
+    conn.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+    conn.execute("PRAGMA foreign_keys = ON")
+    # Deleted rows are overwritten, not just unlinked, so "forget" leaves nothing in the file.
+    conn.execute("PRAGMA secure_delete = ON")
+    return conn
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Several statements that must all happen or none, such as deleting a capture."""
+    if conn.in_transaction:
+        # Already inside one (a delete called from a bigger delete): join it.
+        yield conn
+        return
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield conn
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
 def connect(db_path: Path | str) -> sqlite3.Connection:
     """Open (and create if needed) the database."""
     if str(db_path) != ":memory:":
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
-    # check_same_thread=False: FastAPI runs sync endpoints in a thread pool.
-    conn = sqlite3.connect(db_path, check_same_thread=False)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    # Deleted rows are overwritten, not just unlinked, so "forget" leaves nothing in the file.
-    conn.execute("PRAGMA secure_delete = ON")
+    conn = open_db(db_path)
+    # Write-ahead log: other connections, and other processes such as `sidekick say` run
+    # while the server is up, can read during a write. The setting is kept in the file.
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.execute("PRAGMA synchronous = NORMAL")
     conn.executescript(SCHEMA)
     # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves old tables as
     # they were, so add what is missing.

@@ -73,8 +73,6 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             return None
         return {"format": "wav", "base64": base64.b64encode(wav).decode("ascii")}
 
-    # Sync endpoints: FastAPI runs them in a thread pool, so a slow Claude call
-    # does not block log uploads.
     def read_uploads(transcript, images, clip, buffer) -> tuple[list[bytes], bytes | None]:
         # `clip` is the audio behind "save that". It is stored for that command only, and is
         # never sent on to Claude. (The `audio` field is a different thing: "send reply audio".)
@@ -113,8 +111,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             )
             deps.conn.commit()
 
-    # Sync endpoints: FastAPI runs them in a thread pool, so a slow Claude call
-    # does not block log uploads.
+    # Sync endpoints run in FastAPI's thread pool. A command works on its own database
+    # connection and holds no lock during the model call (see pipeline.handle_command), so
+    # logs, status and the dashboard answer while a command is still running.
     @app.post("/v1/command", dependencies=auth)
     def command(
         transcript: Annotated[str, Form()] = "",
