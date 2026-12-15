@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Timeline</h1>
+<form method="get" action="/">
+  <input type="search" name="q" value="{{ q }}" placeholder="Search what was said, read and seen"
+         hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#rows">
+</form>
+<div id="rows">{% include "_rows.html" %}</div>
+{% endblock %}

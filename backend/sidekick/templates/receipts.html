@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Receipts · Sidekick{% endblock %}
+{% block main %}
+<h1>Receipts</h1>
+<p><a href="/receipts.csv">Download as CSV</a></p>
+{% if by_category %}
+<h2>This month by category</h2>
+<table>
+  <tr><th>Category</th><th class="num">Receipts</th><th class="num">Total</th></tr>
+  {% for c in by_category %}<tr><td>{{ c.category }}</td><td class="num">{{ c.n }}</td><td class="num">{{ c.total | money }}</td></tr>{% endfor %}
+</table>
+{% endif %}
+<h2>All receipts</h2>
+<table>
+  <tr><th>Date</th><th>Merchant</th><th>Category</th><th class="num">Total</th><th>Paid by</th><th>Return by</th><th></th></tr>
+  {% for r in rows %}
+  <tr>
+    <td>{{ r.date or "?" }}</td><td>{{ r.merchant or "?" }}</td><td>{{ r.category or "" }}</td>
+    <td class="num">{{ r.total_cents | money }}</td>
+    <td>{{ (r.payment_type or "") | replace("_", " ") }}{% if r.card_last4 %} ···{{ r.card_last4 }}{% endif %}</td>
+    <td>{{ r.return_by or "" }}</td>
+    <td><a href="/media/{{ r.capture_id }}">photo</a></td>
+  </tr>
+  {% else %}<tr><td colspan="7" class="dim">No receipts yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}

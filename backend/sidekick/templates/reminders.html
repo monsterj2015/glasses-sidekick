@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Reminders · Sidekick{% endblock %}
+{% block main %}
+<h1>Reminders</h1>
+<table>
+  <tr><th>What</th><th>Due</th><th>From</th><th></th></tr>
+  {% for r in rows %}
+  <tr id="r-{{ r.id }}">
+    <td>{{ r.text }}</td><td>{{ r.due or "" }}</td>
+    <td>{{ "nightly review" if r.source == "brain" else r.source }}</td>
+    <td><form method="post" action="/reminders/{{ r.id }}/done" hx-post="/reminders/{{ r.id }}/done" hx-target="#r-{{ r.id }}" hx-swap="outerHTML"><button>Done</button></form></td>
+  </tr>
+  {% else %}<tr><td colspan="4" class="dim">All caught up.</td></tr>{% endfor %}
+</table>
+<h2>Nightly reviews</h2>
+<table>
+  <tr><th>Started</th><th>Status</th><th class="num">New findings</th></tr>
+  {% for run in runs %}<tr><td>{{ run.started_at | when }}</td><td>{{ run.status }}{% if run.detail %} <span class="dim">{{ run.detail }}</span>{% endif %}</td><td class="num">{{ run.findings if run.findings is not none else "" }}</td></tr>
+  {% else %}<tr><td colspan="3" class="dim">None yet. The review runs once a night while the backend is on.</td></tr>{% endfor %}
+</table>
+{% endblock %}

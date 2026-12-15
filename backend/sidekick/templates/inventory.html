@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Inventory · Sidekick{% endblock %}
+{% block main %}
+<h1>Inventory</h1>
+{% for p in places %}
+<h2>{{ p.location | capitalize }} <span class="dim">checked {{ p.created_at | when }}</span></h2>
+<p>{% for i in p["items"] %}<span class="tag">{{ i.name }}{% if i.count and i.count > 1 %} ×{{ i.count }}{% endif %}</span> {% endfor %}</p>
+{% else %}<p class="dim">No inventories yet. Say "inventory the fridge".</p>{% endfor %}
+
+<h2>Shopping list</h2>
+{% if shopping %}<ul>{% for s in shopping %}<li>{{ s }}</li>{% endfor %}</ul>{% else %}<p class="dim">Empty.</p>{% endif %}
+
+<h2>Where things are</h2>
+<table>
+  <tr><th>Item</th><th>Where</th><th>Saved</th><th></th></tr>
+  {% for t in things %}<tr><td>{{ t.name }}</td><td>{{ t.place }}</td><td>{{ t.created_at | when }}</td><td><a href="/media/{{ t.capture_id }}">photo</a></td></tr>
+  {% else %}<tr><td colspan="4" class="dim">Nothing saved. Say "remember my keys are here".</td></tr>{% endfor %}
+</table>
+
+<h2>Price watchlist</h2>
+<table>
+  <tr><th>Product</th><th class="num">Best price</th><th>Store</th><th>Checked</th></tr>
+  {% for w in watch %}<tr><td>{{ w.product }}</td><td class="num">{{ w.best_price_cents | money }}</td><td>{{ w.best_store }}</td><td>{{ w.created_at | when }}</td></tr>
+  {% else %}<tr><td colspan="4" class="dim">No price checks yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}

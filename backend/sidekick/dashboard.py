@@ -1,0 +1,299 @@
+"""Web dashboard: timeline, receipts, inventory, item locations, plant and pet logs, reminders,
+usage and costs (SPEC section 3). FastAPI + Jinja + HTMX, with no JavaScript build step.
+
+It is served by the same process as the phone API, so it is only reachable on this PC and over
+Tailscale. Sign-in uses the same bearer token, kept in a cookie.
+"""
+
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import secrets
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.templating import Jinja2Templates
+
+from . import brain_job, budget, forget
+from .db import now_iso
+from .modes.inventory import shopping_list
+from .modes.receipt import money
+from .modes.util import local, today
+from .pipeline import Deps
+
+COOKIE = "sidekick_session"
+templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+templates.env.filters["money"] = lambda cents: "" if cents is None else money(cents)
+templates.env.filters["when"] = lambda iso: local(iso).strftime("%b %d, %I:%M %p") if iso else ""
+templates.env.filters["usd"] = lambda x: f"${x:,.4f}" if x < 1 else f"${x:,.2f}"
+
+
+def _session_value(token: str) -> str:
+    # The cookie holds a hash, so the token itself is never stored in the browser.
+    return hashlib.sha256(f"sidekick-dashboard:{token}".encode()).hexdigest()
+
+
+def receipts_csv(conn) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out)
+    writer.writerow(
+        ["date", "merchant", "category", "subtotal", "tax", "tip", "total", "payment_type",
+         "card_last4", "return_by", "items", "logged_at", "capture_id"]
+    )  # fmt: skip
+    rows = conn.execute(
+        "SELECT r.*, c.created_at FROM receipts r JOIN captures c ON c.id = r.capture_id"
+        " ORDER BY COALESCE(r.date, c.created_at) DESC, r.id DESC"
+    ).fetchall()
+
+    def dollars(cents):
+        return "" if cents is None else f"{cents / 100:.2f}"
+
+    for r in rows:
+        items = conn.execute(
+            "SELECT name FROM receipt_items WHERE receipt_id = ? ORDER BY id", (r["id"],)
+        ).fetchall()
+        writer.writerow(
+            [
+                r["date"] or "",
+                r["merchant"] or "",
+                r["category"] or "",
+                dollars(r["subtotal_cents"]),
+                dollars(r["tax_cents"]),
+                dollars(r["tip_cents"]),
+                dollars(r["total_cents"]),
+                r["payment_type"] or "",
+                r["card_last4"] or "",
+                r["return_by"] or "",
+                "; ".join(i["name"] for i in items),
+                r["created_at"],
+                r["capture_id"],
+            ]
+        )
+    return out.getvalue()
+
+
+def timeline_rows(conn, q: str = "", limit: int = 100) -> list[dict]:
+    if q.strip():
+        words = [w for w in "".join(c if c.isalnum() else " " for c in q).split() if w]
+        match = " AND ".join(f'"{w}"*' for w in words) or '""'
+        rows = conn.execute(
+            "SELECT c.* FROM captures c WHERE c.id IN (SELECT capture_id FROM search"
+            " WHERE text MATCH ?) ORDER BY c.created_at DESC LIMIT ?",
+            (match, limit),
+        ).fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT * FROM captures ORDER BY created_at DESC, rowid DESC LIMIT ?", (limit,)
+        ).fetchall()
+    out = []
+    for r in rows:
+        data = json.loads(r["data_json"])
+        out.append({**dict(r), "cost": data.get("cost_usd") or 0, "note": data.get("note")})
+    return out
+
+
+def usage_summary(conn, cap: float) -> dict:
+    month = budget.status(conn, cap)
+    since = (datetime.now(UTC) - timedelta(days=14)).isoformat(timespec="seconds")
+    days = conn.execute(
+        "SELECT substr(ts, 1, 10) AS day, COUNT(*) AS calls, SUM(cost_usd) AS cost,"
+        " SUM(input_tokens) AS tokens_in, SUM(output_tokens) AS tokens_out"
+        " FROM usage WHERE ts >= ? GROUP BY day ORDER BY day DESC",
+        (since,),
+    ).fetchall()
+    start = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    purposes = conn.execute(
+        "SELECT purpose, model, COUNT(*) AS calls, SUM(cost_usd) AS cost FROM usage"
+        " WHERE ts >= ? GROUP BY purpose, model ORDER BY cost DESC",
+        (start.isoformat(timespec="seconds"),),
+    ).fetchall()
+    return {
+        "month": month,
+        "percent": min(100, round(100 * month.spent_usd / cap)) if cap else 0,
+        "today": budget.today_spend(conn),
+        "days": days,
+        "purposes": purposes,
+    }
+
+
+def create_dashboard(deps: Deps) -> APIRouter:
+    router = APIRouter(include_in_schema=False)
+    conn = deps.conn
+
+    def signed_in(request: Request) -> None:
+        token = deps.settings.bearer_token
+        got = request.cookies.get(COOKIE, "")
+        if not token or not secrets.compare_digest(got, _session_value(token)):
+            # 303 so a rejected POST comes back as a GET of the sign-in page.
+            raise HTTPException(303, headers={"Location": "/login"})
+
+    auth = [Depends(signed_in)]
+
+    def page(request: Request, name: str, **context) -> HTMLResponse:
+        return templates.TemplateResponse(request, name, context)
+
+    @router.get("/login", response_class=HTMLResponse)
+    def login_form(request: Request):
+        return page(request, "login.html", error=None, bare=True)
+
+    @router.post("/login")
+    def login(request: Request, token: str = Form("")):
+        expected = deps.settings.bearer_token
+        if not expected or not secrets.compare_digest(token.strip().encode(), expected.encode()):
+            return templates.TemplateResponse(
+                request,
+                "login.html",
+                {"error": "That token doesn't match.", "bare": True},
+                status_code=401,
+            )
+        response = RedirectResponse("/", status_code=303)
+        response.set_cookie(
+            COOKIE, _session_value(expected), httponly=True, samesite="strict", max_age=30 * 86400
+        )
+        return response
+
+    @router.post("/logout")
+    def logout():
+        response = RedirectResponse("/login", status_code=303)
+        response.delete_cookie(COOKIE)
+        return response
+
+    @router.get("/", response_class=HTMLResponse, dependencies=auth)
+    def timeline(request: Request, q: str = ""):
+        with deps.lock:
+            rows = timeline_rows(conn, q)
+        # HTMX asks for just the rows while the search box is typed in.
+        name = "_rows.html" if request.headers.get("HX-Request") else "timeline.html"
+        return page(request, name, rows=rows, q=q)
+
+    @router.get("/media/{capture_id}", dependencies=auth)
+    def media(capture_id: str):
+        with deps.lock:
+            path = forget.image_file(conn, deps.settings, capture_id)
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, media_type="image/jpeg")
+
+    @router.post("/captures/{capture_id}/delete", dependencies=auth)
+    def delete(capture_id: str):
+        with deps.lock:
+            forget.delete_capture(conn, deps.settings, capture_id)
+        return Response("")  # HTMX swaps the row out for nothing
+
+    @router.get("/receipts", response_class=HTMLResponse, dependencies=auth)
+    def receipts(request: Request):
+        with deps.lock:
+            rows = conn.execute(
+                "SELECT r.*, c.created_at FROM receipts r JOIN captures c ON c.id = r.capture_id"
+                " ORDER BY COALESCE(r.date, c.created_at) DESC, r.id DESC"
+            ).fetchall()
+            by_category = conn.execute(
+                "SELECT COALESCE(category, 'uncategorised') AS category, COUNT(*) AS n,"
+                " SUM(total_cents) AS total FROM receipts WHERE substr(date, 1, 7) = ?"
+                " GROUP BY 1 ORDER BY total DESC",
+                (today().strftime("%Y-%m"),),
+            ).fetchall()
+        return page(request, "receipts.html", rows=rows, by_category=by_category)
+
+    @router.get("/receipts.csv", dependencies=auth)
+    def receipts_export():
+        with deps.lock:
+            body = receipts_csv(conn)
+        return Response(
+            body,
+            media_type="text/csv",
+            headers={"Content-Disposition": 'attachment; filename="sidekick-receipts.csv"'},
+        )
+
+    @router.get("/inventory", response_class=HTMLResponse, dependencies=auth)
+    def inventory(request: Request):
+        with deps.lock:
+            latest = conn.execute(
+                "SELECT s.* FROM inventory_snapshots s WHERE s.id = (SELECT MAX(id) FROM"
+                " inventory_snapshots WHERE location_key = s.location_key) ORDER BY s.location"
+            ).fetchall()
+            places = [
+                {
+                    **dict(s),
+                    "items": conn.execute(
+                        "SELECT name, count FROM inventory_items"
+                        " WHERE snapshot_id = ? ORDER BY name",
+                        (s["id"],),
+                    ).fetchall(),
+                }
+                for s in latest
+            ]
+            things = conn.execute(
+                "SELECT i.* FROM items i WHERE i.id = (SELECT MAX(id) FROM items"
+                " WHERE name_key = i.name_key) ORDER BY i.name"
+            ).fetchall()
+            watch = conn.execute("SELECT * FROM watchlist ORDER BY id DESC LIMIT 50").fetchall()
+            shopping = shopping_list(conn)
+        return page(
+            request, "inventory.html", places=places, things=things, shopping=shopping, watch=watch
+        )
+
+    @router.get("/care", response_class=HTMLResponse, dependencies=auth)
+    def care(request: Request):
+        with deps.lock:
+            plants = [
+                {
+                    **dict(p),
+                    "logs": [
+                        {**dict(log), "data": json.loads(log["data_json"])}
+                        for log in conn.execute(
+                            "SELECT * FROM plant_logs WHERE plant_id = ? ORDER BY id DESC LIMIT 10",
+                            (p["id"],),
+                        )
+                    ],
+                }
+                for p in conn.execute("SELECT * FROM plants ORDER BY name")
+            ]
+            pets = [
+                {
+                    **dict(p),
+                    "logs": [
+                        {**dict(log), "data": json.loads(log["data_json"])}
+                        for log in conn.execute(
+                            "SELECT * FROM pet_logs WHERE pet_id = ? ORDER BY id DESC LIMIT 10",
+                            (p["id"],),
+                        )
+                    ],
+                }
+                for p in conn.execute("SELECT * FROM pets ORDER BY name")
+            ]
+        return page(request, "care.html", plants=plants, pets=pets)
+
+    @router.get("/reminders", response_class=HTMLResponse, dependencies=auth)
+    def reminders(request: Request):
+        with deps.lock:
+            rows = brain_job.open_reminders(conn)
+            runs = conn.execute("SELECT * FROM brain_runs ORDER BY id DESC LIMIT 10").fetchall()
+        return page(request, "reminders.html", rows=rows, runs=runs)
+
+    @router.post("/reminders/{reminder_id}/done", dependencies=auth)
+    def reminder_done(reminder_id: int):
+        with deps.lock:
+            conn.execute("UPDATE reminders SET done_at = ? WHERE id = ?", (now_iso(), reminder_id))
+            conn.commit()
+        return Response("")
+
+    @router.get("/usage", response_class=HTMLResponse, dependencies=auth)
+    def usage(request: Request):
+        with deps.lock:
+            summary = usage_summary(conn, deps.settings.monthly_budget_usd)
+            recent = [r for r in timeline_rows(conn, limit=200) if r["cost"]][:30]
+        return page(
+            request,
+            "usage.html",
+            recent=recent,
+            retention_days=deps.settings.image_retention_days,
+            **summary,
+        )
+
+    return router

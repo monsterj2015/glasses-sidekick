@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block main %}
+<h1>Sidekick</h1>
+<form method="post" action="/login" style="max-width: 360px">
+  <p>Enter the bearer token from the backend's <code>.env</code> file.</p>
+  <input type="password" name="token" autofocus autocomplete="current-password">
+  {% if error %}<p style="color: #dc2626">{{ error }}</p>{% endif %}
+  <p><button>Sign in</button></p>
+</form>
+{% endblock %}

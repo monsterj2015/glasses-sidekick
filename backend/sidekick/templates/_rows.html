@@ -1,0 +1,17 @@
+{% for r in rows %}
+<div class="row" id="c-{{ r.id }}">
+  {% if r.image_path %}<a href="/media/{{ r.id }}"><img src="/media/{{ r.id }}" alt="" loading="lazy"></a>{% endif %}
+  <div class="body">
+    <span class="tag">{{ r.mode }}</span>
+    <span class="dim">{{ r.created_at | when }}{% if r.place %} · {{ r.place }}{% endif %}{% if r.cost %} · {{ r.cost | usd }}{% endif %}</span>
+    {% if r.transcript %}<div><strong>{{ r.transcript }}</strong></div>{% endif %}
+    {% if r.speech %}<div>{{ r.speech }}</div>{% endif %}
+    {% if r.display and r.display != r.speech %}<details><summary class="dim">Full reply</summary><pre>{{ r.display }}</pre></details>{% endif %}
+  </div>
+  <form method="post" action="/captures/{{ r.id }}/delete" hx-post="/captures/{{ r.id }}/delete" hx-target="#c-{{ r.id }}" hx-swap="outerHTML" hx-confirm="Delete this capture, its photo and everything read from it?">
+    <button title="Forget this capture">Forget</button>
+  </form>
+</div>
+{% else %}
+<p class="dim">{{ "Nothing matches." if q else "Nothing captured yet." }}</p>
+{% endfor %}

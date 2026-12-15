@@ -83,6 +83,78 @@ class FakeBackend:
 _demo_counter = itertools.count()
 
 
+# Made-up answers for the other modes, keyed by the schema each mode asks for.
+DEMO_ANSWERS: dict[str, dict] = {
+    "Spot": {"place": "on the desk next to the lamp"},
+    "InventoryScan": {
+        "items": [{"name": "eggs", "count": 6}, {"name": "milk", "count": 1}],
+        "note": None,
+    },
+    "PriceReport": {
+        "product": "Demo Oats 18 oz",
+        "shelf_price": "4.49",
+        "offers": [
+            {
+                "store": "Shop A",
+                "price": "3.79",
+                "unit_price": None,
+                "url": "https://example.com/a",
+            },
+            {
+                "store": "Shop B",
+                "price": "4.29",
+                "unit_price": None,
+                "url": "https://example.com/b",
+            },
+            {
+                "store": "Shop C",
+                "price": "4.99",
+                "unit_price": None,
+                "url": "https://example.com/c",
+            },
+        ],
+        "note": None,
+    },
+    "PlantCheck": {
+        "is_plant": True,
+        "species": "Pothos",
+        "confidence": "medium",
+        "issues": [],
+        "care_steps": ["Water when the top inch of soil is dry"],
+        "water_in_days": 5,
+        "speech": "It looks like a healthy pothos.",
+    },
+    "PetCheck": {
+        "sees_animal": True,
+        "observations": ["looks relaxed"],
+        "bowls": None,
+        "worrying": False,
+        "concern": None,
+        "speech": "Looks relaxed and comfortable.",
+    },
+    "GameTurn": {
+        "speech": "Canned question: what is two plus two?",
+        "answered_correctly": None,
+        "game_over": False,
+        "secret": None,
+    },
+    "GlanceAnswer": {
+        "speech": "Here it is.",
+        "cards": [
+            {
+                "type": "text",
+                "title": "Canned card",
+                "body": "From --fake.",
+                "items": [],
+                "query": None,
+                "seconds": None,
+            }
+        ],
+    },
+    "BrainFindings": {"items": []},
+}
+
+
 def demo_responder(call: FakeCall) -> Answer:
     """Canned answers for `python -m sidekick serve --fake`. No model is involved.
 
@@ -114,4 +186,7 @@ def demo_responder(call: FakeCall) -> Answer:
         return call.schema(mode="ask")
     if name == "AskAnswer":
         return call.schema(speech="This is a canned answer.", full="Canned answer from --fake.")
+    canned = DEMO_ANSWERS.get(name)
+    if canned is not None:
+        return call.schema(**canned)
     return "Canned answer from --fake."

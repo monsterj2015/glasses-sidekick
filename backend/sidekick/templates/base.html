@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Sidekick{% endblock %}</title>
+<!-- HTMX adds live search and in-place delete. Every page still works without it. -->
+<script src="https://unpkg.com/htmx.org@2.0.4" defer></script>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --dim: #888; --accent: #2563eb; }
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 0 auto; max-width: 980px; padding: 0 16px 48px; }
+  nav { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; padding: 14px 0; border-bottom: 1px solid var(--line); }
+  nav a { text-decoration: none; color: inherit; }
+  nav a.here { color: var(--accent); font-weight: 600; }
+  nav form { margin-left: auto; }
+  h1 { font-size: 22px; margin: 22px 0 12px; }
+  h2 { font-size: 17px; margin: 26px 0 8px; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { text-align: left; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .dim { color: var(--dim); }
+  .row { display: flex; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+  .row img { width: 92px; height: 92px; object-fit: cover; border-radius: 8px; flex: none; }
+  .row .body { flex: 1; min-width: 0; }
+  .tag { font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; }
+  pre { white-space: pre-wrap; font: inherit; margin: 4px 0 0; }
+  input[type=search], input[type=password] { font: inherit; padding: 8px 10px; width: 100%; box-sizing: border-box; }
+  button { font: inherit; padding: 5px 10px; cursor: pointer; }
+  .bar { height: 14px; background: var(--line); border-radius: 7px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--accent); }
+  .bar.warn div { background: #d97706; } .bar.over div { background: #dc2626; }
+</style>
+</head>
+<body>
+{% if not bare %}
+<nav>
+  <strong>Sidekick</strong>
+  {% for href, label in [("/", "Timeline"), ("/receipts", "Receipts"), ("/inventory", "Inventory"), ("/care", "Plants & pets"), ("/reminders", "Reminders"), ("/usage", "Usage")] %}
+  <a href="{{ href }}" class="{{ 'here' if request.url.path == href }}">{{ label }}</a>
+  {% endfor %}
+  <form method="post" action="/logout"><button>Sign out</button></form>
+</nav>
+{% endif %}
+{% block main %}{% endblock %}
+</body>
+</html>

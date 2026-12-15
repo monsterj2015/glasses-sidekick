@@ -35,6 +35,7 @@ class BrainMode(Mode):
         "what did I miss?",
         "remind me about the dentist form",
         "remind me to call mom tomorrow",
+        "is there anything I've forgotten to follow up on?",
     ]
     keywords = [
         r"\bwhat(?:'d| did| have) i miss",

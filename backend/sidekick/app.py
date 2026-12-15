@@ -187,4 +187,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             "budget_usd": month.cap_usd,
         }
 
+    from .dashboard import create_dashboard
+
+    app.include_router(create_dashboard(deps))
     return app

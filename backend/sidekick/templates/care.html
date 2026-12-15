@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Plants & pets · Sidekick{% endblock %}
+{% block main %}
+<h1>Plants</h1>
+{% for p in plants %}
+<h2>{{ p.name | capitalize }} <span class="dim">{{ p.species or "species unclear" }}</span></h2>
+<table>
+  {% for log in p.logs %}
+  <tr>
+    <td style="white-space: nowrap">{{ log.created_at | when }}</td>
+    {% if log.kind == "watered" %}<td>Watered</td>
+    {% else %}<td>{{ log.data.issues | join("; ") or "No issues visible" }}{% if log.data.care_steps %}<br><span class="dim">{{ log.data.care_steps | join(" · ") }}</span>{% endif %}</td>{% endif %}
+    <td>{% if log.capture_id and log.kind == "check" %}<a href="/media/{{ log.capture_id }}">photo</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="dim">No plants yet. Say "check my plant".</p>{% endfor %}
+
+<h1>Pets</h1>
+{% for p in pets %}
+<h2>{{ p.name }}</h2>
+<table>
+  {% for log in p.logs %}
+  <tr>
+    <td style="white-space: nowrap">{{ log.created_at | when }}</td>
+    <td>{{ log.data.observations | join("; ") }}{% if log.data.bowls %}<br><span class="dim">Bowls: {{ log.data.bowls }}</span>{% endif %}
+        {% if log.worrying %}<br><strong>{{ log.data.concern }} Worth a vet visit.</strong>{% endif %}</td>
+    <td>{% if log.capture_id %}<a href="/media/{{ log.capture_id }}">photo</a>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="dim">No pet logs yet. Say "check on" and your pet's name.</p>{% endfor %}
+<p class="dim">Pet notes describe what a photo shows. They are not a diagnosis.</p>
+{% endblock %}

@@ -1,4 +1,4 @@
-"""Command line: python -m sidekick <ingest | serve | logs | eval | voice>."""
+"""Command line: python -m sidekick <ingest | serve | logs | eval | voice | brain | retention>."""
 
 from __future__ import annotations
 
@@ -66,6 +66,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     else:
         deps = _real_deps(settings, check_models=True)
         speaker = _load_voice(settings)
+        # Photo retention and the nightly review run while the server is up.
+        from . import jobs
+
+        jobs.start(deps)
+    print(f"Dashboard: http://{args.host}:{args.port}/  (sign in with the bearer token)")
     uvicorn.run(create_app(deps, speaker), host=args.host, port=args.port)
     return 0
 
@@ -84,6 +89,42 @@ def _load_voice(settings: Settings):
     voice.voices()  # load the model now so the first reply isn't slow
     print(f"Reply audio: Kokoro, default voice {voice.pick(None)}")
     return voice
+
+
+def cmd_brain(args: argparse.Namespace) -> int:
+    from . import brain_job
+
+    settings = load_settings()
+    if args.action == "digest":
+        # Exactly the text the review would send. Costs nothing.
+        print(brain_job.build_digest(connect(settings.db_path)))
+        return 0
+    deps = _real_deps(settings)
+    if args.action == "now":
+        added = brain_job.review_now(deps.conn, deps.claude)
+    elif args.action == "queue":
+        print(f"Queued batch {brain_job.submit(deps.conn, deps.claude)}. Collect it later.")
+        return 0
+    else:
+        added = brain_job.collect(deps.conn, deps.claude)
+        if added is None:
+            print("Nothing is ready yet.")
+            return 0
+    print(f"{added} new finding(s).")
+    for row in brain_job.open_reminders(deps.conn):
+        due = f" (due {row['due']})" if row["due"] else ""
+        print(f"  [{row['source']}] {row['text']}{due}")
+    return 0
+
+
+def cmd_retention(args: argparse.Namespace) -> int:
+    from . import forget
+
+    settings = load_settings()
+    n = forget.run_retention(connect(settings.db_path), settings, dry_run=args.dry_run)
+    verb = "would be deleted" if args.dry_run else "deleted"
+    print(f"{n} photo(s) older than {settings.image_retention_days} days {verb}.")
+    return 0
 
 
 def cmd_voice(args: argparse.Namespace) -> int:
@@ -139,12 +180,45 @@ def cmd_logs(args: argparse.Namespace) -> int:
         return 0
 
 
+def _eval_text(what: str, deps) -> int:
+    from . import budget
+    from .evals import run_brain_eval, run_router_eval
+
+    before = budget.month_spend(deps.conn)
+    if what == "router":
+        results = run_router_eval(deps.claude)
+        for r in results:
+            want = " or ".join(r.want)
+            print(
+                f"{'PASS' if r.ok else 'FAIL'}  {r.phrase!r} -> {r.got}"
+                + ("" if r.ok else f" (want {want})")
+            )
+        passed, total = sum(r.ok for r in results), len(results)
+        ok = passed >= total - 1
+    else:
+        planted, decoys, found = run_brain_eval(deps.claude)
+        for text in found:
+            print(f"  - {text}")
+        for name, hit in planted.items():
+            print(f"{'PASS' if hit else 'FAIL'}  found the {name}")
+        print(
+            f"{'PASS' if not decoys else 'FAIL'}  left the decoys alone"
+            + (f" (raised: {decoys})" if decoys else "")
+        )
+        passed, total = sum(planted.values()), len(planted)
+        ok = passed == total
+    print(f"\n{passed}/{total}. Cost: ${budget.month_spend(deps.conn) - before:.4f}")
+    return 0 if ok else 1
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     from .evals import PASS_MARK, RECEIPT_FIXTURES, run_receipt_eval
     from .modes.receipt import money
 
-    folder = Path(args.dir) if args.dir else RECEIPT_FIXTURES
     deps = _real_deps(load_settings(), check_models=True)
+    if args.what in ("router", "brain"):
+        return _eval_text(args.what, deps)
+    folder = Path(args.dir) if args.dir else RECEIPT_FIXTURES
     results = run_receipt_eval(deps.claude, folder)
 
     def show(cents: int | None) -> str:
@@ -189,9 +263,22 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
-    p.add_argument("what", choices=["receipts"])
+    p.add_argument("what", choices=["receipts", "router", "brain"])
     p.add_argument("--dir", help="folder with receipt images and expected.json")
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("brain", help="the nightly review (runs by itself while serve is up)")
+    p.add_argument(
+        "action",
+        choices=["digest", "now", "queue", "collect"],
+        help="digest: print what would be sent (free). now: run it at once (full price). "
+        "queue/collect: use the half-price batch route",
+    )
+    p.set_defaults(func=cmd_brain)
+
+    p = sub.add_parser("retention", help="delete photos past the retention period")
+    p.add_argument("--dry-run", action="store_true", help="only count them")
+    p.set_defaults(func=cmd_retention)
 
     p = sub.add_parser("voice", help="reply audio made on this PC with Kokoro")
     p.add_argument("action", choices=["setup", "list", "say"])

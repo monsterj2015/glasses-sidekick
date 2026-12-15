@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Usage · Sidekick{% endblock %}
+{% block main %}
+<h1>Budget</h1>
+<p><strong>{{ month.spent_usd | usd }}</strong> of ${{ "%.0f" | format(month.cap_usd) }} used this month ({{ percent }}%). Today: {{ today | usd }}.</p>
+<div class="bar {{ 'over' if month.blocked else ('warn' if month.warn else '') }}"><div style="width: {{ percent }}%"></div></div>
+<p class="dim">At 80% replies carry a warning. At 100% only free commands and receipts still run. Photos are deleted after {{ retention_days }} days; what was read from them stays.</p>
+
+<h2>This month by purpose</h2>
+<table>
+  <tr><th>Purpose</th><th>Model</th><th class="num">Calls</th><th class="num">Cost</th></tr>
+  {% for p in purposes %}<tr><td>{{ p.purpose }}</td><td>{{ p.model }}</td><td class="num">{{ p.calls }}</td><td class="num">{{ p.cost | usd }}</td></tr>
+  {% else %}<tr><td colspan="4" class="dim">No Claude calls this month.</td></tr>{% endfor %}
+</table>
+
+<h2>Last 14 days</h2>
+<table>
+  <tr><th>Day (UTC)</th><th class="num">Calls</th><th class="num">Tokens in</th><th class="num">Tokens out</th><th class="num">Cost</th></tr>
+  {% for d in days %}<tr><td>{{ d.day }}</td><td class="num">{{ d.calls }}</td><td class="num">{{ d.tokens_in }}</td><td class="num">{{ d.tokens_out }}</td><td class="num">{{ d.cost | usd }}</td></tr>
+  {% else %}<tr><td colspan="5" class="dim">Nothing yet.</td></tr>{% endfor %}
+</table>
+
+<h2>Cost per command</h2>
+<table>
+  <tr><th>When</th><th>Mode</th><th>Command</th><th class="num">Cost</th></tr>
+  {% for r in recent %}<tr><td>{{ r.created_at | when }}</td><td>{{ r.mode }}</td><td>{{ r.transcript or "(photo only)" }}</td><td class="num">{{ r.cost | usd }}</td></tr>
+  {% else %}<tr><td colspan="4" class="dim">No paid commands yet.</td></tr>{% endfor %}
+</table>
+{% endblock %}
