@@ -258,6 +258,20 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Review fixes manual test (PC only, about five minutes, free)
+
+1. Start the backend: `.venv\Scripts\python -m sidekick serve`. In a second PowerShell window, from the repo root:
+   `.venv\Scripts\python -m sidekick say "my rule for today is two trades and stop after one loss"` then
+   `.venv\Scripts\python -m sidekick say "my result today: three trades"` then
+   `.venv\Scripts\python -m sidekick say "what are my rules"`.
+   Expect "Plan saved.", "Result saved." and your rule read back. That these work while `serve` is running is the lock fix.
+2. `.venv\Scripts\python -m sidekick say "how much did I spend this month"` and `... "what can I still return"`. Expect totals from your logged receipts (or "No receipts logged this month"), and the cost line to show nothing spent.
+3. `.venv\Scripts\python -m sidekick say "forget that"`. Expect it to name what it deleted by kind and time ("the spending question from 3:05 PM"), not a memory frame. Then `... say "forget everything"`: expect a request to confirm. Say anything else (`... say "what are my rules"`) and expect nothing to have been deleted.
+4. Open http://127.0.0.1:8787 in a browser. Sign in, open Usage: expect "of a $1.50 daily limit". Open Controls: expect no "Hand over the lens", no "Single tap", no gesture-window setting, and four swipes tagged "may not reach Sidekick". Sign out, press the browser's Back button, reload: expect the sign-in page.
+5. Download receipts as CSV from the Receipts page and open it in Excel: no cell should run as a formula.
+
+The phone parts (face blur, pause, backgrounding, the entitlement trial) are under "Waiting on Collan".
+
 ## Latency manual test
 
 Needs the new build (see "Current state" for the run number) and the server restarted (`.venv\Scripts\python -m sidekick serve`).
