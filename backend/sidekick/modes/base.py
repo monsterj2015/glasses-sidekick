@@ -26,8 +26,10 @@ class CommandContext:
     claude: Claude
     settings: Settings
     barcode: str | None = None  # read on the phone (Apple Vision), if any
-    # "Save that": the phone's on-device transcript of its 2-minute buffer. Never audio.
+    # "Save that": the phone's on-device transcript of its 2-minute buffer.
     buffer: str | None = None
+    # True when the phone also sent the clip. Modes never get the audio itself.
+    has_clip: bool = False
 
 
 @dataclass

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Controls · Sidekick{% endblock %}
+{% block main %}
+<h1>Silent controls</h1>
+<p class="dim">Which input does what. The phone downloads this mapping, so a change here needs no new build. Each input has one action for when Sidekick is idle and one for when it is waiting on an answer.</p>
+{% if saved == "yes" %}<p><strong>Saved.</strong> The phone picks it up within 30 seconds.</p>{% endif %}
+{% if saved == "reset" %}<p><strong>Back to the defaults.</strong></p>{% endif %}
+{% if error %}<div class="warn-box"><strong>Not saved.</strong> {{ error }}</div>{% endif %}
+{% for c in conflicts %}<div class="warn-box">{{ c }}</div>{% endfor %}
+
+<form method="post" action="/controls">
+  {% for group, items in groups.items() %}
+  <h2>{{ group }}</h2>
+  <table>
+    <tr><th>Input</th><th>Idle</th><th>Answering a question</th></tr>
+    {% for item in items %}
+    <tr>
+      <td>{{ item.title }}
+        {% if item.via == "indirect" %}<br><span class="tag">not sent to apps</span>{% endif %}
+        {% if item.note %}<br><span class="dim">{{ item.note }}</span>{% endif %}
+      </td>
+      {% for context in contexts %}
+      {% set b = mapping.bindings[item.id][context] %}
+      <td>
+        <label><input type="checkbox" name="on.{{ item.id }}.{{ context }}" {{ "checked" if b.on }}> on</label>
+        <select name="action.{{ item.id }}.{{ context }}">
+          {% for a in actions %}<option value="{{ a.id }}" {{ "selected" if a.id == b.action }}>{{ a.title }}</option>{% endfor %}
+        </select>
+        <br><input type="text" name="text.{{ item.id }}.{{ context }}" value="{{ b.text }}" placeholder="custom command" size="18">
+        <label><input type="checkbox" name="photo.{{ item.id }}.{{ context }}" {{ "checked" if b.photo }}> with photo</label>
+      </td>
+      {% endfor %}
+    </tr>
+    {% endfor %}
+  </table>
+  {% endfor %}
+
+  <h2>Timing</h2>
+  <p><label>Hold a hand sign for <input type="number" name="hold_seconds" value="{{ mapping.hold_seconds }}" min="0.2" max="3" step="0.1"> seconds</label></p>
+  <p><label>The gesture window stays open for <input type="number" name="window_seconds" value="{{ mapping.window_seconds }}" min="2" max="30" step="0.5"> seconds</label></p>
+  <p><label>Put-on brief at most once every <input type="number" name="brief_hours" value="{{ mapping.brief_hours }}" min="0.25" max="48" step="0.25"> hours</label></p>
+  <p><label><input type="checkbox" name="silent_mode" {{ "checked" if mapping.silent_mode }}> Silent mode: buzz the phone instead of speaking (1 buzz yes or done, 2 no or error)</label></p>
+  <p><button>Save</button> <button name="reset" value="1" onclick="return confirm('Put every input back to its default?')">Reset to defaults</button></p>
+</form>
+<p class="dim">The custom command box and "with photo" only apply to the action "Custom spoken command".</p>
+
+<h2>False triggers, last {{ stats.days }} days</h2>
+{% if stats.fired %}
+<p>{{ stats.undone }} of {{ stats.fired }} inputs were stopped or cancelled within five seconds ({{ "%.1f" | format(100 * stats.false_trigger_rate) }}%).</p>
+<table>
+  <tr><th>Input</th><th class="num">Fired</th><th class="num">Undone within 5 s</th></tr>
+  {% for name, n in stats.inputs.items() %}<tr><td>{{ name }}</td><td class="num">{{ n.fired }}</td><td class="num">{{ n.undone }}</td></tr>{% endfor %}
+</table>
+{% else %}<p class="dim">Nothing recorded yet. The phone logs every recognised input, and counts one as a likely false trigger when you stop or cancel within five seconds of it.</p>{% endif %}
+{% endblock %}

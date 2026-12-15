@@ -6,9 +6,10 @@
     <span class="dim">{{ r.created_at | when }}{% if r.place %} · {{ r.place }}{% endif %}{% if r.cost %} · {{ r.cost | usd }}{% endif %}</span>
     {% if r.transcript %}<div><strong>{{ r.transcript }}</strong></div>{% endif %}
     {% if r.speech %}<div>{{ r.speech }}</div>{% endif %}
+    {% if r.audio_path %}<audio controls preload="none" src="/media/audio/{{ r.id }}"></audio>{% endif %}
     {% if r.display and r.display != r.speech %}<details><summary class="dim">Full reply</summary><pre>{{ r.display }}</pre></details>{% endif %}
   </div>
-  <form method="post" action="/captures/{{ r.id }}/delete" hx-post="/captures/{{ r.id }}/delete" hx-target="#c-{{ r.id }}" hx-swap="outerHTML" hx-confirm="Delete this capture, its photo and everything read from it?">
+  <form method="post" action="/captures/{{ r.id }}/delete" hx-post="/captures/{{ r.id }}/delete" hx-target="#c-{{ r.id }}" hx-swap="outerHTML" hx-confirm="Delete this capture, its photo, its audio and everything read from it?">
     <button title="Forget this capture">Forget</button>
   </form>
 </div>

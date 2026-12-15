@@ -19,7 +19,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import brain_job, budget, forget
+from . import brain_job, budget, controls, forget
 from .db import now_iso
 from .modes.inventory import shopping_list
 from .modes.receipt import money
@@ -184,6 +184,66 @@ def create_dashboard(deps: Deps) -> APIRouter:
         if path is None:
             raise HTTPException(404)
         return FileResponse(path, media_type="image/jpeg")
+
+    @router.get("/media/audio/{capture_id}", dependencies=auth)
+    def media_audio(capture_id: str):
+        with deps.lock:
+            path = forget.audio_file(conn, deps.settings, capture_id)
+        if path is None:
+            raise HTTPException(404)
+        return FileResponse(path, media_type=forget.AUDIO_TYPES[path.suffix.lstrip(".")])
+
+    @router.get("/controls", response_class=HTMLResponse, dependencies=auth)
+    def controls_page(request: Request, saved: str = ""):
+        with deps.lock:
+            bundle = controls.bundle(conn)
+            stats = controls.stats(conn)
+        groups: dict[str, list] = {}
+        for item in bundle["inputs"]:
+            groups.setdefault(item["group"], []).append(item)
+        return page(request, "controls.html", groups=groups, stats=stats, saved=saved, **bundle)
+
+    @router.post("/controls", dependencies=auth)
+    async def controls_save(request: Request):
+        form = await request.form()
+        if "reset" in form:
+            with deps.lock:
+                controls.reset(conn)
+            return RedirectResponse("/controls?saved=reset", status_code=303)
+        doc = {
+            "hold_seconds": form.get("hold_seconds"),
+            "window_seconds": form.get("window_seconds"),
+            "brief_hours": form.get("brief_hours"),
+            "silent_mode": "silent_mode" in form,
+            "bindings": {
+                input_id: {
+                    context: {
+                        "on": f"on.{input_id}.{context}" in form,
+                        "action": form.get(f"action.{input_id}.{context}", "none"),
+                        "text": form.get(f"text.{input_id}.{context}", ""),
+                        "photo": f"photo.{input_id}.{context}" in form,
+                    }
+                    for context in controls.CONTEXTS
+                }
+                for input_id in controls.INPUT_IDS
+            },
+        }
+        with deps.lock:
+            try:
+                controls.save(conn, doc)
+            except controls.ControlsError as e:
+                bundle = controls.bundle(conn)
+                groups: dict[str, list] = {}
+                for item in bundle["inputs"]:
+                    groups.setdefault(item["group"], []).append(item)
+                return templates.TemplateResponse(
+                    request,
+                    "controls.html",
+                    {"groups": groups, "stats": controls.stats(conn), "saved": "", "error": str(e),
+                     **bundle},
+                    status_code=422,
+                )  # fmt: skip
+        return RedirectResponse("/controls?saved=yes", status_code=303)
 
     @router.post("/captures/{capture_id}/delete", dependencies=auth)
     def delete(capture_id: str):

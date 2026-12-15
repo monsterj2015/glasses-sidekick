@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
-from . import brain_job, budget
+from . import brain_job, budget, forget
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso
@@ -57,8 +57,12 @@ def handle_command(
     command_id: str | None = None,
     barcode: str | None = None,
     buffer: str | None = None,
+    clip: bytes | None = None,
 ) -> Reply:
     """Run one command and return {speech, display, data}.
+
+    `clip` is the audio that goes with "save that". It is stored only for that command and is
+    dropped for any other. It is never passed to a mode or to Claude.
 
     `command_id` is chosen by the phone. If a command with that ID already ran, its
     stored reply comes back and nothing runs twice, so the offline queue can retry safely.
@@ -84,6 +88,7 @@ def handle_command(
             command_id,
             barcode,
             buffer,
+            clip,
         )
 
 
@@ -92,7 +97,17 @@ NO_HEADS_UP = {"games", "brain", "forget", "note"}
 
 
 def _handle(
-    deps, transcript, image_bytes, when, place, lat, lon, command_id=None, barcode=None, buffer=None
+    deps,
+    transcript,
+    image_bytes,
+    when,
+    place,
+    lat,
+    lon,
+    command_id=None,
+    barcode=None,
+    buffer=None,
+    clip=None,
 ) -> Reply:
     conn, settings = deps.conn, deps.settings
     capture_id = command_id or uuid.uuid4().hex
@@ -151,6 +166,7 @@ def _handle(
             settings=settings,
             barcode=barcode,
             buffer=buffer,
+            has_clip=bool(clip) and mode_name == "note",
         )
         try:
             reply = mode.handle(ctx)
@@ -158,6 +174,13 @@ def _handle(
             conn.rollback()
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
         else:
+            if clip and mode_name == "note" and reply.data.get("saved"):
+                # Kept only because the wearer said "save that" (SPEC section 6).
+                stored = forget.store_clip(settings, capture_id, created, clip)
+                conn.execute(
+                    "UPDATE captures SET audio_path = ? WHERE id = ?",
+                    (stored.as_posix(), capture_id),
+                )
             if mode_name not in NO_HEADS_UP:
                 # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
                 news = brain_job.heads_up(conn)

@@ -28,6 +28,9 @@
   button { font: inherit; padding: 5px 10px; cursor: pointer; }
   .bar { height: 14px; background: var(--line); border-radius: 7px; overflow: hidden; }
   .bar div { height: 100%; background: var(--accent); }
+  audio { width: 100%; max-width: 420px; margin-top: 6px; }
+  select, input[type=number], input[type=text] { font: inherit; padding: 4px 6px; max-width: 100%; }
+  .warn-box { border: 1px solid #d97706; border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
   .bar.warn div { background: #d97706; } .bar.over div { background: #dc2626; }
 </style>
 </head>
@@ -35,7 +38,7 @@
 {% if not bare %}
 <nav>
   <strong>Sidekick</strong>
-  {% for href, label in [("/", "Timeline"), ("/receipts", "Receipts"), ("/inventory", "Inventory"), ("/care", "Plants & pets"), ("/reminders", "Reminders"), ("/usage", "Usage")] %}
+  {% for href, label in [("/", "Timeline"), ("/receipts", "Receipts"), ("/inventory", "Inventory"), ("/care", "Plants & pets"), ("/reminders", "Reminders"), ("/controls", "Controls"), ("/usage", "Usage")] %}
   <a href="{{ href }}" class="{{ 'here' if request.url.path == href }}">{{ label }}</a>
   {% endfor %}
   <form method="post" action="/logout"><button>Sign out</button></form>

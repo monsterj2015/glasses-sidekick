@@ -40,6 +40,7 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         photos,
         buffer=getattr(args, "heard", None),
         barcode=getattr(args, "barcode", None),
+        clip=Path(args.clip).read_bytes() if getattr(args, "clip", None) else None,
     )
     if args.json:
         print(json.dumps(reply.to_dict(), indent=2))
@@ -264,6 +265,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--photo")
     p.add_argument("--heard", help='what the phone heard just before; "save that" keeps it')
     p.add_argument("--barcode", help="a barcode the phone read, for price checks")
+    p.add_argument("--clip", help='an audio file to keep with "save that" (m4a, wav or caf)')
     p.add_argument("--json", action="store_true", help="print the raw reply")
     p.set_defaults(func=cmd_ingest)
 

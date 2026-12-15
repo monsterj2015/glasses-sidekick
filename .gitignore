@@ -43,3 +43,5 @@ ios/*.xcodeproj/
 
 # Audio samples written by `python -m sidekick voice say`
 *.wav
+*.m4a
+*.caf

@@ -1,4 +1,4 @@
-"""HTTP API for the phone: /v1/command, /v1/speak, /v1/voices, /v1/logs, /v1/status."""
+"""HTTP API for the phone: /v1/command, /v1/controls, /v1/speak, /v1/voices, /v1/logs and more."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, budget, forget
+from . import __version__, budget, controls, forget
 from .db import now_iso
 from .pipeline import Deps, handle_command, store_frame
 from .voice import Voice, label
@@ -83,7 +83,17 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         barcode: Annotated[str | None, Form()] = None,
         buffer: Annotated[str | None, Form(max_length=20000)] = None,
         images: Annotated[list[UploadFile] | None, File()] = None,
+        clip: Annotated[UploadFile | None, File()] = None,
     ) -> dict:
+        # `clip` is the audio behind "save that". It is stored for that command only, and is
+        # never sent on to Claude. (`audio` above is a different thing: "send reply audio back".)
+        sound = None
+        if clip is not None:
+            sound = clip.file.read(forget.MAX_CLIP_BYTES + 1)
+            if len(sound) > forget.MAX_CLIP_BYTES:
+                raise HTTPException(413, "Audio clip is larger than 8 MB")
+            if forget.audio_kind(sound) is None:
+                raise HTTPException(415, "The audio clip must be an m4a, wav or caf file")
         uploads = images or []
         if len(uploads) > MAX_IMAGES:
             raise HTTPException(413, f"At most {MAX_IMAGES} images per command")
@@ -95,6 +105,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             blobs.append(blob)
         if not transcript.strip() and not blobs:
             raise HTTPException(422, "Send a transcript, an image or both")
+        if len(buffer or "") > 20000:
+            raise HTTPException(413, "The transcript of the buffer is too long")
         try:
             reply = handle_command(
                 deps,
@@ -107,6 +119,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 command_id=id,
                 barcode=barcode,
                 buffer=buffer,
+                clip=sound,
             )
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
@@ -159,6 +172,36 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         if path is None:
             raise HTTPException(404, "No photo is stored for that capture")
         return FileResponse(path, media_type="image/jpeg")
+
+    @app.get("/v1/captures/{capture_id}/audio", dependencies=auth)
+    def capture_audio(capture_id: str) -> FileResponse:
+        """The clip kept by "save that", for the phone to play back."""
+        with deps.lock:
+            path = forget.audio_file(deps.conn, deps.settings, capture_id)
+        if path is None:
+            raise HTTPException(404, "No audio is stored for that capture")
+        return FileResponse(path, media_type=forget.AUDIO_TYPES[path.suffix.lstrip(".")])
+
+    # Silent controls: the mapping lives here so the phone and the dashboard edit the same one.
+    @app.get("/v1/controls", dependencies=auth)
+    def get_controls() -> dict:
+        with deps.lock:
+            return controls.bundle(deps.conn)
+
+    @app.put("/v1/controls", dependencies=auth)
+    def put_controls(mapping: dict[str, Any]) -> dict:
+        with deps.lock:
+            try:
+                controls.save(deps.conn, mapping)
+            except controls.ControlsError as e:
+                raise HTTPException(422, str(e)) from e
+            return controls.bundle(deps.conn)
+
+    @app.post("/v1/controls/reset", dependencies=auth)
+    def reset_controls() -> dict:
+        with deps.lock:
+            controls.reset(deps.conn)
+            return controls.bundle(deps.conn)
 
     @app.post("/v1/logs", dependencies=auth)
     def logs(batch: LogBatch) -> dict:

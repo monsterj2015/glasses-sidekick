@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS captures (
     mode        TEXT NOT NULL,
     transcript  TEXT NOT NULL,
     image_path  TEXT,                   -- relative to the data dir; NULL once deleted
+    audio_path  TEXT,                   -- a "save that" clip; NULL once deleted
     place       TEXT,
     lat         REAL,
     lon         REAL,
@@ -58,6 +59,13 @@ CREATE TABLE IF NOT EXISTS usage (
     cost_usd            REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS usage_ts ON usage (ts);
+
+-- Small settings documents, such as the silent-controls mapping
+CREATE TABLE IF NOT EXISTS settings_kv (
+    key         TEXT PRIMARY KEY,
+    value_json  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS logs (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -201,7 +209,8 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     conn.executescript(SCHEMA)
     # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves old tables as
     # they were, so add what is missing.
-    for table, column, kind in [("shopping_list", "capture_id", "TEXT")]:
+    added = [("shopping_list", "capture_id", "TEXT"), ("captures", "audio_path", "TEXT")]
+    for table, column, kind in added:
         have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
