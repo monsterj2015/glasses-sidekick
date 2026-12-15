@@ -1,8 +1,10 @@
-"""HTTP API for the phone: POST /v1/command, POST /v1/logs, GET /v1/status."""
+"""HTTP API for the phone: /v1/command, /v1/speak, /v1/voices, /v1/logs, /v1/status."""
 
 from __future__ import annotations
 
+import base64
 import json
+import logging
 import secrets
 from typing import Annotated, Any
 
@@ -12,6 +14,9 @@ from pydantic import BaseModel, Field
 from . import __version__, budget
 from .db import now_iso
 from .pipeline import Deps, handle_command
+from .voice import Voice, label
+
+log = logging.getLogger("sidekick")
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_IMAGES = 4
@@ -26,11 +31,17 @@ class LogEntry(BaseModel):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+class SpeakRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=600)
+    voice: str | None = None
+
+
 class LogBatch(BaseModel):
     entries: list[LogEntry] = Field(max_length=500)
 
 
-def create_app(deps: Deps) -> FastAPI:
+def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
+    """`speaker` makes reply audio. Without it replies carry text only and the phone speaks them."""
     app = FastAPI(title="Sidekick", version=__version__, docs_url=None, redoc_url=None)
 
     def require_token(authorization: Annotated[str | None, Header()] = None) -> None:
@@ -45,6 +56,17 @@ def create_app(deps: Deps) -> FastAPI:
 
     auth = [Depends(require_token)]
 
+    def audio_for(text: str, name: str | None) -> dict | None:
+        """Reply audio as base64 WAV, or None. A speech failure never fails the command."""
+        if speaker is None or not text.strip():
+            return None
+        try:
+            wav = speaker.speak(text, name or deps.settings.voice)
+        except Exception:
+            log.exception("Could not make reply audio")
+            return None
+        return {"format": "wav", "base64": base64.b64encode(wav).decode("ascii")}
+
     # Sync endpoints: FastAPI runs them in a thread pool, so a slow Claude call
     # does not block log uploads.
     @app.post("/v1/command", dependencies=auth)
@@ -55,6 +77,8 @@ def create_app(deps: Deps) -> FastAPI:
         place: Annotated[str | None, Form()] = None,
         lat: Annotated[float | None, Form()] = None,
         lon: Annotated[float | None, Form()] = None,
+        voice: Annotated[str | None, Form()] = None,
+        audio: Annotated[bool, Form()] = False,
         images: Annotated[list[UploadFile] | None, File()] = None,
     ) -> dict:
         uploads = images or []
@@ -74,7 +98,30 @@ def create_app(deps: Deps) -> FastAPI:
             )
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
-        return reply.to_dict()
+        body = reply.to_dict()
+        # Audio is made per request and never stored.
+        body["audio"] = audio_for(reply.speech, voice) if audio else None
+        return body
+
+    @app.post("/v1/speak", dependencies=auth)
+    def speak(req: SpeakRequest) -> dict:
+        """Audio for a fixed phrase such as "On it", which the phone keeps."""
+        made = audio_for(req.text, req.voice)
+        if made is None:
+            raise HTTPException(503, "Reply audio is not set up on the backend")
+        return {"audio": made}
+
+    @app.get("/v1/voices", dependencies=auth)
+    def voices() -> dict:
+        if speaker is None:
+            return {"available": False, "default": None, "voices": []}
+        names = speaker.voices()
+        default = deps.settings.voice if deps.settings.voice in names else names[0]
+        return {
+            "available": True,
+            "default": default,
+            "voices": [{"id": n, "label": label(n)} for n in names],
+        }
 
     @app.post("/v1/logs", dependencies=auth)
     def logs(batch: LogBatch) -> dict:

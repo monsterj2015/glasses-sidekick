@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import UIKit
 import MWDATMockDevice
 
 /// Simulated glasses from Meta's MockDeviceKit. The photo travels the same DAT path that
@@ -14,6 +15,13 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
   private var device: MockGlasses?
   /// A photo picked in Settings to be "what the glasses see". Nil means the bundled receipt.
   @Published private(set) var customPhoto: URL?
+  /// When on, the mock "sees" through the phone's back camera instead of a still picture.
+  @Published var liveCamera = UserDefaults.standard.bool(forKey: "mockLiveCamera") {
+    didSet {
+      UserDefaults.standard.set(liveCamera, forKey: "mockLiveCamera")
+      Task { await configure() }
+    }
+  }
 
   init(camera: GlassesCamera, drivenByTest: Bool) {
     self.camera = camera
@@ -23,14 +31,14 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
   func setCustomPhoto(_ data: Data?) {
     guard let data else {
       customPhoto = nil
-      applyPhoto()
+      Task { await configure() }
       return
     }
     let url = FileManager.default.temporaryDirectory.appendingPathComponent("mock_photo.jpg")
     do {
       try data.write(to: url, options: .atomic)
       customPhoto = url
-      applyPhoto()
+      Task { await configure() }
     } catch {
       Log.error("mock", "custom_photo_failed", error.localizedDescription)
     }
@@ -62,28 +70,45 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
       } catch {
         throw CaptureError.failed("Couldn't pair the mock glasses. \(error.localizedDescription)")
       }
-      await applyFeed()
-      applyPhoto()
+      await configure()
     }
   }
 
-  /// The stream needs a video feed: the phone's back camera, or a bundled clip without one.
-  private func applyFeed() async {
+  /// Tells the mock what it sees. A still picture (the sample receipt or a chosen photo) is
+  /// played as a video clip, because a captured photo is only the still when the feed is a file:
+  /// with the phone camera as the feed, MockDeviceKit hands back a live camera frame instead.
+  private func configure() async {
     guard let device else { return }
-    if AVCaptureDevice.default(for: .video) != nil, await AVCaptureDevice.requestAccess(for: .video) {
-      device.services.camera.setCameraFeed(cameraFacing: .back)
-      Log.info("mock", "feed", "phone back camera")
-    } else if let clip = Bundle.main.url(forResource: "plant", withExtension: "mp4") {
-      device.services.camera.setCameraFeed(fileURL: clip)
-      Log.info("mock", "feed", "bundled clip")
-    } else {
-      Log.error("mock", "feed", "no camera and no bundled clip")
+    let camera = device.services.camera
+    if liveCamera {
+      if AVCaptureDevice.default(for: .video) != nil, await AVCaptureDevice.requestAccess(for: .video) {
+        camera.setCameraFeed(cameraFacing: .back)
+        Log.info("mock", "feed", "phone back camera, live")
+        return
+      }
+      Log.error("mock", "feed", "No camera access, so the still picture is used instead.")
     }
-  }
-
-  private func applyPhoto() {
-    guard let device, let url = customPhoto ?? TestImageSource.bundledReceipt else { return }
-    device.services.camera.setCapturedImage(fileURL: url)
-    Log.info("mock", "captured_image", url.lastPathComponent)
+    guard let still = customPhoto ?? TestImageSource.bundledReceipt else {
+      Log.error("mock", "feed", "no picture to show")
+      return
+    }
+    let clip = FileManager.default.temporaryDirectory.appendingPathComponent("mock_feed.mp4")
+    do {
+      guard let image = UIImage(contentsOfFile: still.path) else {
+        throw CaptureError.failed("The picture can't be read.")
+      }
+      try await MockClip.make(from: image, at: clip)
+      camera.setCameraFeed(fileURL: clip)
+      Log.info("mock", "feed", "clip of \(still.lastPathComponent)")
+    } catch {
+      // Without a file feed the photo would be a camera frame, so say so instead of hiding it.
+      Log.error("mock", "feed_failed", error.localizedDescription)
+      if let bundled = Bundle.main.url(forResource: "plant", withExtension: "mp4") {
+        camera.setCameraFeed(fileURL: bundled)
+        Log.info("mock", "feed", "bundled clip")
+      }
+    }
+    camera.setCapturedImage(fileURL: still)
+    Log.info("mock", "captured_image", still.lastPathComponent)
   }
 }

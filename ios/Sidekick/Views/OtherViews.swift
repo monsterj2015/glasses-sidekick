@@ -96,20 +96,44 @@ struct SettingsView: View {
   @ObservedObject var mock: MockGlassesSource
   @ObservedObject private var logger = RemoteLogger.shared
   @State private var picked: PhotosPickerItem?
+  @State private var voiceMessage: String?
 
   var body: some View {
     NavigationStack {
       Form {
         BackendForm()
         Section {
-          PhotosPicker("Choose what the mock glasses see", selection: $picked, matching: .images)
-          if mock.customPhoto != nil {
-            Button("Use the built-in sample receipt") { mock.setCustomPhoto(nil) }
+          if model.voices.isEmpty {
+            Text("The backend has no voice set up, so the phone's own voice is used.")
+              .foregroundStyle(.secondary)
+          } else {
+            Picker("Voice", selection: $model.voiceID) {
+              Text("Backend default").tag("")
+              ForEach(model.voices) { Text($0.label).tag($0.id) }
+            }
+            .accessibilityIdentifier("voice_picker")
+            Button("Play a sample") {
+              Task { voiceMessage = await model.playVoiceSample() }
+            }
+          }
+          LabeledContent("Offline voice", value: model.builtInVoiceName)
+        } header: {
+          Text("Voice")
+        } footer: {
+          Text(voiceMessage ?? "Replies are spoken by the backend. Offline, the phone uses its best installed US English voice; Premium and Enhanced voices are a free download in the iPhone's Settings under Accessibility, in the spoken content voices list.")
+        }
+        Section {
+          Toggle("See through the phone's camera", isOn: $mock.liveCamera)
+          if !mock.liveCamera {
+            PhotosPicker("Choose what the mock glasses see", selection: $picked, matching: .images)
+            if mock.customPhoto != nil {
+              Button("Use the built-in sample receipt") { mock.setCustomPhoto(nil) }
+            }
           }
         } header: {
           Text("Mock glasses")
         } footer: {
-          Text(mock.customPhoto == nil ? "Using the built-in sample receipt." : "Using your chosen photo.")
+          Text(mock.liveCamera ? "Photos are whatever the phone's back camera sees." : (mock.customPhoto == nil ? "Photos are the built-in sample receipt." : "Photos are your chosen picture."))
         }
         Section("Log (newest first)") {
           ForEach(Array(logger.recent.reversed().prefix(60).enumerated()), id: \.offset) { _, entry in

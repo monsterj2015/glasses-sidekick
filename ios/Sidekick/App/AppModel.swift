@@ -24,6 +24,8 @@ struct LaunchOptions {
   var source: SourceKind?
   var mockPortFile: String?
   var command: String?
+  /// The app pairs and sets up the mock glasses itself, as it does on a real phone.
+  var mockSelf = false
 
   static func fromProcess() -> LaunchOptions {
     let info = ProcessInfo.processInfo
@@ -34,7 +36,8 @@ struct LaunchOptions {
       token: env["SIDEKICK_TOKEN"],
       source: env["SIDEKICK_SOURCE"].flatMap(SourceKind.init(rawValue:)),
       mockPortFile: env["MWDAT_TEST_SERVER_PORT_FILE"],
-      command: env["SIDEKICK_COMMAND"])
+      command: env["SIDEKICK_COMMAND"],
+      mockSelf: env["SIDEKICK_MOCK_SELF"] == "1")
   }
 }
 
@@ -51,6 +54,17 @@ final class AppModel: ObservableObject {
   @Published private(set) var backendStatus: BackendStatus?
   @Published private(set) var lastError: String?
   @Published var attachPhoto = true
+  /// Voices the backend can speak with. Empty when it has no voice set up.
+  @Published private(set) var voices: [VoiceList.Option] = []
+  /// The chosen backend voice. Empty means the backend's default.
+  @Published var voiceID: String = UserDefaults.standard.string(forKey: "voice") ?? "" {
+    didSet {
+      UserDefaults.standard.set(voiceID, forKey: "voice")
+      speaker.voice = voiceID.isEmpty ? defaultVoice : voiceID
+      Task { await fetchPhrases() }
+    }
+  }
+  private var defaultVoice = ""
 
   let glasses: GlassesCamera
   let mockSource: MockGlassesSource
@@ -63,6 +77,7 @@ final class AppModel: ObservableObject {
   private let options: LaunchOptions
   private var timer: Timer?
   private var draining = false
+  private var talkStart: Task<Bool, Never>?
 
   /// Text to put in the command field at launch. Only UI tests set it.
   var prefill: String { options.command ?? "" }
@@ -95,7 +110,7 @@ final class AppModel: ObservableObject {
       }
     }
     glasses = GlassesCamera(wearables: Wearables.shared)
-    mockSource = MockGlassesSource(camera: glasses, drivenByTest: options.uiTesting)
+    mockSource = MockGlassesSource(camera: glasses, drivenByTest: options.uiTesting && !options.mockSelf)
 
     let saved = UserDefaults.standard.string(forKey: "source").flatMap(SourceKind.init(rawValue:))
     selectedSource = options.source ?? saved ?? .mockGlasses
@@ -155,9 +170,47 @@ final class AppModel: ObservableObject {
     } catch {
       backendOK = false
     }
-    if backendOK == true { await drainQueue() }
+    if backendOK == true {
+      await loadVoices()
+      await drainQueue()
+    }
     await RemoteLogger.shared.flush()
   }
+
+  /// Asks the backend which voices it has, then keeps audio for the app's own phrases.
+  private func loadVoices() async {
+    guard let client, let list = try? await client.voices() else { return }
+    voices = list.available ? list.voices : []
+    defaultVoice = list.default ?? ""
+    if !voiceID.isEmpty, !voices.contains(where: { $0.id == voiceID }) {
+      voiceID = ""
+    }
+    speaker.voice = list.available ? (voiceID.isEmpty ? defaultVoice : voiceID) : ""
+    await fetchPhrases()
+  }
+
+  private func fetchPhrases() async {
+    let voice = speaker.voice
+    guard let client, !voice.isEmpty else { return }
+    for phrase in Speaker.stockPhrases where PhraseCache.load(phrase, voice: voice) == nil {
+      guard let wav = try? await client.speak(phrase, voice: voice) else { return }
+      PhraseCache.store(wav, text: phrase, voice: voice)
+    }
+  }
+
+  /// Plays a short sample of the chosen voice. Returns a message if it couldn't.
+  func playVoiceSample() async -> String? {
+    guard let client else { return "The backend isn't set up yet." }
+    do {
+      let wav = try await client.speak("Hi, I'm Sidekick. This is how I sound.", voice: speaker.voice)
+      speaker.play(wav, text: "")
+      return nil
+    } catch {
+      return error.localizedDescription
+    }
+  }
+
+  var builtInVoiceName: String { Speaker.builtInVoiceName }
 
   private func source(for kind: SourceKind) -> CaptureSource {
     switch kind {
@@ -181,7 +234,7 @@ final class AppModel: ObservableObject {
       $0.display = message
     }
     Log.error("command", event, message, ["id": id])
-    speaker.say(message)
+    speaker.play(nil, text: message)
   }
 
   /// A full command: acknowledge, take the photo, blur faces, send, speak the reply.
@@ -219,7 +272,8 @@ final class AppModel: ObservableObject {
       return
     }
     do {
-      let reply = try await client.sendCommand(command, jpeg: jpeg)
+      let reply = try await client.sendCommand(
+        command, jpeg: jpeg, voice: speaker.voice.isEmpty ? nil : speaker.voice)
       queue.remove(command.id)
       queued = queue.pending().count
       backendOK = true
@@ -233,7 +287,7 @@ final class AppModel: ObservableObject {
         $0.cost = reply.data.cost_usd
       }
       Log.info("command", "reply", reply.speech, ["id": command.id, "mode": reply.data.mode ?? ""])
-      if speak { speaker.say(reply.speech) }
+      if speak { speaker.play(reply.audio?.wav, text: reply.speech) }
     } catch let error as BackendError where error.shouldRetry {
       if case .unreachable = error { backendOK = false }
       keep(command, jpeg: jpeg, why: error.localizedDescription)
@@ -281,22 +335,37 @@ final class AppModel: ObservableObject {
   // MARK: - Push to talk
 
   func talkPressed() {
-    guard !talk.isListening, !busy else { return }
-    Task {
+    guard talkStart == nil, !talk.isListening, !busy else { return }
+    speaker.stop()
+    lastError = nil
+    talkStart = Task {
       do {
         try await talk.start()
+        return true
       } catch {
         lastError = error.localizedDescription
         Log.error("talk", "start_failed", error.localizedDescription)
+        return false
       }
     }
   }
 
   func talkReleased() {
+    guard let start = talkStart else { return }
     Task {
+      // Starting the microphone takes a moment, longest on the first use. Wait for it before
+      // stopping, so a quick release can never leave the microphone running.
+      let started = await start.value
       let heard = await talk.stop()
-      // Only the words are kept. An empty result is dropped without sending anything.
-      guard !heard.isEmpty else { return }
+      talkStart = nil
+      guard started else { return }
+      // Only the words are kept. Nothing heard means nothing is sent.
+      guard !heard.isEmpty else {
+        lastError = "I didn't catch that. Keep holding the button while you speak."
+        Log.info("talk", "nothing_heard")
+        return
+      }
+      Log.info("talk", "heard", "\(heard.count) characters")
       await send(heard)
     }
   }

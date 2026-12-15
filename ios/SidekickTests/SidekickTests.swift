@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import XCTest
 
@@ -124,5 +125,38 @@ final class SidekickTests: XCTestCase {
 
   func testUnreadablePhotoIsRefused() {
     XCTAssertThrowsError(try FaceBlur.process(Data("not an image".utf8)))
+  }
+
+  func testReplyAudioDecodesToWavBytes() throws {
+    let json = #"{"speech":"Hi","display":"Hi","data":{},"audio":{"format":"wav","base64":"UklGRg=="}}"#
+    let reply = try JSONDecoder().decode(CommandReply.self, from: Data(json.utf8))
+    XCTAssertEqual(reply.audio?.wav, Data("RIFF".utf8))
+    let silent = #"{"speech":"Hi","display":"Hi","data":{},"audio":null}"#
+    XCTAssertNil(try JSONDecoder().decode(CommandReply.self, from: Data(silent.utf8)).audio)
+  }
+
+  func testVoiceListDecodes() throws {
+    let json = #"{"available":true,"default":"af_heart","voices":[{"id":"af_heart","label":"Heart (US, female)"}]}"#
+    let list = try JSONDecoder().decode(VoiceList.self, from: Data(json.utf8))
+    XCTAssertEqual(list.default, "af_heart")
+    XCTAssertEqual(list.voices.first?.label, "Heart (US, female)")
+  }
+
+  func testPhraseFileNamesAreStableAndPerVoice() {
+    XCTAssertEqual(PhraseCache.fileName("On it", voice: "af_heart"), PhraseCache.fileName("On it", voice: "af_heart"))
+    XCTAssertNotEqual(PhraseCache.fileName("On it", voice: "af_heart"), PhraseCache.fileName("On it", voice: "bm_george"))
+    XCTAssertNil(PhraseCache.load("On it", voice: ""))
+  }
+
+  func testMockClipIsWrittenAsAPlayableVideo() async throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent("clip-\(UUID().uuidString).mp4")
+    defer { try? FileManager.default.removeItem(at: url) }
+    let picture = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 400)).image { context in
+      UIColor.white.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 300, height: 400))
+    }
+    try await MockClip.make(from: picture, at: url)
+    let duration = try await AVURLAsset(url: url).load(.duration)
+    XCTAssertEqual(duration.seconds, Double(MockClip.seconds), accuracy: 0.5)
   }
 }

@@ -45,6 +45,7 @@ class Settings:
     # Long edge in pixels sent to Claude. Larger keeps small receipt print readable.
     quick_image_px: int = 1024
     detail_image_px: int = 1568
+    voice: str = "af_heart"  # Kokoro voice used when the phone doesn't ask for one
     prices: dict[str, Price] = field(default_factory=lambda: dict(DEFAULT_PRICES))
 
     @property
@@ -54,6 +55,10 @@ class Settings:
     @property
     def images_dir(self) -> Path:
         return self.data_dir / "images"
+
+    @property
+    def voice_dir(self) -> Path:
+        return self.data_dir / "voice"
 
     def model_for(self, tier: str) -> str:
         return self.smart_model if tier == "smart" else self.fast_model
@@ -72,6 +77,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         fast_model=os.environ.get("SIDEKICK_FAST_MODEL", defaults.fast_model),
         smart_model=os.environ.get("SIDEKICK_SMART_MODEL", defaults.smart_model),
         data_dir=Path(data_dir) if data_dir else defaults.data_dir,
+        voice=os.environ.get("SIDEKICK_VOICE", defaults.voice),
         image_retention_days=int(
             os.environ.get("SIDEKICK_IMAGE_RETENTION_DAYS", defaults.image_retention_days)
         ),

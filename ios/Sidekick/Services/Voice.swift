@@ -1,19 +1,97 @@
 import AVFoundation
 import Speech
 
-/// Speaks replies. Phase 2 uses the phone speaker; routing to the glasses comes in Phase 3.
+/// Plays replies. The backend makes the audio (Kokoro, on the PC); when there is none,
+/// for example offline, the phone's own best voice speaks the text instead.
+/// Sound comes from the phone speaker for now; routing to the glasses comes in Phase 3.
 @MainActor
 final class Speaker {
-  private let synth = AVSpeechSynthesizer()
+  /// Phrases the app says on its own. Their audio is fetched once per voice and kept.
+  static let stockPhrases = ["On it", "I can't reach the backend. I'll send it when I can."]
 
-  func say(_ text: String) {
-    guard !text.isEmpty else { return }
+  private let synth = AVSpeechSynthesizer()
+  private var player: AVAudioPlayer?
+  /// The backend voice in use, which names the folder of kept phrases.
+  var voice = ""
+
+  /// The best US English voice on this phone: Premium, then Enhanced, then the system default.
+  /// Better voices are a free download in the iPhone's Settings.
+  static func bestBuiltInVoice() -> AVSpeechSynthesisVoice? {
+    func rank(_ voice: AVSpeechSynthesisVoice) -> Int {
+      switch voice.quality {
+      case .premium: return 2
+      case .enhanced: return 1
+      default: return 0
+      }
+    }
+    let best = AVSpeechSynthesisVoice.speechVoices()
+      .filter { $0.language == "en-US" && rank($0) > 0 }
+      .max { rank($0) < rank($1) }
+    return best ?? AVSpeechSynthesisVoice(language: "en-US")
+  }
+
+  static var builtInVoiceName: String {
+    guard let voice = bestBuiltInVoice() else { return "none" }
+    switch voice.quality {
+    case .premium: return "\(voice.name) (Premium)"
+    case .enhanced: return "\(voice.name) (Enhanced)"
+    default: return "\(voice.name) (standard)"
+    }
+  }
+
+  private func activate() {
     let session = AVAudioSession.sharedInstance()
     try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
     try? session.setActive(true)
+  }
+
+  func stop() {
+    player?.stop()
+    player = nil
+    if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+  }
+
+  /// Plays the backend's audio, or speaks the text with the phone's voice when there is none.
+  func play(_ wav: Data?, text: String) {
+    stop()
+    activate()
+    if let wav, let made = try? AVAudioPlayer(data: wav), made.play() {
+      player = made
+      return
+    }
+    guard !text.isEmpty else { return }
     let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+    utterance.voice = Self.bestBuiltInVoice()
     synth.speak(utterance)
+  }
+
+  /// Says something the app decided on its own, using kept backend audio if there is any.
+  func say(_ text: String) {
+    play(PhraseCache.load(text, voice: voice), text: text)
+  }
+}
+
+/// Backend-made audio for the app's own fixed phrases, kept on disk per voice.
+enum PhraseCache {
+  private static var folder: URL {
+    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("phrases")
+  }
+
+  /// A file name that is the same on every launch (Swift's own hashes are not).
+  static func fileName(_ text: String, voice: String) -> String {
+    var hash: UInt64 = 5381
+    for byte in "\(voice)|\(text)".utf8 { hash = (hash &* 33) ^ UInt64(byte) }
+    return String(hash, radix: 16) + ".wav"
+  }
+
+  static func load(_ text: String, voice: String) -> Data? {
+    guard !voice.isEmpty else { return nil }
+    return try? Data(contentsOf: folder.appendingPathComponent(fileName(text, voice: voice)))
+  }
+
+  static func store(_ wav: Data, text: String, voice: String) {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try? wav.write(to: folder.appendingPathComponent(fileName(text, voice: voice)), options: .atomic)
   }
 }
 
@@ -94,6 +172,7 @@ final class PushToTalk: ObservableObject {
     task = nil
     request = nil
     isListening = false
+    partial = ""
     return latest.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }

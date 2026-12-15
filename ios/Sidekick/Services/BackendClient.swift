@@ -32,9 +32,30 @@ struct CommandReply: Codable, Equatable {
     var replayed: Bool?
   }
 
+  /// Spoken reply made by the backend. Absent when the backend has no voice set up.
+  struct Audio: Codable, Equatable {
+    var format: String
+    var base64: String
+
+    var wav: Data? { format == "wav" ? Data(base64Encoded: base64) : nil }
+  }
+
   var speech: String
   var display: String
   var data: Info
+  var audio: Audio?
+}
+
+/// The voices the backend can speak with.
+struct VoiceList: Codable, Equatable {
+  struct Option: Codable, Equatable, Identifiable {
+    var id: String
+    var label: String
+  }
+
+  var available: Bool
+  var `default`: String?
+  var voices: [Option]
 }
 
 struct BackendStatus: Codable, Equatable {
@@ -140,16 +161,41 @@ struct BackendClient {
   }
 
   /// POST /v1/command. The id makes a retry safe: the backend never runs one id twice.
-  func sendCommand(_ command: PendingCommand, jpeg: Data?) async throws -> CommandReply {
+  func sendCommand(_ command: PendingCommand, jpeg: Data?, voice: String? = nil) async throws -> CommandReply {
     let boundary = "sidekick-\(UUID().uuidString)"
     var req = request("v1/command", method: "POST", timeout: 45)
     req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    var fields: [(String, String)] = [
+      ("id", command.id), ("transcript", command.transcript), ("time", command.time), ("audio", "true"),
+    ]
+    if let voice { fields.append(("voice", voice)) }
     req.httpBody = Self.multipartBody(
-      fields: [("id", command.id), ("transcript", command.transcript), ("time", command.time)],
+      fields: fields,
       jpeg: jpeg,
       boundary: boundary)
     let data = try await send(req)
     return try JSONDecoder().decode(CommandReply.self, from: data)
+  }
+
+  func voices() async throws -> VoiceList {
+    let data = try await send(request("v1/voices", method: "GET", timeout: 10))
+    return try JSONDecoder().decode(VoiceList.self, from: data)
+  }
+
+  /// Audio for a fixed phrase, in the chosen voice.
+  func speak(_ text: String, voice: String?) async throws -> Data {
+    struct Body: Encodable {
+      var text: String
+      var voice: String?
+    }
+    struct Answer: Decodable { var audio: CommandReply.Audio }
+    var req = request("v1/speak", method: "POST", timeout: 30)
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = try JSONEncoder().encode(Body(text: text, voice: voice))
+    let data = try await send(req)
+    let answer = try JSONDecoder().decode(Answer.self, from: data)
+    guard let wav = answer.audio.wav else { throw BackendError.server(0) }
+    return wav
   }
 
   func sendLogs(_ entries: [LogEntry]) async throws {

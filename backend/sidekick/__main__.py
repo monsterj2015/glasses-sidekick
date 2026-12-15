@@ -1,4 +1,4 @@
-"""Command line: python -m sidekick <ingest | serve | logs | eval>."""
+"""Command line: python -m sidekick <ingest | serve | logs | eval | voice>."""
 
 from __future__ import annotations
 
@@ -59,10 +59,55 @@ def cmd_serve(args: argparse.Namespace) -> int:
         from .pipeline import build_deps
 
         print("FAKE MODE: replies are canned, Claude is never called. For tests only.")
+        from .voice import FakeVoice
+
         deps = build_deps(settings, FakeBackend(responder=demo_responder))
+        speaker = FakeVoice()
     else:
         deps = _real_deps(settings, check_models=True)
-    uvicorn.run(create_app(deps), host=args.host, port=args.port)
+        speaker = _load_voice(settings)
+    uvicorn.run(create_app(deps, speaker), host=args.host, port=args.port)
+    return 0
+
+
+def _load_voice(settings: Settings):
+    """Kokoro if it is installed and its model files are there; otherwise None, with a hint."""
+    from .voice import KokoroVoice
+
+    voice = KokoroVoice(settings.voice_dir, settings.voice)
+    if not voice.ready():
+        print(
+            "Reply audio is off, so the phone will use its built-in voice. "
+            "To turn it on: python -m sidekick voice setup"
+        )
+        return None
+    voice.voices()  # load the model now so the first reply isn't slow
+    print(f"Reply audio: Kokoro, default voice {voice.pick(None)}")
+    return voice
+
+
+def cmd_voice(args: argparse.Namespace) -> int:
+    from .voice import KokoroVoice, download_models, label
+
+    settings = load_settings()
+    voice = KokoroVoice(settings.voice_dir, settings.voice)
+    if args.action == "setup":
+        if not voice.installed():
+            print('First run: .venv\\Scripts\\python -m pip install -e "backend[voice]"')
+            return 2
+        download_models(settings.voice_dir)
+        print(f"Ready. Default voice: {voice.pick(None)}. Restart `serve` to use it.")
+        return 0
+    if not voice.ready():
+        print("Reply audio is not set up. Run: python -m sidekick voice setup", file=sys.stderr)
+        return 2
+    if args.action == "list":
+        for name in voice.voices():
+            print(f"{name:14} {label(name)}")
+        return 0
+    out = Path(args.out)
+    out.write_bytes(voice.speak(args.text or "Hi, I'm Sidekick.", args.voice))
+    print(f"Wrote {out}")
     return 0
 
 
@@ -147,6 +192,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("what", choices=["receipts"])
     p.add_argument("--dir", help="folder with receipt images and expected.json")
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("voice", help="reply audio made on this PC with Kokoro")
+    p.add_argument("action", choices=["setup", "list", "say"])
+    p.add_argument("text", nargs="?", help="what to say (for `say`)")
+    p.add_argument("--voice", help="voice ID from `voice list`")
+    p.add_argument("--out", default="voice-sample.wav", help="where `say` writes the audio")
+    p.set_defaults(func=cmd_voice)
 
     args = parser.parse_args(argv)
     return args.func(args)

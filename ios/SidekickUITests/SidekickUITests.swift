@@ -26,7 +26,8 @@ final class SidekickUITests: XCTestCase {
     app.terminate()
   }
 
-  private func launch(source: String, backend: String = "http://localhost:8787") async {
+  private func launch(source: String, backend: String = "http://localhost:8787", mockSelf: Bool = false) async {
+    if mockSelf { app.launchEnvironment["SIDEKICK_MOCK_SELF"] = "1" }
     // The command is pre-filled so the test does not depend on the simulator's keyboard.
     app.launchEnvironment["SIDEKICK_COMMAND"] = "log this receipt"
     app.launchArguments = ["--ui-testing"]
@@ -86,6 +87,21 @@ final class SidekickUITests: XCTestCase {
     send()
     allowLocalNetworkIfAsked()
     assertReceiptSaved(timeout: 120)
+  }
+
+  /// The way it runs on a real phone: the app pairs the mock itself and feeds it a clip it
+  /// makes from the sample receipt, so the photo is the receipt and not a camera frame.
+  func testMockGlassesSetUpByTheAppLogTheReceipt() async throws {
+    await launch(source: "mockGlasses", mockSelf: true)
+    send()
+    allowLocalNetworkIfAsked()
+    assertReceiptSaved(timeout: 120)
+  }
+
+  func testSettingsListsTheBackendVoices() async throws {
+    await launch(source: "testImage")
+    app.tabBars.buttons["Settings"].tap()
+    XCTAssertTrue(anyElement(containing: "Backend default").waitForExistence(timeout: 20), "The voice picker should appear")
   }
 
   func testUnreachableBackendQueuesTheCommand() async throws {

@@ -45,7 +45,8 @@ def test_command_with_a_photo(client, fake, photo):
     )
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"speech", "display", "data"}
+    assert set(body) == {"speech", "display", "data", "audio"}
+    assert body["audio"] is None
     assert body["speech"] == "$23.41 at Walmart, groceries. Saved."
 
 

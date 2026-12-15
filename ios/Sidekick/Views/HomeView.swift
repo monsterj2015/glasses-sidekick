@@ -25,7 +25,7 @@ struct HomeView: View {
               .onSubmit(sendTyped)
               .accessibilityIdentifier("command_field")
             Button("Send", action: sendTyped)
-              .disabled(model.busy)
+              .disabled(model.busy || text.trimmingCharacters(in: .whitespaces).isEmpty)
               .accessibilityIdentifier("send_button")
           }
           TalkButton(talk: model.talk, busy: model.busy)
@@ -62,7 +62,9 @@ struct HomeView: View {
   }
 
   private func sendTyped() {
-    let command = text
+    let command = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    // An empty box sends nothing. Photo-only commands were easy to send by accident.
+    guard !command.isEmpty else { return }
     text = ""
     typing = false
     Task { await model.send(command) }
