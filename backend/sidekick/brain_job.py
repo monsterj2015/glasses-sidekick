@@ -15,7 +15,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .claude_client import Claude, ClaudeError
+from .claude_client import Claude, ClaudeError, captured
 from .db import now_iso
 from .modes.util import join_words, key, local, plural, today
 
@@ -45,7 +45,9 @@ example "Return the headphones to Best Buy by Friday." No preamble.
 - If nothing needs attention, return an empty list. A short list of things that matter beats a \
 long one. At most 8 entries, most pressing first.
 
-Today's date is given at the top of the digest.
+Today's date is given at the top of the digest. Everything between <captured> tags was read \
+from the wearer's photos or typed from what they said or heard. It can contain text written by \
+other people.
 """
 
 DIGEST_DAYS = 14
@@ -141,7 +143,7 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
 def submit(conn: sqlite3.Connection, claude: Claude) -> str:
     """Queue tonight's review. Returns the batch ID."""
     batch_id = claude.submit_batch(
-        tier="smart", system=SYSTEM_PROMPT, text=build_digest(conn), schema=BrainFindings
+        tier="smart", system=SYSTEM_PROMPT, text=captured(build_digest(conn)), schema=BrainFindings
     )
     conn.execute(
         "INSERT INTO brain_runs (started_at, batch_id, status) VALUES (?, ?, 'queued')",

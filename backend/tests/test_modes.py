@@ -9,6 +9,7 @@ import pytest
 
 from sidekick import brain_job, forget
 from sidekick.brain_job import BrainFindings, Finding
+from sidekick.claude_client import guarded
 from sidekick.modes.compare import Offer, PriceReport
 from sidekick.modes.find import Spot
 from sidekick.modes.games import GameTurn
@@ -198,6 +199,7 @@ def test_compare_reports_the_best_of_several_priced_sources(deps, fake, photo):
             note=None,
         ),
     ]
+    fake.sources = ("https://www.a.example/p/1", "https://b.example/", "https://c.example/x")
     r = say(deps, "is this a good price?", photo, barcode="012345678905")
     assert r.speech.startswith("Best price: $3.79 at Shop B, 21c/oz.")
     assert "$0.70 under the shelf price" in r.speech
@@ -420,7 +422,8 @@ def test_nightly_review_goes_through_a_batch_and_surfaces_all_three(deps, fake, 
     batch_id = brain_job.submit(deps.conn, deps.claude)
     sent = fake.batches[batch_id]
     assert sent.model == deps.settings.smart_model and sent.schema is BrainFindings
-    assert sent.system == brain_job.SYSTEM_PROMPT and "lab report" in sent.text
+    assert sent.system == guarded(brain_job.SYSTEM_PROMPT) and "lab report" in sent.text
+    assert sent.text.startswith("<captured>") and sent.text.endswith("</captured>")
     assert brain_job.collect(deps.conn, deps.claude) is None  # still processing
 
     fake.batches_done = True

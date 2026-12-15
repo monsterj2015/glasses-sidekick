@@ -8,12 +8,13 @@ Tailscale. Sign-in uses the same bearer token, kept in a cookie.
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import secrets
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
@@ -44,9 +45,42 @@ templates.env.filters["when"] = _when
 templates.env.filters["usd"] = lambda x: f"${x:,.4f}" if x < 1 else f"${x:,.2f}"
 
 
-def _session_value(token: str) -> str:
-    # The cookie holds a hash, so the token itself is never stored in the browser.
-    return hashlib.sha256(f"sidekick-dashboard:{token}".encode()).hexdigest()
+SESSION_DAYS = 30
+# Sign-in tries allowed in LOGIN_WINDOW seconds before the form answers "wait".
+LOGIN_TRIES = 5
+LOGIN_WINDOW = 300
+
+
+def csv_text(value) -> str:
+    """A text cell that a spreadsheet will show, not run. A cell starting with = + - or @ is
+    a formula to Excel and Sheets, and merchant and item names come from photos of receipts."""
+    text = "" if value is None else str(value)
+    return "'" + text if text[:1] in ("=", "+", "-", "@", "\t", "\r") else text
+
+
+def is_https(request: Request) -> bool:
+    # `tailscale serve` terminates HTTPS and passes the request on as plain HTTP with this
+    # header. Opened directly on this PC (http://127.0.0.1) there is no HTTPS.
+    forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return request.url.scheme == "https" or forwarded == "https"
+
+
+def same_origin(request: Request) -> bool:
+    """True unless a browser says the request was sent from another site's page.
+
+    Browsers put the sending page's origin on every POST. Other clients (scripts, tests) send
+    none, and they are not what this guards against: they do not carry the browser's cookie.
+    """
+    origin = request.headers.get("origin") or request.headers.get("referer")
+    if not origin:
+        return True
+    try:
+        sender = urlsplit(origin).netloc.lower()
+    except ValueError:
+        return False
+    hosts = {request.headers.get("host", "").lower()}
+    hosts.add(request.headers.get("x-forwarded-host", "").split(",")[0].strip().lower())
+    return bool(sender) and sender in hosts
 
 
 def speed_report(conn, limit: int = 40) -> dict:
@@ -122,17 +156,17 @@ def receipts_csv(conn) -> str:
         ).fetchall()
         writer.writerow(
             [
-                r["date"] or "",
-                r["merchant"] or "",
-                r["category"] or "",
+                csv_text(r["date"]),
+                csv_text(r["merchant"]),
+                csv_text(r["category"]),
                 dollars(r["subtotal_cents"]),
                 dollars(r["tax_cents"]),
                 dollars(r["tip_cents"]),
                 dollars(r["total_cents"]),
-                r["payment_type"] or "",
-                r["card_last4"] or "",
-                r["return_by"] or "",
-                "; ".join(i["name"] for i in items),
+                csv_text(r["payment_type"]),
+                csv_text(r["card_last4"]),
+                csv_text(r["return_by"]),
+                csv_text("; ".join(i["name"] for i in items)),
                 r["created_at"],
                 r["capture_id"],
             ]
@@ -190,10 +224,16 @@ def create_dashboard(deps: Deps) -> APIRouter:
     router = APIRouter(include_in_schema=False)
     conn = deps.conn
 
+    # Signed-in browsers: a random ID each, kept here in memory, so restarting the server or
+    # signing out ends them. The cookie holds only that ID, never the token.
+    sessions: dict[str, float] = {}
+    failures: list[float] = []
+
     def signed_in(request: Request) -> None:
-        token = deps.settings.bearer_token
-        got = request.cookies.get(COOKIE, "")
-        if not token or not secrets.compare_digest(got, _session_value(token)):
+        if request.method == "POST" and not same_origin(request):
+            raise HTTPException(403, "This request came from another site's page.")
+        expires = sessions.get(request.cookies.get(COOKIE, ""))
+        if not deps.settings.bearer_token or expires is None or expires < time.time():
             # 303 so a rejected POST comes back as a GET of the sign-in page.
             raise HTTPException(303, headers={"Location": "/login"})
 
@@ -211,24 +251,45 @@ def create_dashboard(deps: Deps) -> APIRouter:
     def login_form(request: Request):
         return page(request, "login.html", error=None, bare=True)
 
+    def refuse(request: Request, error: str, status: int) -> HTMLResponse:
+        return templates.TemplateResponse(
+            request, "login.html", {"error": error, "bare": True}, status_code=status
+        )
+
     @router.post("/login")
     def login(request: Request, token: str = Form("")):
+        if not same_origin(request):
+            raise HTTPException(403, "This request came from another site's page.")
+        now = time.time()
+        failures[:] = [t for t in failures if now - t < LOGIN_WINDOW]
+        if len(failures) >= LOGIN_TRIES:
+            return refuse(request, "Too many tries. Wait five minutes and try again.", 429)
         expected = deps.settings.bearer_token
         if not expected or not secrets.compare_digest(token.strip().encode(), expected.encode()):
-            return templates.TemplateResponse(
-                request,
-                "login.html",
-                {"error": "That token doesn't match.", "bare": True},
-                status_code=401,
-            )
+            failures.append(now)
+            return refuse(request, "That token doesn't match.", 401)
+        for old in [key for key, expires in sessions.items() if expires < now]:
+            del sessions[old]
+        session_id = secrets.token_urlsafe(32)
+        sessions[session_id] = now + SESSION_DAYS * 86400
         response = RedirectResponse("/", status_code=303)
         response.set_cookie(
-            COOKIE, _session_value(expected), httponly=True, samesite="strict", max_age=30 * 86400
+            COOKIE,
+            session_id,
+            httponly=True,
+            samesite="strict",
+            # Over HTTPS (through `tailscale serve`) the cookie is never sent in the clear.
+            secure=is_https(request),
+            max_age=SESSION_DAYS * 86400,
         )
         return response
 
     @router.post("/logout")
-    def logout():
+    def logout(request: Request):
+        if not same_origin(request):
+            raise HTTPException(403, "This request came from another site's page.")
+        # Signing out ends the session on the server, not just in this browser.
+        sessions.pop(request.cookies.get(COOKIE, ""), None)
         response = RedirectResponse("/login", status_code=303)
         response.delete_cookie(COOKIE)
         return response

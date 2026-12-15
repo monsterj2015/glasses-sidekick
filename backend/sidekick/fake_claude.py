@@ -43,6 +43,8 @@ class FakeBackend:
     batches: dict[str, FakeCall] = field(default_factory=dict)
     # Set to False to make a batch look unfinished.
     batches_done: bool = True
+    # The pages a faked web search "returned". Price links must be on one of these sites.
+    sources: tuple[str, ...] = ("https://example.com/search",)
 
     def complete(
         self,
@@ -93,7 +95,8 @@ class FakeBackend:
             return answer
         if isinstance(answer, BaseModel):
             return ClaudeReply(model=model, usage=self.usage, parsed=answer)
-        return ClaudeReply(model=model, usage=self.usage, text=answer)
+        found = self.sources if call.web_search else ()
+        return ClaudeReply(model=model, usage=self.usage, text=answer, sources=found)
 
 
 _demo_counter = itertools.count()

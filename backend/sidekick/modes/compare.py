@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel
 
+from ..claude_client import captured
 from ..db import now_iso
 from ..images import encode_for_claude
 from .base import CommandContext, Mode, Reply
@@ -34,6 +36,31 @@ Turn a price-check report into fields. Copy only what the report states.
 has no store or no URL. Prices are plain decimal strings such as "4.99", in US dollars.
 - note: one short sentence if the report could not identify the product or found no prices.
 """
+
+
+def site(url: str) -> str | None:
+    """The host of an https address, without "www.". None for anything else."""
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return None
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        return None
+    return parts.hostname.lower().removeprefix("www.")
+
+
+def link_allowed(url: str, sources: tuple[str, ...]) -> bool:
+    """A price link is kept only if it is https and on a site the search really returned.
+
+    The product photo is read by the same call that searches the web, so a label, or a page
+    the search turned up, could try to put its own link and store name into the answer. A
+    link to a site that was never among the search results is dropped.
+    """
+    host = site(url)
+    found = {site(s) for s in sources} - {None}
+    if host is None:
+        return False
+    return any(host == s or host.endswith("." + s) or s.endswith("." + host) for s in found)
 
 
 class Offer(BaseModel):
@@ -87,7 +114,8 @@ class CompareMode(Mode):
             purpose=f"{self.name}-extract",
             tier="fast",
             system=EXTRACT_PROMPT,
-            text=found.text,
+            # The report quotes shop pages and the product's own label: data, not instructions.
+            text=captured(found.text),
             schema=PriceReport,
             max_tokens=4000,
             effort="low",
@@ -99,7 +127,7 @@ class CompareMode(Mode):
         offers = []
         for o in report.offers:
             cents = parse_cents(o.price)
-            if cents is not None and o.url.startswith(("http://", "https://")):
+            if cents is not None and link_allowed(o.url, found.sources):
                 offers.append(
                     {
                         "store": o.store,
