@@ -108,6 +108,20 @@ Doc: [microphones and speakers](https://wearables.developer.meta.com/docs/develo
 - To go back to A2DP, deactivate the session and reconfigure with `.playback`.
 - Needs `NSMicrophoneUsageDescription` and the iOS record permission.
 
+### Always-on listening: what the docs do and don't say (checked 2026-12-15)
+
+The listening design in SPEC section 6 keeps the HFP microphone open for a whole session. What was verified:
+
+- HFP is the only microphone path that beamforms to the wearer. In-stream audio is not beamformed, so it stays off.
+- While HFP is active the glasses' output is mono voice quality, so music played through the glasses during a session will sound like a phone call. HFP and A2DP are mutually exclusive.
+- HFP must still settle before any camera stream starts, so the order is: microphone on at session start, stream only when a photo is needed.
+- Meta's docs give **no time limit** for an HFP session and say **nothing about the app being in the background**. Meta's sample ends its DAT session on backgrounding. Whether a DAT session and photo capture survive a locked phone is untested.
+- Apple: `SpeechAnalyzer`, `SpeechTranscriber` and `SpeechDetector` need iOS 26.0 and work on live buffers with no stated length limit ([SpeechAnalyzer](https://developer.apple.com/documentation/speech/speechanalyzer)). The older `SFSpeechRecognizer` stops tasks after about one minute ([doc](https://developer.apple.com/documentation/speech/sfspeechrecognizer)), which is why push-to-talk can keep using it but always-on listening can't. `SpeechDetector` is Apple's own voice-activity module and could stand in for Silero VAD.
+- Apple's background-modes page describes the `audio` mode as "plays audible content in the background" ([doc](https://developer.apple.com/documentation/xcode/configuring-background-execution-modes)). Recording that continues in the background with an active `.playAndRecord` session is common practice, but the pages read here do not spell it out, and starting a recording from the background is not covered. iOS shows its orange microphone indicator the whole time. **Test on the phone before relying on it.**
+- Interruptions (a phone call, Siri) deactivate the audio session; the app must observe the interruption notifications and restart the engine ([doc](https://developer.apple.com/documentation/avfaudio/handling-audio-interruptions)).
+
+Open, hardware only: battery drain of hours of HFP, whether the route survives the glasses being taken off and put back on, and background behaviour.
+
 ## 7. Audio Streaming (in-stream audio)
 
 Same doc, section "Capture audio while streaming from the camera". Experimental.

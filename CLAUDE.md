@@ -19,6 +19,7 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m sidekick serve            # API on 127.0.0.1:8787
 .venv\Scripts\python -m sidekick logs --follow    # logs the app sent
 .venv\Scripts\python -m sidekick eval receipts    # real-model accuracy check, about 5 cents; never in CI
+.venv\Scripts\python -m sidekick voice setup      # one time: download the Kokoro speech model (340 MB)
 
 # Secret scan over every tracked file (the pre-commit hook scans staged changes)
 sh scripts/secret-scan.sh --all
@@ -43,8 +44,9 @@ If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\G
 
 - Never identify people or run face recognition. Blur faces on-device before an image is stored or uploaded.
 - Never interfere with the glasses' capture LED or other privacy indicators.
-- Act only on speech that follows a trigger or the wake word. Drop everything else at once; never store or upload it.
-- Auto-pause in the places listed in PRIVATE.md and on "pause".
+- Listening: mic on during a session, audio only in a rolling 2-minute RAM buffer on the phone. Kept only on "Sidekick, save that" (transcript saved) or a command. Never written to disk or uploaded otherwise.
+- Audio never goes to Claude or the backend; only on-device transcripts do. Act only on speech after the wake word or a trigger.
+- "Pause" turns the mic off until "resume". No auto-pause places.
 - Don't use in-stream Audio Streaming.
 - Raw images auto-delete after 30 days (configurable). "Forget that" and "forget today" delete captures.
 - The repo is PUBLIC: never commit secrets, tokens, `.env`, `PRIVATE.md`, `data/`, logs, photos or real receipts. Fixtures are synthetic or scrubbed.

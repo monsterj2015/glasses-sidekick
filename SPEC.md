@@ -9,7 +9,7 @@
 - In-app wake word: "Sidekick"
 - Backend host: my PC, reached from the phone over Tailscale
 - Monthly Claude API budget: $15
-- Personal details (phone model, auto-pause places, my PC's Tailscale name) live in PRIVATE.md, which is gitignored. Read it, but never copy its contents into tracked files.
+- Personal details (phone model, my PC's Tailscale name) live in PRIVATE.md, which is gitignored. Read it, but never copy its contents into tracked files.
 
 ## 1. How to work with me
 - I'm a finance student. Solid in Python (I've built trading bots with you); new to mobile dev. Explain mobile-specific steps in a sentence or two, then do them.
@@ -32,10 +32,12 @@
 iPhone app (Swift + SwiftUI): the glasses' eyes, ears and voice. Keep it THIN: modes, prompts, routing rules and settings live in the backend, so most changes ship without a new app build.
 - CaptureSource interface with three implementations: GlassesSource (DAT), MockGlassesSource (MockDeviceKit), PhoneCameraSource (fallback). Everything above it is source-agnostic.
 - Triggers: "Hey Meta, start Sidekick" (Voice Invocations) opens the app and a command window; a capture-button press (Inputs) means snap + listen; DAT Speech transcribes commands; an in-app push-to-talk button always works as the fallback.
-- Listening rule: act only on speech that follows a trigger or starts with the wake word. Drop everything else at once; never store or upload it.
+- Listening rule (the middle ground, chosen 2026-12-15; full rules in section 6): during a session the glasses' microphone stays on. Audio is held only in a rolling 2-minute buffer in the phone's memory. Nothing in it is written to disk or leaves the phone unless I say "Sidekick, save that" or give a command.
+- Listening pipeline, all on the phone: Silero VAD decides whether anyone is speaking; a wake-word check looks for "Sidekick"; Apple SpeechAnalyzer (iOS 26+) turns speech into text. On older iOS, or if the speech model isn't installed, only push-to-talk works. Audio is never sent to Claude or to the backend; only text is.
+- "Sidekick, pause" turns the microphone off and "resume" (said after a button press or "Hey Meta, start Sidekick", since the mic is off) turns it back on. The phone shows which state it is in. There are no auto-pause places.
 - Camera rule: low-res stream frames for quick looks and memory snaps; standalone high-quality photo for receipts, labels and barcodes (stop the stream first).
 - Blur faces on-device (Apple Vision) before any image is stored or uploaded.
-- Speak replies through the glasses (AVSpeechSynthesizer). Show full text, photo and links on the phone.
+- Speak replies through the glasses. The backend makes the audio with Kokoro TTS (local and free) and returns it with the reply; the app plays it. When there is no backend audio (offline, or Kokoro not set up) the app uses AVSpeechSynthesizer with the best installed Premium or Enhanced en-US voice. Settings has a voice picker. Show full text, photo and links on the phone.
 - Say "On it" within 1 second of a command. Offline queue: keep captures and retry when the backend is reachable.
 - Remote logs: the app sends structured logs, every DAT state change and every error to the backend, so you can debug from my PC without Xcode. Add a `python -m sidekick logs --follow` command.
 - Status screen: connection, session state, battery/thermal warnings, last error, today's API spend, build number and days left before the signature expires.
@@ -65,7 +67,7 @@ Backend (Python 3.12, FastAPI, SQLite + FTS5, Pydantic):
 6. pet: "check on [pet name]". Visible observations only (coat, eyes, posture, food and water bowls), logged over time. Anything worrying -> "worth a vet visit", never a diagnosis.
 7. games: "trivia about this", "I spy", "20 questions", "quiz me on [class topic]". Audio-first, one short turn at a time, keeps score.
 8. ask (default): anything else about what I'm looking at. Spoken answer of 2 sentences max; full answer on the phone.
-9. brain (MUST-HAVE, the "second brain"): a running memory of everything I log on purpose (receipts, memory snaps, board notes, cards, commands). A nightly job asks Claude what I might have missed: return-by dates, follow-ups I said I'd do, deadlines on flyers, items running low, repeat spending. It speaks a short heads-up at my next trigger and lists everything on the phone. "What did I miss?" and "remind me about X" work any time. Uses only captured data; no ambient recording. Test: 10 fixture captures with 3 planted follow-ups; the nightly job surfaces all 3.
+9. brain (MUST-HAVE, the "second brain"): a running memory of everything I log on purpose (receipts, memory snaps, board notes, cards, commands). A nightly job asks Claude what I might have missed: return-by dates, follow-ups I said I'd do, deadlines on flyers, items running low, repeat spending. It speaks a short heads-up at my next trigger and lists everything on the phone. "What did I miss?" and "remind me about X" work any time. Uses only what was saved on purpose: captures, commands and "save that" notes. The nightly job runs through the Message Batches API (half price, no rush) with the instructions in a cached prompt. Test: 10 fixture captures with 3 planted follow-ups; the nightly job surfaces all 3.
 10. glance (MUST-HAVE, the display): "show me X" puts the answer on a full-screen phone view built from cards (text, list, image, map, timer, lyrics) plus an iOS Live Activity on the Lock Screen. Cards are sized for a 600x600 in-lens screen so the same layouts can move to Meta Ray-Ban Display. Lyrics come only from a licensed lyrics API with its required attribution, synced to what's playing; never scraped. Test: 5 "show me" requests each render the right card.
 
 ## 5. Speed and cost targets
@@ -76,7 +78,10 @@ Backend (Python 3.12, FastAPI, SQLite + FTS5, Pydantic):
 ## 6. Hard rules
 - Never identify people or run face recognition.
 - Never interfere with the glasses' capture LED or other privacy indicators.
-- Act only on speech after a trigger (section 3). Auto-pause in the places listed in PRIVATE.md and on "pause". Don't use in-stream Audio Streaming: it records ambient sound, not just my voice.
+- Listening (the middle ground). During a session the microphone is on and audio sits in a rolling 2-minute buffer in the phone's RAM. It is never written to disk and never uploaded on its own. It is kept only when I say "Sidekick, save that" (the buffer's transcript is saved as a note) or give a command (the command's words are sent). Everything else falls out of the buffer and is gone.
+- Audio never goes to Claude and never leaves the phone; speech becomes text on the phone and only text is sent. Act only on speech that starts with the wake word or follows a trigger.
+- "Pause" turns the microphone off until "resume". There are no auto-pause places. Other people's voices can land in the buffer, and recording-consent rules differ by place, so pausing is on me.
+- Use the HFP microphone, which beamforms to my voice. Don't use in-stream Audio Streaming: it picks up ambient sound at full level.
 - Raw images auto-delete after 30 days (configurable); extracted data stays. "Forget that" deletes the last capture; "forget today" deletes today's.
 - The repo is PUBLIC: never commit secrets, tokens, .env, PRIVATE.md, data/, logs, my photos or real receipts. Test fixtures must be synthetic or scrubbed. Add a pre-commit secret scan.
 - Tests use a FakeClaude client so they cost nothing. Mock-glasses flows run as MockDeviceKit UI tests in CI; use the MockDevice MCP only if the docs show it can reach an app on my iPhone.
