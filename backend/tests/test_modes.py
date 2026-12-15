@@ -345,7 +345,7 @@ def test_game_over_clears_the_game(deps, fake):
 
 def test_remind_me_and_what_did_i_miss_need_no_model(deps, fake):
     r = say(deps, "remind me to call mom tomorrow")
-    assert r.data["reminder"] == "Call mom"
+    assert r.data["reminder"] == "Call mom" and r.speech == "I'll remind you tomorrow: Call mom."
     assert r.data["due"] == (today() + timedelta(days=1)).isoformat()
     say(deps, "remind me about the dentist form")
     r = say(deps, "what did I miss?")
@@ -557,6 +557,7 @@ def test_forget_today_leaves_earlier_days(deps, fake, photo):
         "find",
         "forget",
     ]
+    assert say(deps, "read my shopping list").data["shopping_list"] == []
 
 
 def test_retention_deletes_old_photos_and_keeps_the_data(deps, fake, photo):

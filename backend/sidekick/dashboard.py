@@ -27,6 +27,7 @@ from .modes.util import local, today
 from .pipeline import Deps
 
 COOKIE = "sidekick_session"
+STATIC = Path(__file__).parent / "static"
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
 templates.env.filters["money"] = lambda cents: "" if cents is None else money(cents)
 templates.env.filters["when"] = lambda iso: local(iso).strftime("%b %d, %I:%M %p") if iso else ""
@@ -136,6 +137,11 @@ def create_dashboard(deps: Deps) -> APIRouter:
 
     def page(request: Request, name: str, **context) -> HTMLResponse:
         return templates.TemplateResponse(request, name, context)
+
+    @router.get("/static/htmx.min.js")
+    def htmx():
+        # htmx 2.0.4 (0BSD licence), kept in the repo so no page loads code from another site.
+        return FileResponse(STATIC / "htmx.min.js", media_type="text/javascript")
 
     @router.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):

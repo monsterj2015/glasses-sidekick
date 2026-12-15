@@ -1,10 +1,57 @@
 # Progress
 
-## Current phase: 2 (iPhone app on MockDeviceKit) is built; waiting for the manual test and "next"
+## Current state (2026-12-15)
 
-Phase 0 still has one open item: manual test step 5 with the real glasses.
+- Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49480543411.
+- Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
+- Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
+- Real-model spend on checks so far: about 7 cents in total (limit: $1).
+
+## Waiting on Collan
+
+Needs real hardware:
+
+- Phase 0 manual test step 5 (real glasses stream under free signing), the Sideloadly log with the Team ID, and the Developer Center checklist below. Phase 3 needs all three.
+- Approval of the Phase 3 plan.
+- Always-on listening on the phone: the glasses microphone over HFP, battery drain, whether iOS keeps the microphone running in the background, the SpeechAnalyzer model download, Silero VAD and the wake word. None of this can be tried on a simulator in a useful way. The backend side ("save that" takes the text the phone heard) is done.
+- Memory-mode frames from the glasses. The backend endpoint (`POST /v1/frames`) is done and drops near-duplicates; nothing sends to it yet.
+- Voice Invocations, Inputs and Speech from DAT (Phase 4), each behind a feature flag.
+- Speech through the glasses speakers instead of the phone.
+- The combined manual test below, and the offline-queue step from the Phase 2 test, which is still to do.
+
+Needs a decision:
+
+- **Lyrics.** The glance lyrics card needs a licensed lyrics service, which is usually paid, plus a way to know what is playing. Until one is chosen, "show me the lyrics" says so and shows nothing.
+- **Lock Screen Live Activity** for glance needs a widget extension: a second signed target and a second App ID under free signing. Unknown whether Sideloadly signs it cleanly. Try it, or skip it?
+- **"Save that": text only, or audio too?** It now keeps the transcript of the last two minutes and never the audio. Keeping audio would need a SPEC change.
+- **Real photos for accuracy checks.** Inventory, find, plant and pet are tested with a fake model, so the logic is proven and the model's eyesight is not. A real check needs about five photos of your own fridge, shelf, plant and pet (kept under `data/`, never committed) and a few cents.
+- **Price checks use web search**, about 1 to 3 cents each. Say if that is too much for a casual "is this a good price?".
 
 ## Done
+
+### Phases 4 to 6, PC side (2026-12-15)
+
+- Router: keyword rules for all eleven modes, then Haiku for anything else. Real-model check on 14 phrases with no keyword rule: 14 of 14 (`eval router`, $0.0003).
+- **find**: "remember my keys are here" stores the item, the place (read from the photo, or from your words) and the photo. "Where are my keys?" answers from the newest spot, then falls back to objects seen in memory-mode frames. "Remember that ..." stores a fact. Lookups never call a model.
+- **inventory**: "inventory the fridge" lists what is in the photo and compares with the last check of the same place ("Out of eggs since Tuesday"). Shopping list: add, remove, read, clear.
+- **compare**: identifies the product from the photo (and a barcode, if the phone sends one), runs up to 3 web searches, and reports the best price with links. Says "I couldn't find prices for that" when it can't. Saves to a price watchlist.
+- **plant**: species, visible problems, care steps, a profile per plant, and a watering reminder. "I watered the fern" logs it.
+- **pet**: logs what the photo shows. If something looks worrying the reply ends with "Worth a vet visit." It never names a condition.
+- **games**: trivia, I spy, 20 questions and quiz-me. While a game is on, a plain answer goes to the game; other commands still work. Score on request; a game ends after 15 idle minutes.
+- **brain**: "remind me ...", "what did I miss?", "mark ... done". The nightly review reads a text digest of the last 14 days and adds what it finds as reminders; the next command starts with "Heads up ...", once. Real-model check on a made-up fortnight with three planted follow-ups: 3 of 3 found, none of the decoys raised (`eval brain`, $0.009).
+- **glance**: every "show me" reply carries cards (text, list, image, map, timer). Lists, receipts, saved spots, reminders and timers are built from saved data with no model call.
+- **note**: "Sidekick, save that" keeps the text the phone heard in the last two minutes. **forget**: "forget that" and "forget today" delete the capture, its photo and everything read from it.
+- Retention: photos older than 30 days are deleted; what was read from them stays. Runs while `serve` is up, or by hand with `retention`.
+- Dashboard at the backend's address in a browser: timeline with search, receipts with CSV export, inventory, where things are, price watchlist, plants and pets, reminders, usage and budget. Every capture has a Forget button.
+- CLI: `say`, `brain`, `retention`, `eval router`, `eval brain`.
+- 146 backend tests, all on FakeClaude.
+
+### Phase 2 fixes and voice (2026-12-15)
+
+- **Mock glasses sent the desk, not the receipt.** Cause: with the phone camera as the mock video feed, MockDeviceKit returns a live camera frame for a photo. The app now builds a short video clip from the sample receipt and uses that as the feed. A switch in Settings brings the phone camera back.
+- **Hold-to-talk saved an empty transcript.** Likely cause (read from the logs, not reproduced): the button was released before the microphone had finished starting, so the words were dropped, and Send then went out with an empty box. The app now waits for the microphone before stopping, says "I didn't catch that" if nothing was heard, and Send is off while the box is empty.
+- **Voice.** The backend makes reply audio with Kokoro on the PC (free, about 1 second per reply) and returns it with the reply; the app plays it. Offline, the app uses the best Premium or Enhanced en-US voice installed on the iPhone. Settings has a voice picker with 28 voices and a sample button.
+- CI: 22 tests pass (16 unit, 6 UI), including a receipt logged through mock glasses that the app sets up itself.
 
 ### Phase 2
 
@@ -38,10 +85,35 @@ Phase 0 still has one open item: manual test step 5 with the real glasses.
 
 ## Next
 
-1. Collan: the Phase 2 manual test below.
-2. Collan: Phase 0 step 5 with the real glasses, the Sideloadly log, and the Developer Center checklist. Phase 3 needs all three.
-3. On "next": Phase 3, real glasses.
-4. Before Phase 4: settle the listening rule. PRIVATE.md asks for always-on listening and recording; SPEC section 6 allows acting only on speech after a trigger and forbids storing anything else.
+1. Collan: the combined manual test below.
+2. Collan: the "Waiting on Collan" list above.
+3. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
+4. On approval: Phase 3, real glasses.
+
+## Combined manual test (2026-12-15)
+
+Steps 1 to 4 are on the PC and cost nothing. Step 5 is on the iPhone and costs about a cent.
+
+1. Update and check. From the repo root in PowerShell:
+   `.venv\Scripts\python -m pip install -e "backend[dev,voice]"` then `.venv\Scripts\python -m pytest backend`. Expect "146 passed".
+2. Free commands. Run each and read the reply:
+   - `.venv\Scripts\python -m sidekick say "add eggs and oat milk to my shopping list"`
+   - `.venv\Scripts\python -m sidekick say "remember my passport is in the top drawer"`
+   - `.venv\Scripts\python -m sidekick say "where is my passport"`: "Passport: in the top drawer, saved today at ..."
+   - `.venv\Scripts\python -m sidekick say "remind me to call mom tomorrow"`
+   - `.venv\Scripts\python -m sidekick say "save that" --heard "The inspection is on the 22nd."`: "Saved."
+   - `.venv\Scripts\python -m sidekick say "what did I miss"`: "1 thing: Call mom."
+   Every one should show `Cost: $0.0000`.
+3. Dashboard. Start the backend with `.venv\Scripts\python -m sidekick serve` (it should print "Reply audio: Kokoro, default voice af_heart"). Open http://127.0.0.1:8787/ and sign in with the token from `.env`. Check: the timeline shows step 2's commands and the search box finds "passport"; Receipts has your earlier receipts and **Download as CSV** opens in Excel; Inventory shows the shopping list and the passport; Reminders shows "Call mom" and its **Done** button removes it; Usage shows this month's spend.
+4. Forget. On the timeline, press **Forget** on the passport row and confirm. Then run `.venv\Scripts\python -m sidekick say "where is my passport"` in a second window: "I don't have a spot saved for passport."
+5. iPhone. Download the new build with `gh run download 49480543411 --name Sidekick-unsigned-ipa --dir builds` (delete the old `builds\Sidekick-unsigned.ipa` first) and sideload it. With `serve` and `tailscale serve --bg 8787` running:
+   - **Photo from: Mock glasses**, type `log this receipt`, Send. The photo shown should be the sample receipt, not your desk, and the reply should be spoken in the new voice.
+   - Hold **Hold to talk**, say "what is the tallest mountain", let go. Then check the dashboard timeline: the row shows your words.
+   - Settings > Voice: pick another voice, tap **Play a sample**.
+   - Type `add milk to my shopping list` and Send, then `show me my shopping list`.
+   - Still to do from Phase 2: stop `serve`, send a command (it queues), restart `serve`, and it goes through within 30 seconds.
+
+Optional, about a cent each: `.venv\Scripts\python -m sidekick eval router` and `.venv\Scripts\python -m sidekick eval brain`.
 
 ## Phase 2 manual test
 
@@ -91,6 +163,12 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 
 ## Known issues and risks
 
+- **The app does not use most of the new backend features yet.** It speaks and shows every reply, but it does not draw glance cards, show the photo for "where are my keys?", read barcodes, or listen in the background. See Next, item 3.
+- **The new vision modes are untested against a real model.** Inventory, find, plant, pet, compare and games were checked with FakeClaude only, to stay inside the $1 limit and because there are no real photos to check against. Expect prompt tuning once real photos go through.
+- **The nightly review only runs while `serve` is running.** It is queued the first time the backend is up after 3 AM and collected when the batch finishes, usually within the hour. `brain now` runs one at once at full price (about a cent).
+- **Kokoro reply audio is not exercised in CI.** CI uses a silent stand-in; the real voice was checked on the PC only (0.3 s for "On it", 1 s for a receipt reply). Playback on the iPhone is in the manual test.
+- **A price check cannot read a barcode yet.** The backend accepts one; the app does not send one.
+- **Dashboard sign-in lasts 30 days** in that browser. The cookie holds a hash of the token, not the token.
 - **Free signing vs. Wi-Fi streaming (unresolved).** Meta's iOS guide says camera streaming runs over a Wi-Fi network hosted by the glasses and needs the Hotspot Configuration entitlement. A free Apple ID may not be able to sign that entitlement. I could not confirm Apple's rule either way from the web. Manual test step 5 and the Sideloadly log settle it. If streaming fails for this reason, the options are the paid Apple Developer Program ($99/yr) or a design built on standalone photos, and Phase 3 planning changes.
 - **Experimental features may need more than Developer Mode.** Voice Invocations needs a project version on the Beta channel, which needs a verified organization. Whether Speech, Inputs and Camera Capture work in Developer Mode alone is not stated in the docs. A release-channel build also uses attestation (bundle ID + Team ID), untested with a free personal team.
 - **Public artifacts.** CI artifacts in a public repo can be downloaded by any signed-in GitHub user. Once `META_APP_ID` and `CLIENT_TOKEN` are set as secrets they are written into the app's `Info.plist` inside that artifact. They are app identifiers that ship inside every DAT app, not server secrets, but treat this as a known exposure. Developer Mode builds leave them empty.
@@ -99,19 +177,43 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 - **The queue only retries while the app is open.** iOS does not let a sideloaded app upload freely in the background.
 - **Battery and thermal warnings are not shown yet.** They come from real hardware (Phase 3); the status row says so.
 - **Meta's own sample still has 3 failing simulator tests** (photo and video capture). Sidekick's mock photo capture passes in the same CI setup, so this no longer blocks anything and the sample job was removed.
-- **Mock glasses on the iPhone use the phone's back camera as the video feed**, as Meta's sample does; the photo itself is the built-in sample receipt or one chosen in Settings.
 - **Receipt accuracy is proven on drawn receipts only.** The 10 fixtures are clean renderings with mild tilt, blur, dimming and noise. Real thermal paper, creases and glasses photos are harder; Phase 1 manual test step 5 and Phase 3 are the real check.
 - **Photos given to `ingest` are not face-blurred.** Blurring is the phone app's job (Apple Vision, Phase 2). Feed the CLI receipts, not photos of people.
 - **Short system prompts are not cached.** Claude caches prefixes of 512 tokens or more; the router and ask prompts are shorter, so they are sent at full price (a fraction of a cent). The cache marker is in place for when prompts grow.
-- **Failed commands keep their photo.** A retake or a Claude error leaves the stored image until the 30-day retention job (Phase 6) removes it.
-- **The retention job and "forget" commands are Phase 6.** Until then nothing deletes images automatically.
-- **The sample's simulator tests do not pass in CI yet.** This job is non-blocking and separate from the `.ipa` build. Two causes are fixed (wrong simulator runtime, parallel clones). In the third run every UI test that ran (16) failed because the app crashed at launch on the simulator; the suspected cause is that the test build had code signing turned off, and a fourth run with signing on is the check. This must be green before Phase 2 depends on MockDeviceKit UI tests.
+- **Failed commands keep their photo** until the 30-day retention pass removes it, or until "forget that".
 - The DAT 1.1.x row of Meta's Version Dependencies page did not come back from doc search; read it on the site before Phase 3.
 - `gh` and `tailscale` are installed but were not on PATH in the Phase 0 session. A new PowerShell window fixes this.
 - The MockDevice MCP can't be used here: it needs a simulator on the same machine.
-- PRIVATE.md still lacks the iPhone model, the PC's Tailscale name (needed for Phase 2) and auto-pause places (needed for Phase 3).
+- PRIVATE.md still lacks the iPhone model.
 
 ## Decisions
+
+- 2026-12-15, from Collan: listening changes to the middle-ground design, now in SPEC sections 3 and 6. The microphone is on for the whole session, audio lives only in a rolling 2-minute RAM buffer on the phone, and it is kept only on "Sidekick, save that" or a command. Audio never goes to Claude or the backend. "Pause" and "resume" replace auto-pause places. Checked in the docs first (DAT_NOTES section 6): Meta documents no time limit for HFP and says nothing about background use; Apple's SpeechAnalyzer needs iOS 26 and takes live audio with no stated length limit. Neither confirms that it works for hours, so it has to be tried on the phone.
+  - My reading, open to correction: "save that" keeps the transcript of the buffer, not the audio.
+  - Apple's `SpeechDetector` may be able to replace Silero VAD. To be decided on the device.
+- 2026-12-15, voice:
+  - Kokoro through `kokoro-onnx`, default voice `af_heart`. The model (about 350 MB) lives in `data/voice`, which is ignored by git.
+  - Audio comes back inside the reply as a WAV. If speech fails, the command still succeeds and the phone uses its own voice.
+  - Only the first 600 characters of a reply are spoken.
+  - Stock phrases such as "On it" are fetched once per voice and kept on the phone, so they play with no delay.
+- 2026-12-15, modes:
+  - Commands that need no model (shopping list, lookups, reminders, notes, forget, most "show me" requests) still work when the monthly budget is used up.
+  - compare makes two calls: a web search on Sonnet, then a small Haiku call to put the result into fields, because structured output and web-search citations cannot be combined. Web searches are costed at 1 cent each, 3 at most.
+  - An offer with no link is dropped, and with no priced offer at all the reply is "I couldn't find prices for that."
+  - The inventory comparison is per place; the fridge and the pantry never mix.
+  - A plant check that names no plant ("check my plant") is filed under "plant"; say the name ("check my fern") to keep plants apart.
+  - The review sends text only, never photos. It covers the last 14 days, returns at most 8 findings, and skips anything already on the list.
+  - The review goes through the Message Batches API (half price). Batches cannot use the server-side fallback, so a declined batch is marked failed and tried again the next night.
+  - Review findings are spoken once, at the start of the next reply, except during games and after forget, note and brain commands.
+  - "Forget that" skips earlier forget commands. Shopping-list items and reminders are tied to the command that made them and go with it.
+  - Memory frames are compared with a 64-bit difference hash; a frame within 6 bits of the last one is dropped.
+  - glance cards are data in the reply (`data.cards`), sized for a 600 px square so the same cards can go to display glasses later.
+  - Lyrics are never taken from the model. The card waits for a licensed service.
+- 2026-12-15, dashboard:
+  - Served by the same process and port as the phone API, so it is reachable only on the PC and over Tailscale.
+  - Sign-in is the bearer token; the browser keeps a hash of it in an HttpOnly cookie.
+  - htmx 2.0.4 is stored in the repo (the same file from two CDNs matched), so no page loads code from another site.
+  - `GET /v1/captures/{id}/image` lets the phone fetch a stored photo with the bearer token.
 
 - 2026-12-14, scope change from Collan: two must-have modes added to SPEC section 4, **brain** (second brain) and **glance** (the phone screen as the display). The request was one line, so the details are my reading of it and are open to correction:
   The wording in SPEC modes 9 and 10 is Collan's own; both are built in Phase 5. Points to settle when Phase 5 is planned:

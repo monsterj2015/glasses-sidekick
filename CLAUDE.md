@@ -16,9 +16,13 @@ git config core.hooksPath .githooks
 
 # Run one command as the phone would (calls Claude: about half a cent per receipt)
 .venv\Scripts\python -m sidekick ingest <photo> "log this receipt"
-.venv\Scripts\python -m sidekick serve            # API on 127.0.0.1:8787
+.venv\Scripts\python -m sidekick say "where are my keys"   # a command with no photo; free if no model is needed
+.venv\Scripts\python -m sidekick serve            # API and dashboard on 127.0.0.1:8787 (also runs retention and the nightly review)
 .venv\Scripts\python -m sidekick logs --follow    # logs the app sent
 .venv\Scripts\python -m sidekick eval receipts    # real-model accuracy check, about 5 cents; never in CI
+.venv\Scripts\python -m sidekick eval router      # routing check, under a cent (eval brain: about a cent)
+.venv\Scripts\python -m sidekick brain digest     # what the nightly review would send; free
+.venv\Scripts\python -m sidekick retention --dry-run
 .venv\Scripts\python -m sidekick voice setup      # one time: download the Kokoro speech model (340 MB)
 
 # Secret scan over every tracked file (the pre-commit hook scans staged changes)

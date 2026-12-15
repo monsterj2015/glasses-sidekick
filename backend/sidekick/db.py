@@ -102,7 +102,8 @@ CREATE TABLE IF NOT EXISTS shopping_list (
     name      TEXT NOT NULL,
     name_key  TEXT NOT NULL,
     added_at  TEXT NOT NULL,
-    done_at   TEXT
+    done_at   TEXT,
+    capture_id TEXT
 );
 
 -- compare: products I price-checked
@@ -198,4 +199,11 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves old tables as
+    # they were, so add what is missing.
+    for table, column, kind in [("shopping_list", "capture_id", "TEXT")]:
+        have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in have:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    conn.commit()
     return conn

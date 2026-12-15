@@ -47,6 +47,19 @@ def when_words(iso: str, now: datetime | None = None) -> str:
     return f"on {then.strftime('%b')} {then.day}"
 
 
+def day_words(iso_date: str, now: date | None = None) -> str:
+    """ "today", "tomorrow", "on Friday", "on Dec 22": a date as it should be said aloud."""
+    day = date.fromisoformat(iso_date)
+    ahead = (day - (now or today())).days
+    if ahead == 0:
+        return "today"
+    if ahead == 1:
+        return "tomorrow"
+    if 1 < ahead < 7:
+        return f"on {day.strftime('%A')}"
+    return f"on {day.strftime('%b')} {day.day}"
+
+
 _WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 
 

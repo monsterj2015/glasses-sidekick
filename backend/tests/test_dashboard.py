@@ -67,6 +67,12 @@ def test_wrong_token_is_refused_and_the_cookie_is_not_the_token(seeded):
 def test_pages_render(browser, path):
     r = browser.get(path)
     assert r.status_code == 200 and "<nav>" in r.text
+    assert "https://" not in r.text and "http://" not in r.text  # nothing loads from outside
+
+
+def test_the_script_is_served_from_this_server(seeded):
+    r = TestClient(create_app(seeded)).get("/static/htmx.min.js")
+    assert r.status_code == 200 and 'version:"2.0.4"' in r.text
 
 
 def test_pages_show_what_was_saved(browser):

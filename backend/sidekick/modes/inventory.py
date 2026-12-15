@@ -52,7 +52,7 @@ def shopping_list(conn) -> list[str]:
     return [r["name"] for r in rows]
 
 
-def add_to_list(conn, name: str) -> bool:
+def add_to_list(conn, name: str, capture_id: str | None = None) -> bool:
     """Add one thing. False if it is already on the list."""
     k = key(name)
     if conn.execute(
@@ -60,8 +60,8 @@ def add_to_list(conn, name: str) -> bool:
     ).fetchone():
         return False
     conn.execute(
-        "INSERT INTO shopping_list (name, name_key, added_at) VALUES (?,?,?)",
-        (name, k, now_iso()),
+        "INSERT INTO shopping_list (name, name_key, added_at, capture_id) VALUES (?,?,?,?)",
+        (name, k, now_iso(), capture_id),
     )
     conn.commit()
     return True
@@ -180,7 +180,7 @@ class InventoryMode(Mode):
         m = ADD.search(ctx.transcript)
         if m:
             things = split_things(m.group("what"))
-            new = [t for t in things if add_to_list(conn, t)]
+            new = [t for t in things if add_to_list(conn, t, ctx.capture_id)]
             had = [t for t in things if t not in new]
             said = f"Added {join_words(new)}." if new else ""
             if had:

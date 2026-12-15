@@ -45,6 +45,7 @@ def delete_capture(conn: sqlite3.Connection, settings: Settings, capture_id: str
         "plant_logs",
         "pet_logs",
         "reminders",
+        "shopping_list",
     ):
         conn.execute(f"DELETE FROM {table} WHERE capture_id = ?", one)
     conn.execute("UPDATE usage SET capture_id = NULL WHERE capture_id = ?", one)

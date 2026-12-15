@@ -27,11 +27,20 @@ def _real_deps(settings: Settings, check_models: bool = False):
 def cmd_ingest(args: argparse.Namespace) -> int:
     from .pipeline import handle_command
 
-    photo = Path(args.photo)
-    if not photo.is_file():
-        print(f"No such file: {photo}", file=sys.stderr)
-        return 2
-    reply = handle_command(_real_deps(load_settings()), args.command, [photo.read_bytes()])
+    photos = []
+    if args.photo:
+        photo = Path(args.photo)
+        if not photo.is_file():
+            print(f"No such file: {photo}", file=sys.stderr)
+            return 2
+        photos = [photo.read_bytes()]
+    reply = handle_command(
+        _real_deps(load_settings()),
+        args.command,
+        photos,
+        buffer=getattr(args, "heard", None),
+        barcode=getattr(args, "barcode", None),
+    )
     if args.json:
         print(json.dumps(reply.to_dict(), indent=2))
     else:
@@ -247,6 +256,14 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("ingest", help="run one command on a photo, as the phone would")
     p.add_argument("photo")
     p.add_argument("command", help='what you would say, for example "log this receipt"')
+    p.add_argument("--json", action="store_true", help="print the raw reply")
+    p.set_defaults(func=cmd_ingest)
+
+    p = sub.add_parser("say", help="run one spoken command, with or without a photo")
+    p.add_argument("command", help='for example "add eggs to my shopping list"')
+    p.add_argument("--photo")
+    p.add_argument("--heard", help='what the phone heard just before; "save that" keeps it')
+    p.add_argument("--barcode", help="a barcode the phone read, for price checks")
     p.add_argument("--json", action="store_true", help="print the raw reply")
     p.set_defaults(func=cmd_ingest)
 

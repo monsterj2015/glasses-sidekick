@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from .. import brain_job
 from ..db import now_iso
 from .base import CommandContext, Mode, Reply
-from .util import key, parse_due, plural, tidy
+from .util import day_words, key, parse_due, plural, tidy
 
 REMIND = re.compile(r"\bremind me\s+(?:about\s+|to\s+|that\s+)?(?P<what>.+?)\W*$", re.IGNORECASE)
 DONE = re.compile(
@@ -65,7 +65,7 @@ class BrainMode(Mode):
                 (ctx.capture_id, text, due, now_iso()),
             )
             conn.commit()
-            when = f" for {due}" if due else ""
+            when = f" {day_words(due)}" if due else ""
             return Reply(
                 f"I'll remind you{when}: {text}.",
                 f"Reminder saved{when}:\n{text}",

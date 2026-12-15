@@ -27,7 +27,7 @@ voice = ["kokoro-onnx>=0.6"]
 include = ["sidekick*"]
 
 [tool.setuptools.package-data]
-sidekick = ["templates/*.html"]
+sidekick = ["templates/*.html", "static/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
