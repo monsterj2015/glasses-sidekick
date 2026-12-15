@@ -55,6 +55,26 @@ if [ -f .env ]; then
   done
 fi
 
+# Local only: this PC's real Tailscale network name (something.ts.net). Placeholders such as
+# "your-tailnet.ts.net" in the docs are fine; the real one is asked of Tailscale and never
+# printed. Skipped where Tailscale is not installed, as on CI.
+ts=$(command -v tailscale 2>/dev/null || true)
+if [ -z "$ts" ] && [ -x "/c/Program Files/Tailscale/tailscale.exe" ]; then
+  ts="/c/Program Files/Tailscale/tailscale.exe"
+fi
+if [ -n "$ts" ]; then
+  tailnet=$("$ts" status --json 2>/dev/null | tr -d '\r' \
+    | sed -n 's/.*"MagicDNSSuffix": *"\([^"]*\)".*/\1/p' | head -n 1)
+  case "$tailnet" in
+    *.ts.net)
+      if [ "${#tailnet}" -ge 10 ] && [ -n "$(search -F "$tailnet")" ]; then
+        echo "secret-scan: this PC's Tailscale network name is in the commit."
+        fail=1
+      fi
+      ;;
+  esac
+fi
+
 if [ "$fail" -ne 0 ]; then
   echo "secret-scan: FAILED. Remove the items above; this repo is public."
   exit 1

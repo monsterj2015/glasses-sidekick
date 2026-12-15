@@ -110,6 +110,7 @@ Fixed:
 10. **Entitlements.** `ios/Sidekick.entitlements` asks for Hotspot Configuration, and CI builds a third file, `Sidekick-entitled.ipa`, that carries the request so Sideloadly's log can show what free signing does with it. See "Decisions for you".
 11. **Silent controls, per Meta's docs.** The hand-over-the-lens sign is gone (it covers the capture LED). Nothing is bound to a single tap or a tap-and-hold; "stop" moved to a double tap, which the glasses do deliver. Swipes are new inputs, marked "may not reach Sidekick". The 5-second gesture window is gone: hand signs are read only from a stream that is already running for a photo. Sidekick asks the glasses only for the surfaces with something assigned. The editor (app and dashboard), SPEC and DAT_NOTES are updated; a mapping saved by the old version keeps everything that still exists.
 12. **Two new modes that never call a model.** `spend` ("how much did I spend this week", "at Walmart last month", "on groceries", "my biggest purchase", "when did I last shop at Costco", "what can I still return") and `rules` ("my rule for today is …", "my result today: …", "what are my rules"). The nightly review sets a result beside its plan using only your own words; it is told to bring in no market data and give no advice.
+14. **Secret scan.** The pre-commit hook now also blocks this PC's real Tailscale network name, which it asks Tailscale for and never prints. (The review noted that nothing caught a pasted `ts.net` name.)
 13. **Found on the way.** The real routing check showed "what do other shops charge for this" going to ask instead of a price check, caused by the quick-question shortcut from the latency pass. Fixed; the check is 14 of 14.
 
 Where I disagreed with the review:
@@ -126,7 +127,6 @@ Still open from the review (not fixed, with why):
 - **Upload size limits** on photos and clips: not added. The only client is your own phone, behind the token.
 - **The app accepts a plain `http://` backend address for any host**, not only for this PC. Tailscale encrypts the traffic anyway, but the app should insist on https or a Tailscale address. Not done.
 - **The Kokoro voice model is downloaded without a checksum.**
-- **The secret scan does not look for `ts.net` host names**, so a pasted Tailscale name would not be caught by the hook. I have kept them out by hand.
 - **The offline queue** sends one command at a time and only while the app is open.
 - **Plant and pet profile rows** stay after "forget that" removes the capture that made them (their log entries go). "Forget everything" removes them.
 - **`serve --fake` writes to the real data folder** unless `SIDEKICK_DATA_DIR` is set.
