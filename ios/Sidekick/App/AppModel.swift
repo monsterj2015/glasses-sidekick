@@ -1035,6 +1035,16 @@ final class AppModel: ObservableObject {
       // Watch for a few seconds, as after a reply.
       expectAnswer(awaitingReply, speechSeconds: 4)
     }
+    if input == "touch_tap" {
+      // The mock glasses pause on a tap only while their camera is running, so run it first.
+      do {
+        try await mockSource.prepareIfNeeded()
+        try await glasses.openStream()
+      } catch {
+        controlNote = "The mock camera couldn't start. \(error.localizedDescription)"
+        return
+      }
+    }
     if !mockSource.simulate(input, nodAxis: nodAxis, shakeAxis: shakeAxis) {
       controlNote = "\(controlsBundle?.title(input) ?? input): the mock glasses can't do this one."
     }
