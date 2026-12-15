@@ -10,9 +10,11 @@ Voice list: https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md
 from __future__ import annotations
 
 import io
+import sys
 import threading
 import urllib.request
 import wave
+from array import array
 from pathlib import Path
 from typing import Protocol
 
@@ -42,15 +44,23 @@ def label(voice: str) -> str:
 
 def to_wav(samples, sample_rate: int) -> bytes:
     """Mono float samples in -1..1 -> 16-bit WAV bytes."""
-    import numpy as np
+    if hasattr(samples, "dtype"):
+        # Kokoro hands back a numpy array. numpy comes with the optional "voice" extra, so it
+        # is only imported when there is an array to convert.
+        import numpy as np
 
-    pcm = (np.clip(np.asarray(samples, dtype=np.float32), -1.0, 1.0) * 32767).astype("<i2")
+        frames = (np.clip(samples, -1.0, 1.0) * 32767).astype("<i2").tobytes()
+    else:
+        pcm = array("h", (int(max(-1.0, min(1.0, x)) * 32767) for x in samples))
+        if sys.byteorder == "big":
+            pcm.byteswap()
+        frames = pcm.tobytes()
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1)
         w.setsampwidth(2)
         w.setframerate(sample_rate)
-        w.writeframes(pcm.tobytes())
+        w.writeframes(frames)
     return buf.getvalue()
 
 

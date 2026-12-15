@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import struct
 import wave
 
 import pytest
@@ -112,6 +113,7 @@ def test_to_wav_clips_and_keeps_length():
             24000,
             4,
         )
+        assert w.readframes(4) == struct.pack("<4h", 0, 32767, -32767, 16383)
 
 
 def test_kokoro_reports_missing_model_files(tmp_path):
