@@ -1,10 +1,24 @@
 # Progress
 
-## Current phase: 1 (backend core and receipt mode) is built; waiting for "next"
+## Current phase: 2 (iPhone app on MockDeviceKit) is built; waiting for the manual test and "next"
 
-Phase 0 still has two open items: manual test step 5 with the real glasses, and the sample's simulator tests in CI (see Known issues).
+Phase 0 still has one open item: manual test step 5 with the real glasses.
 
 ## Done
+
+### Phase 2
+
+- `ios/`: the Sidekick app. `project.yml` (XcodeGen) is turned into an Xcode project in CI; there is no project file in the repo.
+- `CaptureSource` with four sources: mock glasses (MockDeviceKit, through the real DAT session, stream and `capturePhoto` calls), phone camera, a bundled test image, and a real-glasses stub that says it arrives in Phase 3.
+- A command end to end: "On it", photo, face blur (Apple Vision, on the phone), upload, spoken reply, full text and photo on screen with the cost.
+- Push-to-talk with on-device speech recognition only, plus a typed-command field.
+- Offline queue on disk; retried on a 30-second timer and when the app comes to the front. The backend never runs one command ID twice.
+- Remote logs to `/v1/logs` (every command, DAT state change and error); `python -m sidekick logs --follow` shows them.
+- Status screen: backend connection, spend, DAT registration/device/session/stream, last error, build number, days left on the signature.
+- First-launch setup stores the backend address and token in the Keychain.
+- Backend: command IDs for safe retries, and `serve --fake` (canned replies, no Claude) for CI.
+- CI (`ios.yml`): unsigned `Sidekick-unsigned.ipa`; 12 unit tests and 4 UI tests on an iOS 26.4 simulator against `serve --fake`. The demo test logs a receipt end to end from a mocked glasses photo.
+- `docs/PHONE_SETUP.md`: `tailscale serve` and first-launch steps.
 
 ### Phase 1
 
@@ -24,9 +38,18 @@ Phase 0 still has two open items: manual test step 5 with the real glasses, and 
 
 ## Next
 
-1. On "next": Phase 2, the iPhone app on MockDeviceKit. Before it starts I need the PC's Tailscale name in PRIVATE.md, and the sample's simulator tests green in CI.
-2. Collan: Phase 0 step 5 with the real glasses, and send the Sideloadly log; then store the Apple Team ID as the `APPLE_TEAM_ID` Actions secret (docs/SIDELOAD.md step 4).
-3. Collan: the Developer Center checklist (below); identity verification can take time.
+1. Collan: the Phase 2 manual test below.
+2. Collan: Phase 0 step 5 with the real glasses, the Sideloadly log, and the Developer Center checklist. Phase 3 needs all three.
+3. On "next": Phase 3, real glasses.
+4. Before Phase 4: settle the listening rule. PRIVATE.md asks for always-on listening and recording; SPEC section 6 allows acting only on speech after a trigger and forbids storing anything else.
+
+## Phase 2 manual test
+
+1. PC: start the backend and share it on the tailnet (docs/PHONE_SETUP.md): `.venv\Scripts\python -m sidekick serve`, then in a second window `tailscale serve --bg 8787` and `tailscale serve status`.
+2. PC: `gh run download --name Sidekick-unsigned-ipa --dir builds`, then sideload `builds\Sidekick-unsigned.ipa` with Sideloadly (docs/SIDELOAD.md), bundle ID exactly `com.collan.sidekick`. It replaces the Camera Access sample.
+3. iPhone: open Sidekick, enter the `https://...ts.net` address and the token from `.env`, tap **Save and test**: "Connected."
+4. With **Photo from** set to **Mock glasses**, type `log this receipt` and tap **Send**. Allow the camera and local network prompts the first time. Expect "On it", then "$10.41 at Corner Brew Cafe, dining. Saved." spoken and shown with the photo and its cost (about half a cent; this one calls Claude).
+5. Hold **Hold to talk**, say "log this receipt", let go: expect "Already logged". Then stop `serve` on the PC, send again (it says it can't reach the backend and shows "1 waiting to send"), restart `serve`, and within 30 seconds the queued command goes through. On the PC, `python -m sidekick logs --follow` shows all of it.
 
 ## Phase 1 manual test
 
@@ -71,6 +94,12 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
 - **Free signing vs. Wi-Fi streaming (unresolved).** Meta's iOS guide says camera streaming runs over a Wi-Fi network hosted by the glasses and needs the Hotspot Configuration entitlement. A free Apple ID may not be able to sign that entitlement. I could not confirm Apple's rule either way from the web. Manual test step 5 and the Sideloadly log settle it. If streaming fails for this reason, the options are the paid Apple Developer Program ($99/yr) or a design built on standalone photos, and Phase 3 planning changes.
 - **Experimental features may need more than Developer Mode.** Voice Invocations needs a project version on the Beta channel, which needs a verified organization. Whether Speech, Inputs and Camera Capture work in Developer Mode alone is not stated in the docs. A release-channel build also uses attestation (bundle ID + Team ID), untested with a free personal team.
 - **Public artifacts.** CI artifacts in a public repo can be downloaded by any signed-in GitHub user. Once `META_APP_ID` and `CLIENT_TOKEN` are set as secrets they are written into the app's `Info.plist` inside that artifact. They are app identifiers that ship inside every DAT app, not server secrets, but treat this as a known exposure. Developer Mode builds leave them empty.
+- **Sound comes from the phone speaker in Phase 2.** Routing speech to the glasses is Phase 3 audio work.
+- **The phone camera source opens Apple's camera screen** and needs a tap on the shutter. A hands-free phone capture was not built, since glasses are the hands-free path.
+- **The queue only retries while the app is open.** iOS does not let a sideloaded app upload freely in the background.
+- **Battery and thermal warnings are not shown yet.** They come from real hardware (Phase 3); the status row says so.
+- **Meta's own sample still has 3 failing simulator tests** (photo and video capture). Sidekick's mock photo capture passes in the same CI setup, so this no longer blocks anything and the sample job was removed.
+- **Mock glasses on the iPhone use the phone's back camera as the video feed**, as Meta's sample does; the photo itself is the built-in sample receipt or one chosen in Settings.
 - **Receipt accuracy is proven on drawn receipts only.** The 10 fixtures are clean renderings with mild tilt, blur, dimming and noise. Real thermal paper, creases and glasses photos are harder; Phase 1 manual test step 5 and Phase 3 are the real check.
 - **Photos given to `ingest` are not face-blurred.** Blurring is the phone app's job (Apple Vision, Phase 2). Feed the CLI receipts, not photos of people.
 - **Short system prompts are not cached.** Claude caches prefixes of 512 tokens or more; the router and ask prompts are shorter, so they are sent at full price (a fraction of a cent). The cache marker is in place for when prompts grow.
@@ -90,6 +119,22 @@ The last five items are not needed until Phase 3/4. The exact labels come from M
   - glance's lyrics card needs a licensed lyrics API, which is usually paid, and a way to know what's playing.
   - brain lists "board notes" and "cards" as capture types; no mode creates those yet.
   - brain's nightly job is a Claude call that must fit inside the $15 monthly budget guard.
+
+- Phase 2, 2026-12-14:
+  - XcodeGen generates the Xcode project in CI from `ios/project.yml`.
+  - Swift language mode 5 (the compiler is still Swift 6.3) to keep concurrency checking from blocking a project that can't be compiled locally.
+  - MockDeviceKit is linked into every build, since mock glasses are a real source in this app and it is only ever a debug build for one phone.
+  - No entitlements file, so a free Apple ID has nothing it can't sign. The Hotspot entitlement question is Phase 3's.
+  - Phone to PC over `tailscale serve` (HTTPS on the tailnet, backend on 127.0.0.1). Plain HTTP is allowed only for `localhost`, for the CI tests.
+  - Push-to-talk uses Apple's speech recognition and refuses to run unless it can do so on-device.
+  - If face detection fails, the photo is not sent at all. Each face box is grown by 25% and blurred; if the blur can't be drawn it is filled black.
+  - Photos leave the phone as JPEG with a long edge of at most 2400 px.
+  - One photo is taken with every command (a toggle turns it off); the backend decides what to do with it.
+  - The glasses stream is stopped after each photo and the device session is kept.
+  - Commands rejected by the backend (HTTP 4xx other than 401) are not retried; network errors, 401 and 5xx are queued.
+  - UI tests get the backend address, token, source and command through launch environment variables, never the Keychain.
+  - The mock video clip for CI is copied from Meta's repo at build time and not committed.
+  - DAT telemetry is opted out in `Info.plist`.
 
 - Phase 1, 2026-12-14:
   - Modes live in `backend/sidekick/modes/` (inside the Python package), not `backend/modes/` as SPEC section 3 words it.

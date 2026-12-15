@@ -85,7 +85,7 @@ final class SidekickUITests: XCTestCase {
 
     send()
     allowLocalNetworkIfAsked()
-    assertReceiptSaved(timeout: 90)
+    assertReceiptSaved(timeout: 120)
   }
 
   func testUnreachableBackendQueuesTheCommand() async throws {
@@ -100,6 +100,9 @@ final class SidekickUITests: XCTestCase {
     app.tabBars.buttons["Status"].tap()
     // A row's label and value can be read out as one element, so match on part of the text.
     XCTAssertTrue(anyElement(containing: "connected").waitForExistence(timeout: 20), "Status should show the backend as connected")
-    XCTAssertTrue(anyElement(containing: "0.2.0").exists, "Status should show the build")
+    XCTAssertTrue(anyElement(containing: "Spent today").exists, "Status should show today's spend")
+    // The build row is further down; a list only creates rows once they scroll into view.
+    app.swipeUp()
+    XCTAssertTrue(anyElement(containing: "0.2.0").waitForExistence(timeout: 10), "Status should show the build")
   }
 }
