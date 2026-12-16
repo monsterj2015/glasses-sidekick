@@ -215,10 +215,14 @@ final class SidekickUITests: XCTestCase {
     XCTAssertNotEqual(app.state, .runningForeground, "The app must still be off the screen")
 
     app.activate()
+    XCTAssertTrue(app.buttons["send_button"].waitForExistence(timeout: 15))
+    let home = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
     app.tabBars.buttons["Status"].tap()
     let done = anyElement(containing: "Finished while locked: 1")
     for _ in 0..<4 where !done.exists { app.swipeUp() }
-    XCTAssertTrue(done.waitForExistence(timeout: 5), "The command should have been finished in the background")
+    if done.waitForExistence(timeout: 5) { return }
+    let status = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+    XCTFail("The command was not finished in the background. Main screen: \(home) ### Status: \(status)")
   }
 
   /// A tap on the touchpad pauses the glasses' session. Sidekick must leave it paused: not the

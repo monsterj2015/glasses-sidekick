@@ -144,6 +144,8 @@ final class GlassesCamera: ObservableObject {
   }
 
   func closeStream() {
+    // While "camera on" runs, the stream belongs to it and is closed only when it ends.
+    if keepStreamOpen { return }
     stopStream()
   }
 
@@ -205,6 +207,8 @@ final class GlassesCamera: ObservableObject {
   }
 
   private func ensureStream() async throws {
+    // "Camera on" already has a stream running: the photo is taken from it.
+    if camera != nil, streamState == .streaming { return }
     // A previous stream may still be shutting down.
     try await wait(10, for: "the previous stream to stop") { self.camera == nil }
     guard let session, sessionState == .started else {

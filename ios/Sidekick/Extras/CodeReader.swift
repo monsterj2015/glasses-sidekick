@@ -56,7 +56,11 @@ enum CodeReader {
     let request = VNDetectBarcodesRequest()
     let handler = VNImageRequestHandler(cgImage: image, options: [:])
     // A photo Vision cannot read is treated as one in which Vision found nothing.
-    _ = try? handler.perform([request])
+    // Vision's barcode reader is not run in the iOS simulator: it finds nothing there, and the
+    // video encoder stalled in every CI run after it was first called. On a phone it runs.
+    #if !targetEnvironment(simulator)
+      _ = try? handler.perform([request])
+    #endif
     let found = (request.results ?? []).sorted {
       $0.boundingBox.width * $0.boundingBox.height > $1.boundingBox.width * $1.boundingBox.height
     }
