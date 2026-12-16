@@ -299,7 +299,8 @@ final class SidekickUITests: XCTestCase {
     XCTAssertTrue(forget.waitForExistence(timeout: 10), "The detail sheet should offer Forget this")
     for _ in 0..<4 where !forget.isHittable { app.swipeUp() }
     forget.tap()
-    let confirm = app.buttons["brain_forget_confirm"]
+    // iOS lists a confirmation button twice in its tree; either one is the button.
+    let confirm = app.buttons["brain_forget_confirm"].firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 10))
     confirm.tap()
     let gone = NSPredicate(format: "exists == false")
