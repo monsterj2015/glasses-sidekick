@@ -20,10 +20,12 @@ struct HomeView: View {
           header
           chipRow
           if (model.extras.chips && !model.chips.isEmpty) || model.flags.cameraOn { ChipsRow() }
-          lens
-          stateLine
+          // Above the lens, so they are on screen without scrolling: one says a camera is
+          // running, the other waits for a tap. Lower down they sat behind the command bar.
           if model.cameraOn { cameraCard }
           if let tap = model.pendingTap { tapCard(tap) }
+          lens
+          stateLine
           if offline { offlineBanner }
           if let error = model.lastError { errorBanner(error) }
           replies
