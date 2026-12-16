@@ -54,6 +54,12 @@ class Settings:
     cost_routing: bool = False
     # The translate mode (signs and menus, and "translate what I say"). Off by default.
     translator: bool = False
+    # Live answers (weather, news, prices...). Web searches for them stop for the day at this
+    # many dollars; weather and the time are free and carry on. 0 turns the cap off.
+    live_daily_cap_usd: float = 0.25
+    # The most web searches one live question may run. Each is billed.
+    live_searches: int = 2
+    live_metric: bool = False  # Celsius and km/h instead of Fahrenheit and mph
     voice: str = "af_heart"  # Kokoro voice used when the phone doesn't ask for one
     prices: dict[str, Price] = field(default_factory=lambda: dict(DEFAULT_PRICES))
 
@@ -96,6 +102,11 @@ def load_settings(env_file: Path | None = None) -> Settings:
         data_dir=Path(data_dir) if data_dir else defaults.data_dir,
         cost_routing=flag("SIDEKICK_COST_ROUTING"),
         translator=flag("SIDEKICK_TRANSLATOR"),
+        live_daily_cap_usd=float(
+            os.environ.get("SIDEKICK_LIVE_DAILY_CAP_USD", defaults.live_daily_cap_usd)
+        ),
+        live_searches=int(os.environ.get("SIDEKICK_LIVE_SEARCHES", defaults.live_searches)),
+        live_metric=flag("SIDEKICK_LIVE_METRIC"),
         voice=os.environ.get("SIDEKICK_VOICE", defaults.voice),
         image_retention_days=int(
             os.environ.get("SIDEKICK_IMAGE_RETENTION_DAYS", defaults.image_retention_days)

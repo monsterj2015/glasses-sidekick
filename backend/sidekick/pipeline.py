@@ -244,9 +244,11 @@ def _handle(
                 mode_name,
                 transcript,
                 image_path.as_posix() if image_path else None,
-                place,
-                lat,
-                lon,
+                # A live question uses the location to answer and then lets it go: it is
+                # never written down.
+                None if mode_name == "live" else place,
+                None if mode_name == "live" else lat,
+                None if mode_name == "live" else lon,
             ),
         )
         conn.commit()

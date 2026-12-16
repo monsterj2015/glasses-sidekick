@@ -93,6 +93,7 @@ class Backend(Protocol):
         effort: str,
         web_search: bool = False,
         on_text: Callable[[str], None] | None = None,
+        max_searches: int | None = None,
     ) -> ClaudeReply:
         """One request. If `on_text` is given, it is called with the answer's text as it is
         written, so the caller can start speaking before the answer is complete."""
@@ -230,6 +231,7 @@ class AnthropicBackend:
         effort: str,
         web_search: bool = False,
         on_text: Callable[[str], None] | None = None,
+        max_searches: int | None = None,
     ) -> ClaudeReply:
         anthropic = self._anthropic
         # Images go before the text: the vision docs say Claude reads them best that way.
@@ -254,7 +256,12 @@ class AnthropicBackend:
             # Runs on Anthropic's servers; the cap bounds the per-search charge.
             # https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
             kwargs["tools"] = [
-                {"type": "web_search_20260318", "name": "web_search", "max_uses": MAX_WEB_SEARCHES}
+                {
+                    "type": "web_search_20260318",
+                    "name": "web_search",
+                    # A caller may ask for fewer searches than the ceiling, never more.
+                    "max_uses": min(max_searches or MAX_WEB_SEARCHES, MAX_WEB_SEARCHES),
+                }
             ]
         client = self._search_client if web_search else self._client
         if model.startswith(FALLBACK_MODELS):
@@ -398,11 +405,14 @@ class Claude:
         capture_id: str | None = None,
         web_search: bool = False,
         on_text: Callable[[str], None] | None = None,
+        max_searches: int | None = None,
     ) -> ClaudeReply:
         """One request. Raises ClaudeError if there is no usable answer."""
         model = self.settings.model_for(tier)
         self._check(model)
         extra = {"on_text": on_text} if on_text is not None else {}
+        if max_searches is not None:
+            extra["max_searches"] = max_searches
         reply = self.backend.complete(
             model=model,
             system=guarded(system),

@@ -97,6 +97,17 @@ def today_spend(conn: sqlite3.Connection, now: datetime | None = None) -> float:
     return _since(conn, now.replace(hour=0, minute=0, second=0, microsecond=0))
 
 
+def purpose_today(conn: sqlite3.Connection, purpose: str, now: datetime | None = None) -> float:
+    """Dollars spent since midnight on calls made for one purpose, such as "live"."""
+    now = now or datetime.now().astimezone()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    row = conn.execute(
+        "SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE ts >= ? AND purpose = ?",
+        (start.astimezone(UTC).isoformat(timespec="seconds"), purpose),
+    ).fetchone()
+    return float(row[0])
+
+
 def status(
     conn: sqlite3.Connection, settings: Settings, now: datetime | None = None
 ) -> BudgetStatus:

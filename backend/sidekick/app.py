@@ -333,12 +333,16 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     def status() -> dict:
         with deps.lock:
             month = budget.status(deps.conn, deps.settings)
+            live_today = budget.purpose_today(deps.conn, "live")
         return {
             "version": __version__,
             "spend_today_usd": round(month.today_usd, 4),
             "spend_month_usd": round(month.spent_usd, 4),
             "budget_usd": month.cap_usd,
             "daily_budget_usd": month.daily_cap_usd,
+            # Web searches for live answers have a daily limit of their own.
+            "live_today_usd": round(live_today, 4),
+            "live_cap_usd": deps.settings.live_daily_cap_usd,
             # Which optional backend features are switched on, so the app can say so.
             "features": {
                 "cost_routing": deps.settings.cost_routing,

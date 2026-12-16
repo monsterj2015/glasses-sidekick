@@ -15,6 +15,7 @@ from .forget import ForgetMode
 from .games import GamesMode
 from .glance import GlanceMode
 from .inventory import InventoryMode
+from .live import LiveMode
 from .note import NoteMode
 from .pet import PetMode
 from .plant import PlantMode
@@ -42,6 +43,9 @@ MODES: dict[str, Mode] = {
         CompareMode(),
         PetMode(),
         FindMode(),
+        # After every narrower mode, so "what did I spend today" and "price check this" stay
+        # where they were; before ask, so a question about today is not answered from memory.
+        LiveMode(),
         AskMode(),
     )
 }

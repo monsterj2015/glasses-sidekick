@@ -23,6 +23,7 @@ class FakeCall:
     max_tokens: int
     effort: str
     web_search: bool = False
+    max_searches: int | None = None
 
 
 Answer = BaseModel | str | ClaudeReply | Exception
@@ -58,8 +59,11 @@ class FakeBackend:
         effort,
         web_search=False,
         on_text=None,
+        max_searches=None,
     ) -> ClaudeReply:
-        call = FakeCall(model, system, text, images, schema, max_tokens, effort, web_search)
+        call = FakeCall(
+            model, system, text, images, schema, max_tokens, effort, web_search, max_searches
+        )
         self.calls.append(call)
         reply = self._answer(call)
         if on_text is not None and reply.parsed is not None:
@@ -212,4 +216,9 @@ def demo_responder(call: FakeCall) -> Answer:
     canned = DEMO_ANSWERS.get(name)
     if canned is not None:
         return call.schema(**canned)
+    if call.web_search and "SPEECH:" in call.system:
+        return (
+            "SPEECH: According to a canned page, this is a canned live answer.\n"
+            "DETAIL: From --fake."
+        )
     return "Canned answer from --fake."
