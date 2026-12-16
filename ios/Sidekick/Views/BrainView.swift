@@ -12,7 +12,7 @@ final class BrainStore: ObservableObject {
   /// True when the last try failed and what is shown is an earlier copy.
   @Published private(set) var stale = false
 
-  func load(_ client: BackendClient?, search: String) async {
+  func load(_ client: BackendClient?, search: String, everything: Bool = false) async {
     guard let client else {
       error = "The backend isn't set up yet."
       return
@@ -20,7 +20,7 @@ final class BrainStore: ObservableObject {
     loading = timeline == nil
     defer { loading = false }
     do {
-      async let days = client.timeline(search: search)
+      async let days = client.timeline(search: search, everything: everything)
       async let list = client.reminders()
       let (newTimeline, newReminders) = try await (days, list)
       timeline = newTimeline
@@ -31,6 +31,22 @@ final class BrainStore: ObservableObject {
     } catch {
       stale = timeline != nil
       self.error = error.localizedDescription
+    }
+  }
+
+  /// "Forget this": deletes one saved thing on the PC. True when it is gone.
+  func forget(_ client: BackendClient?, _ item: BrainTimeline.Item) async -> Bool {
+    guard let client else { return false }
+    do {
+      // A row can stand for several saves of the same thing; all of them go.
+      for id in item.allIDs {
+        try await client.forget(id)
+        ThumbCache.shared.forget(id)
+      }
+      return true
+    } catch {
+      self.error = error.localizedDescription
+      return false
     }
   }
 
@@ -55,6 +71,8 @@ struct BrainView: View {
   @State private var newReminder = ""
   @State private var justDone: BrainReminders.Reminder?
   @State private var showDone = false
+  /// Off: only what was really saved. On: every command, including the ones that saved nothing.
+  @State private var everything = false
 
   enum Part: Hashable { case timeline, reminders }
 
@@ -65,12 +83,12 @@ struct BrainView: View {
       ScrollView {
         VStack(spacing: 10) {
           searchField
-          Picker("Show", selection: $showing) {
-            Text("Timeline").tag(Part.timeline)
-            Text(openCount > 0 ? "Reminders (\(openCount))" : "Reminders").tag(Part.reminders)
-          }
-          .pickerStyle(.segmented)
-          .accessibilityIdentifier("brain_part")
+          ThemedSegments(
+            options: [
+              (Part.timeline, "Timeline"),
+              (Part.reminders, openCount > 0 ? "Reminders (\(openCount))" : "Reminders"),
+            ], selection: $showing
+          )
           if store.stale { staleStrip }
           if let undo = justDone { undoRow(undo) }
           content
@@ -81,16 +99,24 @@ struct BrainView: View {
       }
       .scrollDismissesKeyboard(.interactively)
       .background(Theme.Palette.void.ignoresSafeArea())
-      .refreshable { await store.load(model.backend, search: search) }
+      .refreshable { await store.load(model.backend, search: search, everything: everything) }
       .screenHeader("Brain") {}
       .tabBarFade()
       // Loads when the tab opens, and again a moment after the search words stop changing.
-      .task(id: search) {
+      .task(id: "\(everything)|\(search)") {
         if !search.isEmpty { try? await Task.sleep(nanoseconds: 350_000_000) }
         guard !Task.isCancelled else { return }
-        await store.load(model.backend, search: search)
+        await store.load(model.backend, search: search, everything: everything)
       }
-      .sheet(item: $opened) { item in BrainDetail(item: item) }
+      .sheet(item: $opened) { item in
+        BrainDetail(item: item) {
+          if await store.forget(model.backend, item) {
+            await store.load(model.backend, search: search, everything: everything)
+            return true
+          }
+          return false
+        }
+      }
       .sensoryFeedback(.selection, trigger: showing)
     }
   }
@@ -151,7 +177,7 @@ struct BrainView: View {
       } else {
         Banner(
           symbol: "exclamationmark.triangle", tint: Theme.Palette.bad, message: store.error ?? "",
-          actionTitle: "Try again", action: { Task { await store.load(model.backend, search: search) } }
+          actionTitle: "Try again", action: { Task { await store.load(model.backend, search: search, everything: everything) } }
         ) {
           Text("Couldn\u{2019}t load your timeline.")
         }
@@ -176,16 +202,19 @@ struct BrainView: View {
           ForEach(timeline.days.flatMap(\.items)) { item in row(item) }
         }
       } else {
-        if let found = store.reminders?.headsUp, !found.isEmpty { headsUp(found) }
+        headsUp(store.reminders?.headsUp ?? [])
+        WeekStrip(week: timeline.week, total: timeline.savedThisWeek)
+        filterRow
         if timeline.isEmpty {
           emptyState
         } else {
-          WeekStrip(week: timeline.week, total: timeline.savedThisWeek)
           ForEach(timeline.days) { day in
             HStack {
               Text(day.label).font(Theme.Font.label).foregroundStyle(Theme.Palette.text2)
               Spacer()
-              Text("\(day.items.count) saved").font(.footnote).foregroundStyle(Theme.Palette.text3)
+              if day.savedCount > 0 {
+                Text("\(day.savedCount) saved").font(.footnote).foregroundStyle(Theme.Palette.text3)
+              }
             }
             .padding(.horizontal, 4)
             .padding(.top, 8)
@@ -196,30 +225,68 @@ struct BrainView: View {
     }
   }
 
+  /// "Saved" shows what was kept. "All activity" adds the commands that kept nothing.
+  private var filterRow: some View {
+    HStack(spacing: 8) {
+      ForEach([false, true], id: \.self) { all in
+        Button {
+          everything = all
+        } label: {
+          Text(all ? "All activity" : "Saved")
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(everything == all ? Theme.Palette.accent : Theme.Palette.text2)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32)
+            .background(Theme.Palette.surface, in: Capsule())
+            .overlay {
+              Capsule().strokeBorder(everything == all ? Theme.Palette.accent : Theme.Palette.hairline)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(everything == all ? [.isSelected] : [])
+        .accessibilityIdentifier(all ? "brain_all_activity" : "brain_saved_only")
+      }
+      Spacer()
+    }
+  }
+
   private func row(_ item: BrainTimeline.Item) -> some View {
-    Button {
+    let saved = item.isSaved
+    return Button {
       opened = item
     } label: {
       GlassCard(padding: 12) {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
           Image(systemName: ModeTag.symbol(for: item.mode))
             .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(Theme.Palette.accent)
+            .foregroundStyle(saved ? Theme.Palette.accent : Theme.Palette.text3)
             .frame(width: 32, height: 32)
             .background(Theme.Palette.raised, in: Circle())
           VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline) {
-              Text(item.headline).font(.headline).foregroundStyle(Theme.Palette.text).lineLimit(2)
-              Spacer(minLength: 8)
-              Text(item.time).font(.footnote).foregroundStyle(Theme.Palette.text3)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+              Text(item.headline)
+                .font(saved ? .headline : .subheadline)
+                .foregroundStyle(saved ? Theme.Palette.text : Theme.Palette.text2)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+              if let times = item.repeats, times > 1 {
+                Text("\u{00D7}\(times)")
+                  .font(.caption.weight(.semibold))
+                  .foregroundStyle(Theme.Palette.text2)
+                  .padding(.horizontal, 6)
+                  .padding(.vertical, 2)
+                  .background(Theme.Palette.raised, in: Capsule())
+                  .accessibilityLabel("saved \(times) times")
+              }
             }
-            if !item.detail.isEmpty {
-              Text(item.detail).font(.subheadline).foregroundStyle(Theme.Palette.text2).lineLimit(2)
-            }
+            Text(BrainView.subtitle(item)).font(.footnote).foregroundStyle(Theme.Palette.text3).lineLimit(2)
+              .multilineTextAlignment(.leading)
           }
+          Spacer(minLength: 0)
           if item.has_image {
-            Image(systemName: "photo").foregroundStyle(Theme.Palette.text3)
-              .accessibilityLabel("Has a photo")
+            CaptureThumb(id: item.id, symbol: ModeTag.symbol(for: item.mode))
           }
         }
       }
@@ -228,22 +295,39 @@ struct BrainView: View {
     .accessibilityIdentifier("brain_item_\(item.mode)")
   }
 
+  /// "Receipt · “log this receipt” · 2:14 PM"
+  nonisolated static func subtitle(_ item: BrainTimeline.Item) -> String {
+    item.detail.isEmpty ? item.time : "\(item.detail) \u{00B7} \(item.time)"
+  }
+
+  /// What the nightly review found. Always shown, so it is clear whether there is anything.
   private func headsUp(_ found: [BrainReminders.Reminder]) -> some View {
-    GlassCard(tint: Theme.Palette.accent) {
+    GlassCard(tint: found.isEmpty ? nil : Theme.Palette.accent) {
       VStack(alignment: .leading, spacing: 4) {
-        HStack {
-          Label("You might have missed", systemImage: "sparkle").font(.headline).foregroundStyle(Theme.Palette.text)
-          Spacer()
-          Text("From the nightly review").font(.footnote).foregroundStyle(Theme.Palette.text3)
-        }
-        ForEach(found.prefix(3)) { reminder in reminderRow(reminder) }
-        if found.count > 3 {
-          Button("See all \(found.count)") { showing = .reminders }
-            .font(.subheadline.weight(.semibold))
-            .frame(minHeight: 44)
+        Label("You might have missed", systemImage: "sparkle")
+          .font(.headline)
+          .foregroundStyle(found.isEmpty ? Theme.Palette.text2 : Theme.Palette.text)
+        if found.isEmpty {
+          Text(BrainView.reviewLine(store.reminders?.reviewed))
+            .font(.subheadline)
+            .foregroundStyle(Theme.Palette.text3)
+        } else {
+          ForEach(found.prefix(3)) { reminder in reminderRow(reminder) }
+          if found.count > 3 {
+            Button("See all \(found.count)") { showing = .reminders }
+              .font(.subheadline.weight(.semibold))
+              .frame(minHeight: 44)
+          }
         }
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
     }
+    .accessibilityIdentifier("brain_heads_up")
+  }
+
+  nonisolated static func reviewLine(_ reviewed: String?) -> String {
+    if let reviewed { return "Nothing new. The nightly review last ran \(reviewed)." }
+    return "Nothing yet. The nightly review runs overnight while your PC is on."
   }
 
   private var emptyState: some View {
@@ -253,7 +337,7 @@ struct BrainView: View {
         .foregroundStyle(Theme.Palette.text2)
         .frame(width: 64, height: 64)
         .background(Theme.Palette.raised, in: Circle())
-      Text("Nothing saved yet.").font(.headline).foregroundStyle(Theme.Palette.text)
+      Text(everything ? "Nothing yet." : "Nothing saved yet.").font(.headline).foregroundStyle(Theme.Palette.text)
       Text("Receipts, notes, spots and reminders you save on purpose show up here.")
         .font(.subheadline).foregroundStyle(Theme.Palette.text2).multilineTextAlignment(.center)
       Button("Log a receipt") { model.startCommand("log this receipt") }
@@ -343,7 +427,7 @@ struct BrainView: View {
     newReminder = ""
     Task {
       await model.send("remind me \(text)", photo: false)
-      await store.load(model.backend, search: search)
+      await store.load(model.backend, search: search, everything: everything)
     }
   }
 }
@@ -365,13 +449,17 @@ struct WeekStrip: View {
           ForEach(Array(week.enumerated()), id: \.element.id) { index, day in
             VStack(spacing: 4) {
               Text(day.letter).font(.caption2).foregroundStyle(Theme.Palette.text3)
-              Text("\(day.count)")
-                .font(.subheadline.weight(.semibold))
-                .monospacedDigit()
-                .foregroundStyle(
-                  day.count == 0 ? Theme.Palette.text3 : (day.count >= 4 ? Theme.Palette.accentInk : Theme.Palette.text)
-                )
-                .frame(maxWidth: .infinity, minHeight: 36)
+              ZStack {
+                if day.count == 0 {
+                  Circle().fill(Theme.Palette.outline.opacity(0.55)).frame(width: 5, height: 5)
+                } else {
+                  Text("\(day.count)")
+                    .font(.subheadline.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(day.count >= 4 ? Theme.Palette.accentInk : Theme.Palette.text)
+                }
+              }
+              .frame(maxWidth: .infinity, minHeight: 36)
                 .background {
                   RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Palette.raised)
                   RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -385,7 +473,7 @@ struct WeekStrip: View {
                 }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(DayStats.shortDate(day.date)), \(day.count) saved")
+            .accessibilityLabel("\(DayStats.shortDate(day.date)), \(day.count == 0 ? "nothing" : "\(day.count)") saved")
           }
         }
       }
@@ -398,8 +486,13 @@ struct BrainDetail: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
   let item: BrainTimeline.Item
+  /// Deletes the item on the PC. True when it is gone.
+  let forget: () async -> Bool
   @State private var photo: UIImage?
   @State private var photoGone = false
+  @State private var asking = false
+  @State private var forgetting = false
+  @State private var failed = false
 
   var body: some View {
     NavigationStack {
@@ -419,17 +512,46 @@ struct BrainDetail: View {
           }
           Text(item.headline).font(.title3.weight(.semibold)).foregroundStyle(Theme.Palette.text)
           Text(Linkified.text(item.display)).foregroundStyle(Theme.Palette.text2).tint(Theme.Palette.accent)
-          Text("To delete it, say \u{201C}Sidekick, forget that\u{201D} right after saving, or use the dashboard on your PC.")
-            .font(.footnote).foregroundStyle(Theme.Palette.text3)
+          Text(BrainView.subtitle(item)).font(.footnote).foregroundStyle(Theme.Palette.text3)
+          Button(role: .destructive) {
+            asking = true
+          } label: {
+            Label(forgetting ? "Forgetting\u{2026}" : "Forget this", systemImage: "trash")
+              .frame(maxWidth: .infinity, minHeight: 48)
+              .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+          }
+          .tint(Theme.Palette.bad)
+          .disabled(forgetting)
+          .padding(.top, 8)
+          .accessibilityIdentifier("brain_forget")
+          if failed {
+            Text("Couldn\u{2019}t forget it. Is your PC reachable?").font(.footnote).foregroundStyle(Theme.Palette.bad)
+          }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(20)
       }
       .background(Theme.Palette.void.ignoresSafeArea())
-      .navigationTitle(item.mode.capitalized)
+      .navigationTitle(item.kind ?? item.mode.capitalized)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+      }
+      .confirmationDialog(
+        item.allIDs.count > 1
+          ? "Forget this? All \(item.allIDs.count) copies, with their photos, are deleted from your PC."
+          : "Forget this? Its photo and everything saved from it are deleted from your PC.", isPresented: $asking,
+        titleVisibility: .visible
+      ) {
+        Button("Forget", role: .destructive) {
+          forgetting = true
+          Task {
+            if await forget() { dismiss() } else { failed = true }
+            forgetting = false
+          }
+        }
+        .accessibilityIdentifier("brain_forget_confirm")
+        Button("Keep", role: .cancel) {}
       }
       .task {
         guard item.has_image, photo == nil else { return }

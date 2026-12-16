@@ -140,6 +140,10 @@ def test_repeats_of_the_same_thing_on_one_day_are_one_row(client, deps):
         ("Keys: on the desk", 3),
     ]
     assert today["saved"] == 2
+    assert (
+        len(today["items"][1]["ids"]) == 3
+        and today["items"][1]["id"] == today["items"][1]["ids"][0]
+    )
 
 
 def test_a_reminder_i_asked_for_is_a_saved_thing(client, deps):

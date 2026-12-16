@@ -292,6 +292,19 @@ final class SidekickUITests: XCTestCase {
       let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
       XCTFail("The Brain tab should list the receipt. On screen: \(shown)")
     }
+    XCTAssertTrue(app.buttons["brain_all_activity"].exists, "The Saved / All activity filter should be there")
+    // "Forget this" on that one row: it goes, after a confirmation.
+    saved.tap()
+    let forget = app.buttons["brain_forget"]
+    XCTAssertTrue(forget.waitForExistence(timeout: 10), "The detail sheet should offer Forget this")
+    for _ in 0..<4 where !forget.isHittable { app.swipeUp() }
+    forget.tap()
+    let confirm = app.buttons["brain_forget_confirm"]
+    XCTAssertTrue(confirm.waitForExistence(timeout: 10))
+    confirm.tap()
+    let gone = NSPredicate(format: "exists == false")
+    await fulfillment(of: [expectation(for: gone, evaluatedWith: saved)], timeout: 20)
+
     app.tabBars.buttons["Glance"].tap()
     let example = app.buttons["glance_example_my reminders"]
     XCTAssertTrue(example.waitForExistence(timeout: 15), "The Glance tab should offer examples")

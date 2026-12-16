@@ -73,21 +73,24 @@ struct RootView: View {
       // Five tabs is the most iOS shows before it adds a "More" tab.
       TabView(selection: $model.tab) {
         HomeView(phone: model.phoneSource, talk: model.talk)
-          .tabItem { Label("Sidekick", systemImage: "eyeglasses") }
+          .tabItem { Label("Sidekick", systemImage: "eyeglasses").environment(\.symbolVariants, .none) }
           .tag(AppModel.Tab.home)
         BrainView()
-          .tabItem { Label("Brain", systemImage: "brain") }
+          .tabItem { Label("Brain", systemImage: "brain").environment(\.symbolVariants, .none) }
           .tag(AppModel.Tab.brain)
         GlanceView()
-          .tabItem { Label("Glance", systemImage: "rectangle.inset.filled") }
+          .tabItem { Label("Glance", systemImage: "square.on.square").environment(\.symbolVariants, .none) }
           .tag(AppModel.Tab.glance)
         StatusView(glasses: model.glasses)
-          .tabItem { Label("Status", systemImage: "waveform.path.ecg") }
+          .tabItem { Label("Status", systemImage: "waveform.path.ecg").environment(\.symbolVariants, .none) }
           .tag(AppModel.Tab.status)
         SettingsView(mock: model.mockSource)
-          .tabItem { Label("Settings", systemImage: "gearshape") }
+          .tabItem { Label("Settings", systemImage: "gearshape").environment(\.symbolVariants, .none) }
           .tag(AppModel.Tab.settings)
       }
+      // The chosen tab is aqua. Outline symbols for all five, chosen or not, so the two new
+      // icons are drawn in the same line weight as the others.
+      .tint(Theme.Palette.accent)
     }
   }
 }

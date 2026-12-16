@@ -22,7 +22,8 @@ struct GlanceView: View {
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-    .background(Self.lens.ignoresSafeArea())
+    // The page is the app's background; only the card itself is true black, like a lens.
+    .background(Theme.Palette.void.ignoresSafeArea())
     .onChange(of: model.deck) { _, _ in page = 0 }
     .task(id: model.tab) {
       // The "now" card is read again each time the tab is opened with no deck showing.
@@ -166,6 +167,16 @@ struct GlanceView: View {
             .accessibilityIdentifier("glance_example_\(example)")
           }
         }
+        .padding(.trailing, 24)
+        .frame(maxWidth: .infinity, alignment: .leading)
+      }
+      // Starts at the first chip; only the far edge fades, to show there is more.
+      .defaultScrollAnchor(.leading)
+      .mask {
+        HStack(spacing: 0) {
+          Color.black
+          LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+        }
       }
       .buttonStyle(.plain)
       if model.busy { ProgressView().tint(Theme.Palette.text3) }
@@ -298,39 +309,110 @@ struct GlanceCardView: View {
     return "\(Int(seconds)) sec"
   }
 
+  /// The time comes from the phone's own clock and moves with it; the reminders and the
+  /// spending are what the PC last sent.
   private var nowCard: some View {
-    let hour = card.hour ?? 0
-    return VStack(alignment: .leading, spacing: 18) {
-      kicker("clock", card.date)
-      HStack(alignment: .firstTextBaseline, spacing: 12) {
-        Text(card.time ?? "").font(.system(size: 150, weight: .bold).width(.expanded)).foregroundStyle(.white)
-          .lineLimit(1).minimumScaleFactor(0.5)
-        Text(card.ampm ?? "").font(.system(size: 40, weight: .semibold)).foregroundStyle(Theme.Palette.text2)
+    TimelineView(.everyMinute) { timeline in
+      let clock = NowClock.parts(timeline.date)
+      let lines = NowClock.reminders(card)
+      VStack(alignment: .leading, spacing: 0) {
+        kicker("clock", clock.date)
+        Spacer(minLength: 8)
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+          Text(clock.time).font(.system(size: 132, weight: .bold).width(.expanded)).foregroundStyle(.white)
+            .lineLimit(1).minimumScaleFactor(0.5)
+          Text(clock.ampm).font(.system(size: 40, weight: .semibold)).foregroundStyle(Theme.Palette.text2)
+        }
+        Spacer(minLength: 8)
+        dayBar(hour: clock.hour)
+        Spacer(minLength: 12)
+        Rectangle().fill(Self.edge).frame(height: 1.5)
+        Spacer(minLength: 12)
+        VStack(alignment: .leading, spacing: 12) {
+          if lines.isEmpty {
+            Label("No open reminders", systemImage: "bell").foregroundStyle(Theme.Palette.text2)
+          }
+          ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+            Label(line, systemImage: index == 0 ? "bell.fill" : "bell")
+              .foregroundStyle(index == 0 ? Color.white : Theme.Palette.text2)
+              .lineLimit(1)
+          }
+        }
+        .font(.system(size: 30))
+        Spacer(minLength: 12)
+        Label(
+          String(
+            format: "$%.2f spent today, %.0f%% of the month's budget", card.spend_today_usd ?? 0, card.budget_percent ?? 0),
+          systemImage: "sparkle"
+        )
+        .font(.system(size: 26)).foregroundStyle(Theme.Palette.text2).lineLimit(1).minimumScaleFactor(0.7)
       }
-      // The day as 24 segments, one an hour: gone, now, still to come.
+    }
+  }
+
+  /// The day as 24 segments: gone, now, still to come. The current hour stands taller, is
+  /// white and has a marker over it; the ends and the middle are labelled.
+  private func dayBar(hour: Int) -> some View {
+    VStack(spacing: 6) {
       HStack(alignment: .bottom, spacing: 5) {
         ForEach(0..<24, id: \.self) { index in
-          RoundedRectangle(cornerRadius: 3)
-            .fill(index < hour ? Theme.Palette.accent : (index == hour ? Color.white : Self.track))
-            .frame(height: index == hour ? 44 : 28)
+          VStack(spacing: 4) {
+            Image(systemName: "arrowtriangle.down.fill")
+              .font(.system(size: 13))
+              .foregroundStyle(Theme.Palette.accent)
+              .opacity(index == hour ? 1 : 0)
+            RoundedRectangle(cornerRadius: 3)
+              .fill(index < hour ? Theme.Palette.accent.opacity(0.55) : (index == hour ? Color.white : Self.track))
+              .frame(height: index == hour ? 46 : 24)
+              .shadow(color: index == hour ? Theme.Palette.accent : .clear, radius: 8)
+          }
+          .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
       }
-      .frame(height: 44)
-      .accessibilityHidden(true)
-      Rectangle().fill(Self.edge).frame(height: 1.5)
-      if let reminder = card.reminder {
-        Label(card.reminder_due.map { "\(reminder), due \($0)" } ?? reminder, systemImage: "bell")
-          .font(.system(size: 30)).foregroundStyle(.white).lineLimit(2)
-      } else {
-        Label("No open reminders", systemImage: "bell").font(.system(size: 30)).foregroundStyle(Theme.Palette.text2)
+      .frame(height: 66)
+      HStack {
+        Text("12 AM")
+        Spacer()
+        Text("Noon")
+        Spacer()
+        Text("12 AM")
       }
-      Label(
-        String(format: "$%.2f spent today, %.0f%% of the month's budget", card.spend_today_usd ?? 0, card.budget_percent ?? 0),
-        systemImage: "sparkle"
-      )
-      .font(.system(size: 30)).foregroundStyle(Theme.Palette.text2).lineLimit(2)
-      Spacer(minLength: 0)
+      .font(.system(size: 20, weight: .medium))
+      .foregroundStyle(Theme.Palette.text3)
     }
+    .accessibilityHidden(true)
+  }
+}
+
+/// The parts of the "now" card that the phone works out itself.
+enum NowClock {
+  struct Parts: Equatable {
+    var time: String
+    var ampm: String
+    var date: String
+    var hour: Int
+  }
+
+  static func parts(_ date: Date, zone: TimeZone = .current) -> Parts {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.timeZone = zone
+    format.dateFormat = "h:mm"
+    let time = format.string(from: date)
+    format.dateFormat = "a"
+    let ampm = format.string(from: date)
+    format.dateFormat = "EEE, MMM d"
+    let day = format.string(from: date)
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    return Parts(time: time, ampm: ampm, date: day, hour: calendar.component(.hour, from: date))
+  }
+
+  /// Up to three open reminders: the list the PC sent, or the single one from an older PC.
+  static func reminders(_ card: GlanceCard) -> [String] {
+    if let items = card.items, !items.isEmpty { return Array(items.prefix(3)) }
+    guard let one = card.reminder else { return [] }
+    return [card.reminder_due.map { "\(one), due \($0)" } ?? one]
   }
 }
 

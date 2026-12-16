@@ -743,6 +743,51 @@ final class ExtrasTests: XCTestCase {
     XCTAssertEqual(GlanceView.mapsURL("Blue Bottle, Oakland")?.absoluteString, "https://maps.apple.com/?q=Blue%20Bottle,%20Oakland")
   }
 
+  func testATimelineRowKnowsWhetherItWasSavedAndHowOften() throws {
+    let json = """
+      {"query": "", "days": [{"date": "2026-12-16", "label": "Today", "saved": 1, "items": [
+         {"id": "a", "date": "2026-12-16", "mode": "find", "kind": "Spot", "saved": true, "repeats": 3,
+          "headline": "Passport: top drawer", "detail": "Spot · “remember my passport”",
+          "time": "2:14 PM", "display": "Saved.", "has_image": false},
+         {"id": "b", "date": "2026-12-16", "mode": "receipt", "kind": "Receipt", "saved": false, "repeats": 1,
+          "headline": "That doesn't look like a receipt.", "detail": "Receipt", "time": "2:10 PM",
+          "display": "", "has_image": true}]}],
+       "week": []}
+      """
+    let day = try XCTUnwrap(JSONDecoder().decode(BrainTimeline.self, from: Data(json.utf8)).days.first)
+    XCTAssertEqual(day.savedCount, 1, "a failed result is activity, not a saved thing")
+    XCTAssertEqual(day.items.map(\.isSaved), [true, false])
+    XCTAssertEqual(day.items[0].repeats, 3)
+    XCTAssertEqual(BrainView.subtitle(day.items[0]), "Spot \u{00B7} \u{201C}remember my passport\u{201D} \u{00B7} 2:14 PM")
+    XCTAssertTrue(BrainView.reviewLine(nil).contains("runs overnight"))
+    XCTAssertTrue(BrainView.reviewLine("today at 3:02 AM").hasSuffix("last ran today at 3:02 AM."))
+  }
+
+  func testTheNowCardsClockComesFromThePhoneAndItsRemindersFromThePC() throws {
+    let zone = try XCTUnwrap(TimeZone(identifier: "America/Chicago"))
+    // 2026-12-16 19:35 UTC is 1:35 PM in Chicago.
+    let parts = NowClock.parts(Date(timeIntervalSince1970: 1_797_449_700), zone: zone)
+    XCTAssertEqual(parts, NowClock.Parts(time: "1:35", ampm: "PM", date: "Wed, Dec 16", hour: 13))
+    var card = GlanceCard(type: "now", title: "Now")
+    XCTAssertEqual(NowClock.reminders(card), [])
+    card.reminder = "Return the lamp"
+    card.reminder_due = "on Friday"
+    XCTAssertEqual(NowClock.reminders(card), ["Return the lamp, due on Friday"])
+    card.items = ["One", "Two", "Three", "Four"]
+    XCTAssertEqual(NowClock.reminders(card), ["One", "Two", "Three"])
+  }
+
+  func testAPhotoIsShrunkForTheTimeline() throws {
+    let big = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 400)).image { context in
+      UIColor.orange.setFill()
+      context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+    }
+    let data = try XCTUnwrap(big.jpegData(compressionQuality: 0.8))
+    let small = try XCTUnwrap(ThumbCache.downsample(data, side: 192))
+    XCTAssertLessThanOrEqual(max(small.size.width, small.size.height), 192)
+    XCTAssertNil(ThumbCache.downsample(Data("not a photo".utf8), side: 192))
+  }
+
   // MARK: - Earcons
 
   func testCameraOffIsAFallingPairAndCameraOnARisingOne() {

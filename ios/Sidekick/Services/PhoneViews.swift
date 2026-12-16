@@ -46,12 +46,27 @@ struct BrainTimeline: Decodable, Equatable {
     var time: String
     var display: String
     var has_image: Bool
+    /// "Receipt", "Spot", "Note"...
+    var kind: String?
+    /// False for a command that stored nothing ("That doesn't look like a receipt").
+    var saved: Bool?
+    /// How many times the same thing was saved that day; shown once.
+    var repeats: Int?
+    /// Every command folded into this row, newest first.
+    var ids: [String]?
+
+    var isSaved: Bool { saved ?? true }
+    var allIDs: [String] { ids ?? [id] }
   }
   struct Day: Decodable, Equatable, Identifiable {
     var date: String
     var label: String
     var items: [Item]
+    /// How many of the items were really saved. Absent from an older backend.
+    var saved: Int?
     var id: String { date }
+
+    var savedCount: Int { saved ?? items.filter(\.isSaved).count }
   }
   struct WeekDay: Decodable, Equatable, Identifiable {
     var date: String
@@ -80,6 +95,8 @@ struct BrainReminders: Decodable, Equatable {
   }
   var open: [Reminder]
   var done: [Reminder]
+  /// When the nightly review last finished ("today at 3:02 AM"), if it ever has.
+  var reviewed: String?
 
   /// What the nightly review found and is still open: the "You might have missed" card.
   var headsUp: [Reminder] { open.filter(\.found) }

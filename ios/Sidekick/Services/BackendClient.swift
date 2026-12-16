@@ -381,8 +381,9 @@ struct BackendClient {
     return try JSONDecoder().decode(type, from: try await send(req))
   }
 
-  func timeline(search: String = "") async throws -> BrainTimeline {
-    let query = search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)]
+  func timeline(search: String = "", everything: Bool = false) async throws -> BrainTimeline {
+    var query = search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)]
+    if everything { query.append(URLQueryItem(name: "all", value: "true")) }
     return try await get("v1/brain/timeline", query: query, as: BrainTimeline.self)
   }
 
@@ -405,6 +406,11 @@ struct BackendClient {
 
   func nowDeck() async throws -> NowDeck {
     try await get("v1/glance/now", as: NowDeck.self)
+  }
+
+  /// "Forget this": deletes one capture on the PC, with its photo and everything read from it.
+  func forget(_ id: String) async throws {
+    _ = try await send(request("v1/captures/\(id)", method: "DELETE", timeout: 10))
   }
 
   /// The stored photo of a capture, already face-blurred when it was taken.

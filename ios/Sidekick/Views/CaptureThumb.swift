@@ -1,0 +1,111 @@
+import ImageIO
+import SwiftUI
+
+/// Small copies of saved photos, kept in memory only. The photos themselves stay on the PC
+/// and are fetched with the bearer token like every other request; nothing is written to
+/// the phone's disk.
+@MainActor
+final class ThumbCache {
+  static let shared = ThumbCache()
+  private let cache = NSCache<NSString, UIImage>()
+  /// Photos the PC said it no longer has, so a row does not ask again on every scroll.
+  private var gone: Set<String> = []
+
+  init() { cache.countLimit = 120 }
+
+  func image(_ id: String) -> UIImage? { cache.object(forKey: id as NSString) }
+  func isGone(_ id: String) -> Bool { gone.contains(id) }
+
+  func load(_ id: String, with client: BackendClient?) async -> UIImage? {
+    if let have = image(id) { return have }
+    guard !gone.contains(id), let client else { return nil }
+    guard let data = try? await client.captureImage(id), let small = Self.downsample(data, side: 192) else {
+      gone.insert(id)
+      return nil
+    }
+    cache.setObject(small, forKey: id as NSString)
+    return small
+  }
+
+  func forget(_ id: String) {
+    cache.removeObject(forKey: id as NSString)
+    gone.insert(id)
+  }
+
+  /// Decodes straight to a small bitmap instead of holding the full photo in memory.
+  nonisolated static func downsample(_ data: Data, side: CGFloat) -> UIImage? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: side,
+    ]
+    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    else { return nil }
+    return UIImage(cgImage: image)
+  }
+}
+
+/// The photo saved with a capture, as a small square. Shows the mode's symbol until the
+/// photo arrives, and keeps showing it if the photo is gone.
+struct CaptureThumb: View {
+  @EnvironmentObject private var model: AppModel
+  let id: String
+  let symbol: String
+  let side: CGFloat
+  @State private var image: UIImage?
+
+  init(id: String, symbol: String = "photo", side: CGFloat = 48) {
+    self.id = id
+    self.symbol = symbol
+    self.side = side
+  }
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.Palette.raised)
+      if let image {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        Image(systemName: symbol).foregroundStyle(Theme.Palette.text3)
+      }
+    }
+    .frame(width: side, height: side)
+    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.Palette.hairline) }
+    .accessibilityLabel(image == nil ? "Photo not loaded" : "Saved photo")
+    .task(id: id) {
+      image = ThumbCache.shared.image(id)
+      if image == nil { image = await ThumbCache.shared.load(id, with: model.backend) }
+    }
+  }
+}
+
+/// Two or three choices in a row, in the theme: the chosen one is an aqua pill with dark text.
+struct ThemedSegments<Value: Hashable>: View {
+  let options: [(value: Value, title: String)]
+  @Binding var selection: Value
+
+  var body: some View {
+    HStack(spacing: 4) {
+      ForEach(options, id: \.value) { option in
+        let chosen = option.value == selection
+        Button {
+          selection = option.value
+        } label: {
+          Text(option.title)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(chosen ? Theme.Palette.accentInk : Theme.Palette.text2)
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .background(chosen ? Theme.Palette.accent : Color.clear, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(chosen ? [.isSelected] : [])
+      }
+    }
+    .padding(4)
+    .background(Theme.Palette.surface, in: Capsule())
+    .overlay { Capsule().strokeBorder(Theme.Palette.hairline) }
+  }
+}

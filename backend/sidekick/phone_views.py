@@ -185,6 +185,7 @@ def _items(
         key = (day, row["mode"], title.lower(), saved)
         if key in seen:
             seen[key]["repeats"] += 1
+            seen[key]["ids"].append(row["id"])
             continue
         said = _short(row["transcript"], 80)
         item = {
@@ -199,6 +200,8 @@ def _items(
             "display": _short(row["display"], 900),
             "has_image": bool(row["image_path"]),
             "repeats": 1,
+            # Every command folded into this row, so "Forget this" can remove them all.
+            "ids": [row["id"]],
         }
         seen[key] = item
         out.append(item)
