@@ -41,8 +41,10 @@ def test_the_timeline_shows_what_was_saved_on_purpose_and_nothing_else(client, d
     modes = [item["mode"] for item in today["items"]]
     assert modes == ["find", "receipt"], "newest first, and the question is left out"
     find, saved = today["items"]
-    assert find["headline"] == "Keys" and "desk" in find["detail"]
-    assert saved["headline"].startswith("$") and " at " in saved["headline"]
+    assert find["headline"] == "Keys: on the desk"
+    assert find["detail"] == "Spot \u00b7 \u201cremember my keys are on the desk\u201d"
+    assert saved["headline"] == "Walmart, $23.41" and saved["kind"] == "Receipt"
+    assert today["saved"] == 2
     assert saved["has_image"] is True and find["has_image"] is False
     assert [d["count"] for d in body["week"]] == [0, 0, 0, 0, 0, 0, 2]
     assert len(body["week"][0]["letter"]) == 1
@@ -55,7 +57,7 @@ def test_search_finds_saved_things_and_cannot_be_used_as_query_syntax(client, de
     handle_command(deps, "remember my keys are on the desk", [])
     handle_command(deps, "remember my passport is in the drawer", [])
     found = client.get("/v1/brain/timeline", headers=AUTH, params={"q": "passport"}).json()
-    assert [i["headline"] for d in found["days"] for i in d["items"]] == ["Passport"]
+    assert [i["headline"] for d in found["days"] for i in d["items"]] == ["Passport: in the drawer"]
     for odd in ['"', "NOT (", "passport OR *", "  "]:
         assert client.get("/v1/brain/timeline", headers=AUTH, params={"q": odd}).status_code == 200
     none = client.get("/v1/brain/timeline", headers=AUTH, params={"q": "zebra"}).json()
@@ -108,3 +110,81 @@ def test_the_new_endpoints_need_the_token(client):
     for path in ("/v1/brain/timeline", "/v1/brain/reminders", "/v1/stats/days", "/v1/glance/now"):
         assert client.get(path).status_code == 401, path
     assert client.post("/v1/brain/reminders/1").status_code == 401
+
+
+def test_failed_and_empty_results_are_activity_not_saved_things(client, deps, fake, photo):
+    fake.answers = [receipt(), receipt()]
+    handle_command(deps, "log this receipt", [photo])
+    handle_command(deps, "log this receipt", [photo])  # "Already logged"
+    handle_command(deps, "where is my wallet", [])  # nothing saved under that name
+    body = client.get("/v1/brain/timeline", headers=AUTH).json()
+    (today,) = body["days"]
+    assert [i["mode"] for i in today["items"]] == ["receipt"], "only the receipt that was stored"
+    assert today["saved"] == 1 and body["week"][-1]["count"] == 1
+    everything = client.get("/v1/brain/timeline", headers=AUTH, params={"all": "true"}).json()
+    (today,) = everything["days"]
+    assert [i["saved"] for i in today["items"]] == [False, False, True]
+    assert today["items"][1]["headline"].startswith("Already logged")
+    assert today["saved"] == 1, "the day's count is of saved things even with everything shown"
+    days = client.get("/v1/stats/days", headers=AUTH).json()["days"]
+    assert days[-1]["saved"] == 1
+
+
+def test_repeats_of_the_same_thing_on_one_day_are_one_row(client, deps):
+    for _ in range(3):
+        handle_command(deps, "remember my keys are on the desk", [])
+    handle_command(deps, "remember my keys are in the car", [])
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    assert [(i["headline"], i["repeats"]) for i in today["items"]] == [
+        ("Keys: in the car", 1),
+        ("Keys: on the desk", 3),
+    ]
+    assert today["saved"] == 2
+
+
+def test_a_reminder_i_asked_for_is_a_saved_thing(client, deps):
+    handle_command(deps, "remind me to call the dentist", [])
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    (item,) = today["items"]
+    assert item["kind"] == "Reminder" and "dentist" in item["headline"].lower()
+
+
+def test_forget_this_removes_one_saved_thing_and_its_photo(client, deps, fake, photo):
+    fake.answers = [receipt()]
+    handle_command(deps, "log this receipt", [photo])
+    handle_command(deps, "remember my keys are on the desk", [])
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    saved = next(i for i in today["items"] if i["mode"] == "receipt")
+    assert client.get(f"/v1/captures/{saved['id']}/image", headers=AUTH).status_code == 200
+    assert client.delete(f"/v1/captures/{saved['id']}").status_code == 401
+    assert client.delete(f"/v1/captures/{saved['id']}", headers=AUTH).status_code == 200
+    assert client.get(f"/v1/captures/{saved['id']}/image", headers=AUTH).status_code == 404
+    assert deps.conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 0
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    assert [i["mode"] for i in today["items"]] == ["find"], "nothing else was touched"
+    found = client.get("/v1/brain/timeline", headers=AUTH, params={"q": "Corner"}).json()
+    assert found["days"] == []
+    assert client.delete(f"/v1/captures/{saved['id']}", headers=AUTH).status_code == 404
+
+
+def test_reminders_say_when_the_nightly_review_last_ran(client, deps):
+    assert client.get("/v1/brain/reminders", headers=AUTH).json()["reviewed"] is None
+    deps.conn.execute(
+        "INSERT INTO brain_runs (started_at, batch_id, status, finished_at, findings)"
+        " VALUES (?, 'b', 'done', ?, 0)",
+        (now_iso(), now_iso()),
+    )
+    deps.conn.commit()
+    assert client.get("/v1/brain/reminders", headers=AUTH).json()["reviewed"].startswith("today at")
+
+
+def test_the_now_card_lists_the_next_three_reminders(deps):
+    for n, due in enumerate(["2026-12-18", "2026-12-17", None, "2026-12-30"]):
+        remind(deps, f"Thing {n}", due=due)
+    now = datetime(2026, 12, 16, 9, 0).astimezone()
+    (card,) = phone_views.now_card(deps.conn, deps.settings, now)["cards"]
+    assert card["items"] == [
+        "Thing 1, due tomorrow",
+        "Thing 0, due on Friday",
+        "Thing 3, due on Dec 30",
+    ]

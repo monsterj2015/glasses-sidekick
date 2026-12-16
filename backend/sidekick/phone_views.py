@@ -9,6 +9,7 @@ database: no model is called, so these cost nothing.
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -17,13 +18,42 @@ from . import budget
 from .config import Settings
 from .db import now_iso
 from .modes.receipt import money
-from .modes.util import day_words, local, tidy
+from .modes.util import day_words, local, plural, tidy, when_words
 
-# Modes whose captures are things the wearer chose to keep. Questions, live lookups, games,
-# cards and memory-mode frames are not part of the timeline.
-SAVED_MODES = ("receipt", "find", "note", "inventory", "plant", "pet", "compare")
 MAX_DAYS = 60
-MAX_ITEMS = 200
+MAX_ITEMS = 300
+
+# What each kind of row is called on the phone.
+KINDS = {
+    "receipt": "Receipt",
+    "find": "Spot",
+    "note": "Note",
+    "inventory": "Inventory",
+    "plant": "Plant",
+    "pet": "Pet",
+    "compare": "Price check",
+    "brain": "Reminder",
+    "memory": "Photo",
+    "ask": "Question",
+    "live": "Live answer",
+    "glance": "Glance",
+    "spend": "Spending",
+}
+
+# A command counts as saved when something was stored from it. A reply such as "That doesn't
+# look like a receipt", "Already logged" or "I don't have a spot saved" stores nothing, so it
+# is activity, not a saved thing. (The nightly review's findings point at the capture they
+# came from; that does not make the capture a reminder.)
+_STORED = """
+    SELECT capture_id FROM receipts
+    UNION SELECT capture_id FROM items
+    UNION SELECT capture_id FROM inventory_snapshots
+    UNION SELECT capture_id FROM watchlist
+    UNION SELECT capture_id FROM plant_logs WHERE capture_id IS NOT NULL
+    UNION SELECT capture_id FROM pet_logs WHERE capture_id IS NOT NULL
+    UNION SELECT capture_id FROM shopping_list WHERE capture_id IS NOT NULL
+    UNION SELECT capture_id FROM reminders WHERE capture_id IS NOT NULL AND source != 'brain'
+"""
 
 
 def _short(text: str, limit: int = 140) -> str:
@@ -31,37 +61,87 @@ def _short(text: str, limit: int = 140) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def _headline(conn: sqlite3.Connection, row: sqlite3.Row) -> tuple[str, str]:
-    """(headline, detail) for one saved thing, by mode."""
-    mode, cid = row["mode"], row["id"]
+def _data(row: sqlite3.Row) -> dict:
+    try:
+        data = json.loads(row["data_json"])
+    except ValueError:
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _is_saved(row: sqlite3.Row, data: dict) -> bool:
+    if row["mode"] == "memory":
+        # Only a photo kept on purpose with a gesture, not the passive memory frames.
+        return "gesture" in (data.get("labels") or [])
+    if row["mode"] == "note":
+        return data.get("saved") is True
+    return bool(row["stored"])
+
+
+def _title(conn: sqlite3.Connection, row: sqlite3.Row, data: dict) -> str:
+    """The saved thing itself: "Corner Brew Cafe, $10.41", "Passport: top drawer"."""
+    mode, one = row["mode"], (row["id"],)
     if mode == "receipt":
         r = conn.execute(
-            "SELECT merchant, total_cents, category FROM receipts WHERE capture_id = ?", (cid,)
-        ).fetchone()
-        if r is not None and r["total_cents"] is not None:
-            where = f" at {r['merchant']}" if r["merchant"] else ""
-            return (
-                f"{money(r['total_cents'])}{where}",
-                f"Receipt, {r['category'] or 'uncategorised'}",
-            )
-    if mode == "find":
-        r = conn.execute(
-            "SELECT name, place FROM items WHERE capture_id = ? ORDER BY id LIMIT 1", (cid,)
+            "SELECT merchant, total_cents FROM receipts WHERE capture_id = ?", one
         ).fetchone()
         if r is not None:
-            return tidy(r["name"]).capitalize(), _short(r["place"])
-    if mode == "note":
-        return "Saved note", _short(row["display"] or row["transcript"])
+            parts = [r["merchant"] or "Receipt"]
+            if r["total_cents"] is not None:
+                parts.append(money(r["total_cents"]))
+            return ", ".join(parts)
+    if mode == "find":
+        r = conn.execute(
+            "SELECT name, place FROM items WHERE capture_id = ? ORDER BY id LIMIT 1", one
+        ).fetchone()
+        if r is not None:
+            return f"{tidy(r['name']).capitalize()}: {_short(r['place'], 80)}"
+    if mode == "note" and data.get("note"):
+        return _short(str(data["note"]), 90)
+    if mode == "inventory":
+        r = conn.execute(
+            "SELECT s.location, COUNT(i.id) AS n FROM inventory_snapshots s"
+            " LEFT JOIN inventory_items i ON i.snapshot_id = s.id WHERE s.capture_id = ?"
+            " GROUP BY s.id ORDER BY s.id LIMIT 1",
+            one,
+        ).fetchone()
+        if r is not None:
+            return f"{r['location'].capitalize()}: {plural(r['n'], 'item')}"
     if mode == "compare":
         r = conn.execute(
-            "SELECT product, best_price_cents, best_store FROM watchlist WHERE capture_id = ?",
-            (cid,),
+            "SELECT product, best_price_cents, best_store FROM watchlist WHERE capture_id = ?", one
         ).fetchone()
-        if r is not None and r["best_price_cents"] is not None:
-            return _short(
-                r["product"], 60
-            ), f"Best: {money(r['best_price_cents'])} at {r['best_store']}"
-    return _short(row["speech"], 70) or mode.capitalize(), _short(row["transcript"])
+        if r is not None:
+            title = _short(r["product"], 60)
+            if r["best_price_cents"] is not None:
+                title += f", {money(r['best_price_cents'])}"
+                title += f" at {r['best_store']}" if r["best_store"] else ""
+            return title
+    if mode == "plant":
+        r = conn.execute(
+            "SELECT p.name, l.kind FROM plant_logs l JOIN plants p ON p.id = l.plant_id"
+            " WHERE l.capture_id = ? ORDER BY l.id LIMIT 1",
+            one,
+        ).fetchone()
+        if r is not None:
+            return f"{r['name'].capitalize()}: {'watered' if r['kind'] == 'watered' else 'checked'}"
+    if mode == "pet":
+        r = conn.execute(
+            "SELECT p.name FROM pet_logs l JOIN pets p ON p.id = l.pet_id"
+            " WHERE l.capture_id = ? ORDER BY l.id LIMIT 1",
+            one,
+        ).fetchone()
+        if r is not None:
+            return f"{r['name'].capitalize()}: checked"
+    if mode == "memory":
+        return "Photo"
+    r = conn.execute(
+        "SELECT text FROM reminders WHERE capture_id = ? AND source != 'brain' ORDER BY id LIMIT 1",
+        one,
+    ).fetchone()
+    if r is not None:
+        return _short(r["text"], 90)
+    return _short(row["speech"], 90)
 
 
 def _match(q: str) -> str | None:
@@ -71,42 +151,89 @@ def _match(q: str) -> str | None:
     return " ".join(f'"{w}"*' for w in words) if words else None
 
 
+def _items(
+    conn: sqlite3.Connection, since: datetime | None = None, match: str | None = None
+) -> list[dict]:
+    """Every command in the period (or matching the search), newest first, each marked as
+    saved or not. Repeats of the same thing on one day are folded into one row."""
+    sql = f"SELECT c.*, (c.id IN ({_STORED})) AS stored FROM captures c WHERE c.mode != 'forget'"
+    args: list = []
+    if match:
+        sql += " AND c.id IN (SELECT capture_id FROM search WHERE search MATCH ?)"
+        args.append(match)
+    if since is not None:
+        sql += " AND c.created_at >= ?"
+        args.append(_utc(since))
+    rows = conn.execute(sql + " ORDER BY c.created_at DESC, c.rowid DESC", args).fetchall()
+    out: list[dict] = []
+    seen: dict[tuple, dict] = {}
+    for row in rows:
+        data = _data(row)
+        saved = _is_saved(row, data)
+        if row["mode"] == "memory" and not saved:
+            continue
+        if not saved and not row["speech"]:
+            continue
+        when = local(row["created_at"])
+        day = when.date().isoformat()
+        title = _title(conn, row, data) if saved else _short(row["speech"], 90)
+        kind = KINDS.get(row["mode"], row["mode"].capitalize())
+        if saved and row["mode"] == "brain":
+            kind = "Reminder"
+        elif row["mode"] == "brain":
+            kind = "Review"
+        key = (day, row["mode"], title.lower(), saved)
+        if key in seen:
+            seen[key]["repeats"] += 1
+            continue
+        said = _short(row["transcript"], 80)
+        item = {
+            "id": row["id"],
+            "date": day,
+            "mode": row["mode"],
+            "kind": kind,
+            "saved": saved,
+            "headline": title,
+            "detail": f"{kind} · “{said}”" if said else kind,
+            "time": when.strftime("%I:%M %p").lstrip("0"),
+            "display": _short(row["display"], 900),
+            "has_image": bool(row["image_path"]),
+            "repeats": 1,
+        }
+        seen[key] = item
+        out.append(item)
+        if len(out) >= MAX_ITEMS:
+            break
+    return out
+
+
 def timeline(
-    conn: sqlite3.Connection, days: int = 14, q: str | None = None, now: datetime | None = None
+    conn: sqlite3.Connection,
+    days: int = 14,
+    q: str | None = None,
+    now: datetime | None = None,
+    everything: bool = False,
 ) -> dict:
+    """Saved things by day. With `everything`, also the commands that saved nothing."""
     now = now or datetime.now().astimezone()
     days = max(1, min(days, MAX_DAYS))
-    marks = ",".join("?" * len(SAVED_MODES))
-    args: list = [*SAVED_MODES]
-    sql = f"SELECT * FROM captures WHERE mode IN ({marks}) AND speech != ''"
     match = _match(q) if q else None
     if q and match is None:
         return {"days": [], "week": week(conn, now), "query": q}
-    if match:
-        sql += " AND id IN (SELECT capture_id FROM search WHERE search MATCH ?)"
-        args.append(match)
-    else:
-        sql += " AND created_at >= ?"
-        args.append(_utc(_midnight(now, days)))
-    rows = conn.execute(sql + " ORDER BY created_at DESC, rowid DESC LIMIT ?", [*args, MAX_ITEMS])
+    items = _items(conn, match=match) if match else _items(conn, _midnight(now, days))
     groups: dict[str, list[dict]] = {}
-    for row in rows.fetchall():
-        when = local(row["created_at"])
-        headline, detail = _headline(conn, row)
-        groups.setdefault(when.date().isoformat(), []).append(
-            {
-                "id": row["id"],
-                "mode": row["mode"],
-                "headline": headline,
-                "detail": detail,
-                "time": when.strftime("%I:%M %p").lstrip("0"),
-                "display": _short(row["display"], 900),
-                "has_image": bool(row["image_path"]),
-            }
-        )
+    for item in items:
+        if everything or item["saved"]:
+            groups.setdefault(item["date"], []).append(item)
     return {
         "days": [
-            {"date": d, "label": day_label(d, now), "items": items} for d, items in groups.items()
+            {
+                "date": d,
+                "label": day_label(d, now),
+                "saved": sum(1 for i in rows if i["saved"]),
+                "items": rows,
+            }
+            for d, rows in groups.items()
         ],
         "week": week(conn, now),
         "query": q or "",
@@ -124,16 +251,10 @@ def day_label(iso_date: str, now: datetime) -> str:
 
 
 def _saved_by_day(conn: sqlite3.Connection, since: datetime) -> dict[str, int]:
-    marks = ",".join("?" * len(SAVED_MODES))
-    rows = conn.execute(
-        f"SELECT created_at FROM captures WHERE mode IN ({marks}) AND speech != ''"
-        " AND created_at >= ?",
-        [*SAVED_MODES, _utc(since)],
-    ).fetchall()
     counts: dict[str, int] = {}
-    for row in rows:
-        day = local(row["created_at"]).date().isoformat()
-        counts[day] = counts.get(day, 0) + 1
+    for item in _items(conn, since):
+        if item["saved"]:
+            counts[item["date"]] = counts.get(item["date"], 0) + 1
     return counts
 
 
@@ -206,9 +327,15 @@ def reminders(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
     done_rows = conn.execute(
         "SELECT * FROM reminders WHERE done_at IS NOT NULL ORDER BY done_at DESC LIMIT 20"
     ).fetchall()
+    last = conn.execute(
+        "SELECT finished_at FROM brain_runs WHERE status = 'done' AND finished_at IS NOT NULL"
+        " ORDER BY finished_at DESC LIMIT 1"
+    ).fetchone()
     return {
         "open": [_reminder(r, now) for r in open_rows],
         "done": [_reminder(r, now) for r in done_rows],
+        # When the nightly review last finished, so an empty heads-up card can say so.
+        "reviewed": when_words(last["finished_at"], now) if last is not None else None,
     }
 
 
@@ -226,10 +353,11 @@ def now_card(conn: sqlite3.Connection, settings: Settings, now: datetime | None 
     saved data; no model is called."""
     now = now or datetime.now().astimezone()
     state = budget.status(conn, settings, now)
-    nxt = conn.execute(
+    upcoming = conn.execute(
         "SELECT * FROM reminders WHERE done_at IS NULL"
-        " ORDER BY due IS NULL, due, created_at, id LIMIT 1"
-    ).fetchone()
+        " ORDER BY due IS NULL, due, created_at, id LIMIT 3"
+    ).fetchall()
+    nxt = upcoming[0] if upcoming else None
     clock = now.strftime("%I:%M").lstrip("0")
     reminder = _reminder(nxt, now) if nxt is not None else None
     speech = f"It's {clock}."
@@ -245,6 +373,11 @@ def now_card(conn: sqlite3.Connection, settings: Settings, now: datetime | None 
         "hour": now.hour,
         "reminder": reminder["text"] if reminder else None,
         "reminder_due": reminder["due_words"] if reminder else None,
+        # The next three, so the card has no empty half.
+        "items": [
+            f"{r['text']}, due {day_words(r['due'], now.date())}" if r["due"] else r["text"]
+            for r in upcoming
+        ],
         "spend_today_usd": round(state.today_usd, 4),
         "budget_percent": round(state.ratio * 100),
     }

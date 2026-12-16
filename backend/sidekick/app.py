@@ -293,6 +293,16 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             raise HTTPException(404, "No photo is stored for that capture")
         return FileResponse(path, media_type="image/jpeg")
 
+    @app.delete("/v1/captures/{capture_id}", dependencies=auth)
+    def forget_capture(capture_id: str) -> dict:
+        """ "Forget this" on one row of the Brain tab: the photo, everything read from it,
+        its search entry and the app's log lines about it."""
+        with deps.lock:
+            if not forget.delete_capture(deps.conn, deps.settings, capture_id):
+                raise HTTPException(404, "No such capture")
+            forget.tidy(deps.conn)
+        return {"forgotten": capture_id}
+
     # Silent controls: the mapping lives here so the phone and the dashboard edit the same one.
     @app.get("/v1/controls", dependencies=auth)
     def get_controls() -> dict:
@@ -352,9 +362,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
 
     # The phone's Brain and Glance tabs. All of these read saved data and call no model.
     @app.get("/v1/brain/timeline", dependencies=auth)
-    def brain_timeline(days: int = 14, q: str = "") -> dict:
+    def brain_timeline(days: int = 14, q: str = "", all: bool = False) -> dict:  # noqa: A002
         with deps.lock:
-            return phone_views.timeline(deps.conn, days, q.strip()[:80] or None)
+            return phone_views.timeline(deps.conn, days, q.strip()[:80] or None, everything=all)
 
     @app.get("/v1/brain/reminders", dependencies=auth)
     def brain_reminders() -> dict:
