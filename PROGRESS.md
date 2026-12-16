@@ -8,7 +8,7 @@
 - "Save that" keeps text only (your decision of 2026-12-15). The backend's clip storage, the dashboard player and the clip endpoints are removed; an old database has its clips deleted and the column dropped the next time the backend starts.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
-- The newest green iOS build is CI run 49729443064 (112 unit tests, 15 simulator UI tests). It has the redesign's stage 1 and the camera-off sound fix on top of everything in run 49717590521, and it is the build to sideload. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
+- The newest green iOS build is CI run 49740406362 (128 unit tests, 16 simulator UI tests). It has the design polish, live answers and the redesign's stage 2 on top of stage 1 (run 49729443064), and it is the build to sideload. Backend: 345 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
 - Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
 - Phone test of 2026-12-16 (run 49717590521, phone camera, no glasses): every step of the combined test passed: receipt with the new voice, speed, chips, interrupt, timer, call confirm, QR, hand signs (8 of 8), offline queue, and pocket mode with the phone locked for a minute (wake word answered in 1.6 s). One bug, the missing camera-off sound, is fixed in code and waits for a phone check.
 - The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics), the polish from the build 34 screenshots and stage 2 (Brain and Glance tabs) are built; see the three sections at the top of Done. Stage 3 is not started.
@@ -407,7 +407,7 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 ## Polish, live answers and stage 2: phone test (2026-12-16)
 
 ```powershell
-gh run download RUN_ID --name Sidekick-unsigned-ipa --dir builds
+gh run download 49740406362 --name Sidekick-unsigned-ipa --dir builds
 ```
 
 Sideload it over the old one, with `sidekick serve` running on the PC.
