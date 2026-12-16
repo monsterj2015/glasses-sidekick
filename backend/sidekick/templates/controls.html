@@ -38,6 +38,7 @@
   <h2>Timing</h2>
   <p><label>Hold a hand sign for <input type="number" name="hold_seconds" value="{{ mapping.hold_seconds }}" min="0.2" max="3" step="0.1"> seconds</label></p>
   <p><label>Put-on brief at most once every <input type="number" name="brief_hours" value="{{ mapping.brief_hours }}" min="0.25" max="48" step="0.25"> hours</label></p>
+  <p><label>“Camera on” switches itself off after <input type="number" name="camera_seconds" value="{{ mapping.camera_seconds }}" min="10" max="120" step="5"> seconds with no hand sign</label></p>
   <p><label><input type="checkbox" name="silent_mode" {{ "checked" if mapping.silent_mode }}> Silent mode: buzz the phone instead of speaking (1 buzz yes or done, 2 no or error)</label></p>
   <p><button>Save</button> <button name="reset" value="1" onclick="return confirm('Put every input back to its default?')">Reset to defaults</button></p>
 </form>

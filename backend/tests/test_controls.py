@@ -163,7 +163,7 @@ def test_conflicts_are_explained():
     doc["bindings"]["nod"]["idle"] = {"on": True, "action": "yes", "text": "", "photo": False}
     notes = " ".join(controls.conflicts(controls.clean(doc)))
     assert "“Four fingers” would start a new command" in notes
-    assert "only looked for while the camera is already on" in notes
+    assert "That works while “camera on” is running" in notes
     assert "may never reach Sidekick" in notes
     assert "Nodding in conversation" in notes
     quiet = controls.defaults()
@@ -297,3 +297,57 @@ def test_a_database_from_the_clip_days_loses_its_clips_and_the_column(tmp_path):
     assert conn.execute("SELECT id FROM captures").fetchone()["id"] == "c1"
     assert not clip.exists() and not (tmp_path / "audio").exists()
     assert stranger.exists()
+
+
+# --- "camera on": a camera the wearer starts, so hand signs can be read -----------------------
+
+
+def test_camera_on_is_an_action_any_input_can_be_given(api):
+    assert "camera_toggle" in {a["id"] for a in controls.actions()}
+    doc = controls.defaults()
+    # It changes nothing until someone assigns it: a short press still asks "what is this".
+    assert doc["bindings"]["capture_short"]["idle"]["action"] == "mode:ask"
+    assert not [
+        i for i, c in doc["bindings"].items() for b in c.values() if b["action"] == "camera_toggle"
+    ]
+    for input_id in ("capture_short", "action_button"):
+        doc["bindings"][input_id]["idle"] = {"on": True, "action": "camera_toggle"}
+    saved = api.put("/v1/controls", headers=AUTH, json=doc).json()["mapping"]
+    assert saved["bindings"]["capture_short"]["idle"]["action"] == "camera_toggle"
+    assert saved["bindings"]["action_button"]["idle"]["on"] is True
+
+
+def test_camera_on_switches_itself_off_after_30_seconds_by_default(api):
+    assert controls.defaults()["camera_seconds"] == 30
+    doc = controls.defaults()
+    doc["camera_seconds"] = 90
+    assert api.put("/v1/controls", headers=AUTH, json=doc).json()["mapping"]["camera_seconds"] == 90
+    for bad in (5, 121, "long"):
+        doc["camera_seconds"] = bad
+        assert api.put("/v1/controls", headers=AUTH, json=doc).status_code == 422
+    assert api.get("/v1/controls", headers=AUTH).json()["mapping"]["camera_seconds"] == 90
+
+
+def test_a_mapping_saved_before_camera_on_existed_gets_the_default(deps):
+    old = controls.defaults()
+    del old["camera_seconds"]
+    old["updated_at"] = "2026-12-01T00:00:00+00:00"
+    deps.conn.execute(
+        "INSERT INTO settings_kv (key, value_json, updated_at) VALUES (?,?,?)",
+        (controls.KEY, json.dumps(old), old["updated_at"]),
+    )
+    deps.conn.commit()
+    assert controls.load(deps.conn)["camera_seconds"] == 30
+
+
+def test_a_sign_that_starts_a_command_is_no_longer_called_useless():
+    doc = controls.defaults()
+    doc["bindings"]["finger_2"]["idle"] = {
+        "on": True,
+        "action": "mode:ask",
+        "text": "",
+        "photo": False,
+    }
+    notes = " ".join(controls.conflicts(controls.clean(doc)))
+    assert "camera on" in notes
+    assert "only looked for while the camera is already on for a photo" not in notes

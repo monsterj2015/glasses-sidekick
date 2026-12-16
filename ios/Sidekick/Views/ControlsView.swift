@@ -21,6 +21,8 @@ struct ControlsView: View {
           .accessibilityIdentifier("flag_wear")
         Toggle("iPhone Action Button", isOn: $model.flags.actionButton)
           .accessibilityIdentifier("flag_action")
+        Toggle("Camera on (for hand signs)", isOn: $model.flags.cameraOn)
+          .accessibilityIdentifier("flag_camera")
         LabeledContent("Buttons and touchpad", value: controls.inputsText)
         LabeledContent("Head movement", value: controls.motionText)
         LabeledContent("Last input", value: controls.lastGesture)
@@ -28,7 +30,7 @@ struct ControlsView: View {
       } header: {
         Text("Experimental features")
       } footer: {
-        Text("All of these are off until you turn them on. The first two also need Inputs and Motion switched on for Sidekick in Meta's Developer Center. For the Action Button, choose Sidekick under iPhone Settings > Action Button > Shortcut.")
+        Text("All of these are off until you turn them on. Camera on lets you start the camera yourself so hand signs are read for a short while: by a capture-button press, the Action Button, a chip on the main screen or the words \"camera on\"; the same again, \"camera off\" or an open palm ends it, and it ends by itself when no sign is seen. The glasses' capture light is on throughout, and no frame is kept. The first two also need Inputs and Motion switched on for Sidekick in Meta's Developer Center. For the Action Button, choose Sidekick under iPhone Settings > Action Button > Shortcut.")
       }
 
       if let bundle = model.controlsBundle {
@@ -55,6 +57,17 @@ struct ControlsView: View {
           Stepper(
             "Hold a sign for \(bundle.mapping.hold_seconds, specifier: "%.1f") s",
             value: number(\.hold_seconds), in: 0.2...3, step: 0.1)
+          if model.flags.cameraOn {
+            Stepper(
+              "Camera on ends after \(Int(CameraOnRules.seconds(bundle.mapping.camera_seconds))) s with no sign",
+              value: Binding(
+                get: { CameraOnRules.seconds(bundle.mapping.camera_seconds) },
+                set: { value in model.editControls { $0.camera_seconds = value } }),
+              in: CameraOnRules.shortest...CameraOnRules.longest, step: 5)
+            Text(CameraOnRules.batteryNote(seconds: CameraOnRules.seconds(bundle.mapping.camera_seconds)))
+              .font(.footnote).foregroundStyle(.secondary)
+              .accessibilityIdentifier("camera_battery_note")
+          }
           Stepper(
             "Put-on brief at most every \(bundle.mapping.brief_hours, specifier: "%g") h",
             value: number(\.brief_hours), in: 0.5...48, step: 0.5)

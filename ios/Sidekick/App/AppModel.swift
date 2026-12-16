@@ -95,6 +95,15 @@ final class AppModel: ObservableObject {
   @Published private(set) var directSpent = DirectMode.spentToday()
   private lazy var phoneActions = PhoneActionRunner()
   private let phoneCopyStore = PhoneCopyStore()
+  /// "Camera on": the camera is running so hand signs can be read. Shown on the main screen.
+  @Published private(set) var cameraOn = false
+  /// Seconds until it switches itself off.
+  @Published private(set) var cameraLeft = 0
+  private var cameraDeadline = Date.distantPast
+  private var cameraTask: Task<Void, Never>?
+  private var cameraStarting = false
+  private var cameraOnPhone = false
+  private let phoneFeed = PhoneFrameFeed()
   @Published private(set) var controlsBundle = ControlsBundle.load()
   /// Why the last change to the mapping was not saved, if it wasn't.
   @Published private(set) var controlsError: String?
@@ -673,6 +682,21 @@ final class AppModel: ObservableObject {
 
   /// A phone action or a code scan, when its switch is on. True if the command was handled.
   private func answeredOnPhone(_ transcript: String, taken: Data?, earcon: Bool) async -> Bool {
+    if flags.cameraOn, let wanted = CameraOnRules.command(transcript) {
+      dropWarmUp()
+      var said = wanted ? "Camera on." : "Camera off."
+      var ok = true
+      if wanted {
+        if let why = await startCamera() {
+          said = "I couldn't turn the camera on: \(why)."
+          ok = false
+        }
+      } else {
+        stopCamera("you said camera off", force: true)
+      }
+      showLocal(LocalReply(speech: said, display: said, ok: ok), for: transcript)
+      return true
+    }
     if extras.phoneActions, let action = PhoneActionParser.parse(transcript) {
       dropWarmUp()
       if earcon, !silent { playEarcon("release") }
@@ -897,20 +921,9 @@ final class AppModel: ObservableObject {
   var context: ControlContext { awaitingReply ? .answering : .idle }
 
   private func applyFlags() {
-    if flags.handSigns {
-      if watcher == nil {
-        watcher = HandSignWatcher { [weak self] sign, reading in
-          Task { @MainActor in self?.signSeen(sign, reading) }
-        }
-      }
-      // Armed all the time, but it is only ever handed frames while the camera is already
-      // running for a photo. Sidekick never switches the camera on to look for a sign.
-      watcher?.arm(holdSeconds: controlsBundle?.mapping.hold_seconds ?? 0.5)
-    } else {
-      watcher?.disarm()
-      watcher = nil
-    }
-    glasses.handSigns = watcher
+    if !flags.cameraOn, cameraOn { stopCamera("its switch was turned off", force: true) }
+    armWatcher()
+    assignCameraButtonOnce()
     controls.detector = HeadGestureDetector(nodAxis: nodAxis, shakeAxis: shakeAxis)
     if !(flags.inputs || flags.headGestures) { controls.detach() }
     Log.info(
@@ -918,6 +931,7 @@ final class AppModel: ObservableObject {
       [
         "inputs": "\(flags.inputs)", "head": "\(flags.headGestures)", "hands": "\(flags.handSigns)",
         "wear": "\(flags.wearBrief)", "action_button": "\(flags.actionButton)",
+        "camera_on": "\(flags.cameraOn)",
       ])
     Task { await armControls() }
   }
@@ -957,7 +971,8 @@ final class AppModel: ObservableObject {
 
   private func adopt(_ bundle: ControlsBundle) {
     controlsBundle = bundle
-    if flags.handSigns { watcher?.arm(holdSeconds: bundle.mapping.hold_seconds) }
+    if flags.handSigns || cameraOn { watcher?.arm(holdSeconds: bundle.mapping.hold_seconds, repeats: cameraOn) }
+    assignCameraButtonOnce()
     controls.titles = Dictionary(uniqueKeysWithValues: bundle.inputs.map { ($0.id, $0.title) })
     if !options.uiTesting { bundle.save() }
   }
@@ -1058,6 +1073,7 @@ final class AppModel: ObservableObject {
     case "privacy_pause":
       // Camera off and microphone off, until "resume".
       if busy { cancelRequested = true }
+      stopCamera("privacy pause", force: true)
       glasses.closeStream()
       setPaused(true)
       note("privacy pause: camera and microphone off")
@@ -1074,6 +1090,8 @@ final class AppModel: ObservableObject {
     case "push_to_talk":
       note("listening")
       listenOnce()
+    case "camera_toggle":
+      toggleCamera()
     case "point_ask":
       note("asking about what you're pointing at")
       run("What is this I'm pointing at?", photo: true)
@@ -1118,7 +1136,141 @@ final class AppModel: ObservableObject {
       Log.info("controls", "ignored_busy", "")
       return
     }
-    Task { await send(text, photo: photo) }
+    // In "camera on" with the phone as the camera, the photo is the frame the sign was seen in.
+    let taken = photo && cameraOnPhone ? phoneFeed.latestJPEG() : nil
+    Task { await send(text, photo: photo, taken: taken) }
+  }
+
+  // MARK: Camera on (SPEC section 3)
+
+  private var cameraSeconds: Double { CameraOnRules.seconds(controlsBundle?.mapping.camera_seconds) }
+
+  /// The watcher exists while hand signs or "camera on" need it. In "camera on" a sign can
+  /// count more than once.
+  private func armWatcher() {
+    if flags.handSigns || cameraOn {
+      if watcher == nil {
+        watcher = HandSignWatcher { [weak self] sign, reading in
+          Task { @MainActor in self?.signSeen(sign, reading) }
+        }
+      }
+      watcher?.arm(holdSeconds: controlsBundle?.mapping.hold_seconds ?? 0.5, repeats: cameraOn)
+    } else {
+      watcher?.disarm()
+      watcher = nil
+    }
+    glasses.handSigns = watcher
+  }
+
+  /// The first time the "Camera on" switch is turned on, the capture button's short press is
+  /// given to it, if it still has its factory setting. After that the Controls screen decides.
+  private func assignCameraButtonOnce() {
+    let key = "cameraOn.assigned"
+    guard flags.cameraOn, !options.uiTesting, !UserDefaults.standard.bool(forKey: key),
+      let mapping = controlsBundle?.mapping
+    else { return }
+    UserDefaults.standard.set(true, forKey: key)
+    guard mapping.binding("capture_short", .idle).action == "mode:ask" else { return }
+    editBinding("capture_short", .idle) {
+      $0.on = true
+      $0.action = "camera_toggle"
+    }
+    controlNote = "Camera on: a short press of the capture button now starts and stops it. Change it below."
+  }
+
+  private func cameraBlocked() -> String? {
+    UIDevice.current.isBatteryMonitoringEnabled = true
+    return CameraOnRules.blocked(
+      battery: UIDevice.current.batteryLevel, lowPowerMode: ProcessInfo.processInfo.isLowPowerModeEnabled,
+      thermal: ProcessInfo.processInfo.thermalState)
+  }
+
+  func toggleCamera() {
+    if cameraOn {
+      stopCamera("you turned it off")
+    } else {
+      Task { await startCamera() }
+    }
+  }
+
+  /// Turns the camera on so hand signs can be read. Only ever called because the wearer asked:
+  /// a button, the Action Button, a chip or the words "camera on". Returns why it could not.
+  @discardableResult
+  func startCamera() async -> String? {
+    guard !cameraOn, !cameraStarting else { return nil }
+    func refuse(_ why: String) -> String {
+      controlNote = "Camera on: \(why)."
+      Log.info("camera_on", "refused", why)
+      return why
+    }
+    guard flags.cameraOn else { return refuse("its switch is off in Settings > Controls") }
+    guard !micPaused else { return refuse("Sidekick is paused") }
+    if let why = cameraBlocked() { return refuse("not started, \(why)") }
+    cameraStarting = true
+    defer { cameraStarting = false }
+    cameraOn = true
+    armWatcher()
+    do {
+      switch selectedSource {
+      case .mockGlasses:
+        try await mockSource.prepareIfNeeded()
+        try await glasses.openStream()
+      case .glasses:
+        try await glasses.openStream()
+      case .phoneCamera, .testImage:
+        guard let watcher else { throw CaptureError.failed("Hand signs could not be started.") }
+        try await phoneFeed.start(watcher: watcher)
+        cameraOnPhone = true
+      }
+    } catch {
+      cameraOn = false
+      armWatcher()
+      return refuse(error.localizedDescription)
+    }
+    glasses.keepStreamOpen = !cameraOnPhone
+    cameraDeadline = Date().addingTimeInterval(cameraSeconds)
+    cameraLeft = Int(cameraSeconds)
+    playEarcon("camera_on")
+    controlNote = "Camera on for hand signs."
+    Log.info("camera_on", "started", "\(Int(cameraSeconds)) s", ["source": selectedSource.rawValue])
+    cameraTask = Task { [weak self] in
+      while !Task.isCancelled {
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        guard let self, self.cameraOn, !Task.isCancelled else { return }
+        let left = self.cameraDeadline.timeIntervalSinceNow
+        self.cameraLeft = max(0, Int(left.rounded(.up)))
+        if let why = self.cameraBlocked() {
+          self.stopCamera(why, force: true)
+        } else if !self.cameraOnPhone, !self.glasses.isStreaming, !self.busy {
+          // Paused on the glasses, taken off, or ended by the glasses themselves.
+          self.stopCamera("the glasses' camera stopped", force: true)
+        } else if left <= 0, !self.busy {
+          self.stopCamera("no hand sign for \(Int(self.cameraSeconds)) seconds")
+        }
+      }
+    }
+    return nil
+  }
+
+  /// Turns "camera on" off. `force` also closes the stream while a command is running.
+  func stopCamera(_ why: String, force: Bool = false) {
+    guard cameraOn else { return }
+    cameraOn = false
+    cameraLeft = 0
+    cameraTask?.cancel()
+    cameraTask = nil
+    glasses.keepStreamOpen = false
+    if cameraOnPhone {
+      phoneFeed.stop()
+      cameraOnPhone = false
+    } else if force || !busy {
+      // A command that is taking its photo right now closes the stream itself when done.
+      glasses.closeStream()
+    }
+    armWatcher()
+    playEarcon("camera_off")
+    controlNote = "Camera off: \(why)."
+    Log.info("camera_on", "stopped", why)
   }
 
   /// "Photo to memory": keeps a photo on the backend without asking a model anything.
@@ -1142,12 +1294,22 @@ final class AppModel: ObservableObject {
   // MARK: Hand signs
 
   /// A hand sign was held in front of the camera. Frames only reach the watcher while the
-  /// camera is already running for a photo, so this can only happen then. There is no
-  /// "gesture window": Sidekick never switches the camera on to look for a sign.
+  /// camera is running: for a photo, or because the wearer turned "camera on". Sidekick never
+  /// switches the camera on by itself to look for a sign.
   private func signSeen(_ sign: HandSign, _ reading: HandReading) {
-    guard flags.handSigns, !micPaused else { return }
+    guard flags.handSigns || cameraOn, !micPaused else { return }
     playEarcon(sign.rawValue)
     controls.show(sign.rawValue)
+    if cameraOn {
+      // Each sign gives the camera its full time again.
+      cameraDeadline = Date().addingTimeInterval(cameraSeconds)
+      // An open palm while idle is "camera off". While Sidekick is answering it keeps
+      // whatever the mapping gives it (by default: stop talking).
+      if sign == .openPalm, context == .idle {
+        stopCamera("open palm")
+        return
+      }
+    }
     handle(sign.rawValue, reading: reading)
   }
 

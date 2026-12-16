@@ -46,6 +46,9 @@ final class GlassesCamera: ObservableObject {
   @Published private(set) var pausedOnGlasses = false
   /// Offered every video frame while a stream runs for a photo. Nothing starts a stream for it.
   var handSigns: HandSignWatcher?
+  /// "Camera on" is running: a photo leaves the stream open for the hand signs after it.
+  var keepStreamOpen = false
+  var isStreaming: Bool { streamState == .streaming }
   /// The glasses were put on (they went from "not worn" to "worn").
   /// https://wearables.developer.meta.com/docs/develop/dat/device-state
   var onDonned: (() -> Void)?
@@ -84,7 +87,7 @@ final class GlassesCamera: ObservableObject {
       try await ensureSession()
       try await ensureStream()
       let data = try await takePhoto()
-      stopStream()
+      if !keepStreamOpen { stopStream() }
       return data
     } catch {
       lastError = error.localizedDescription

@@ -361,6 +361,63 @@ final class ExtrasTests: XCTestCase {
     XCTAssertNil(rules.mode(for: "how tall is a giraffe"))
   }
 
+  // MARK: - Camera on
+
+  func testCameraOnIsAFlagThatIsOffByDefault() {
+    let store = UserDefaults(suiteName: "flags-\(UUID().uuidString)")!
+    XCTAssertFalse(FeatureFlags.load(from: store).cameraOn)
+    XCTAssertTrue(FeatureFlags.load(from: store, launch: "cameraOn").cameraOn)
+    var flags = FeatureFlags()
+    flags.cameraOn = true
+    flags.save(to: store)
+    XCTAssertTrue(FeatureFlags.load(from: store).cameraOn)
+    XCTAssertFalse(FeatureFlags.load(from: store).handSigns)
+  }
+
+  func testCameraOnAndOffAreUnderstoodWhenSpoken() {
+    for said in ["camera on", "Sidekick, camera on.", "turn the camera on", "hey Sidekick turn on the camera"] {
+      XCTAssertEqual(CameraOnRules.command(said), true, said)
+    }
+    for said in ["camera off", "Sidekick, camera off", "switch off the camera", "Turn my camera off!"] {
+      XCTAssertEqual(CameraOnRules.command(said), false, said)
+    }
+    for said in ["what camera is this", "is the camera on", "camera on the shelf", "log this receipt"] {
+      XCTAssertNil(CameraOnRules.command(said), said)
+    }
+  }
+
+  func testCameraOnTimeStaysBetweenTenAndTwoMinutes() {
+    XCTAssertEqual(CameraOnRules.seconds(nil), 30)
+    XCTAssertEqual(CameraOnRules.seconds(45), 45)
+    XCTAssertEqual(CameraOnRules.seconds(3), 10)
+    XCTAssertEqual(CameraOnRules.seconds(900), 120)
+  }
+
+  func testCameraOnIsRefusedOnLowBatteryOrHeat() {
+    XCTAssertNil(CameraOnRules.blocked(battery: 0.8, lowPowerMode: false, thermal: .nominal))
+    XCTAssertNil(CameraOnRules.blocked(battery: 0.5, lowPowerMode: false, thermal: .fair))
+    // The simulator reports no battery (-1). That is not "low".
+    XCTAssertNil(CameraOnRules.blocked(battery: -1, lowPowerMode: false, thermal: .nominal))
+    XCTAssertNotNil(CameraOnRules.blocked(battery: 0.14, lowPowerMode: false, thermal: .nominal))
+    XCTAssertNotNil(CameraOnRules.blocked(battery: 0.9, lowPowerMode: true, thermal: .nominal))
+    XCTAssertEqual(CameraOnRules.blocked(battery: 0.9, lowPowerMode: false, thermal: .serious), "the phone is too warm")
+    XCTAssertNotNil(CameraOnRules.blocked(battery: 0.9, lowPowerMode: false, thermal: .critical))
+  }
+
+  func testTheBatteryNoteSaysItIsAGuess() {
+    let note = CameraOnRules.batteryNote(seconds: 30)
+    XCTAssertTrue(note.hasPrefix("A guess, not a measurement"))
+    XCTAssertTrue(note.contains("each 30 seconds of camera uses about 0.8%"))
+    XCTAssertTrue(note.contains("roughly 12 uses cost 10%"))
+  }
+
+  func testAMappingFromAnOlderBackendHasNoCameraTime() throws {
+    let old = #"{"hold_seconds": 0.5, "brief_hours": 4, "silent_mode": false, "bindings": {}}"#
+    let mapping = try JSONDecoder().decode(ControlsMapping.self, from: Data(old.utf8))
+    XCTAssertNil(mapping.camera_seconds)
+    XCTAssertEqual(CameraOnRules.seconds(mapping.camera_seconds), 30)
+  }
+
   // MARK: - Replies
 
   func testAReplyCarriesItsRouteAndLanguage() throws {

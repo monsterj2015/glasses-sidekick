@@ -93,6 +93,41 @@ final class SidekickUITests: XCTestCase {
     XCTAssertFalse(app.buttons["chip_Log receipt"].exists)
   }
 
+  /// "Camera on" on mock glasses: the chip starts it, the screen says so, a photo taken
+  /// meanwhile leaves it running, and the button ends it.
+  func testCameraOnStartsStaysOnThroughAPhotoAndStops() async throws {
+    app.launchEnvironment["SIDEKICK_FLAGS"] = "cameraOn"
+    await launch(source: "mockGlasses")
+    glasses = try await mockClient.kit.pairGlasses()
+    try await glasses.powerOn()
+    try await glasses.don()
+    try await glasses.services.camera.setCameraFeed(resourceName: "plant", ext: "mp4")
+    try await glasses.services.camera.setCapturedImage(resourceName: "mock_receipt", ext: "png")
+
+    let chip = app.buttons["chip_camera"]
+    XCTAssertTrue(chip.waitForExistence(timeout: 15), "The camera chip should show while its switch is on")
+    let off = app.buttons["camera_off_button"]
+    XCTAssertFalse(off.exists, "The camera must be off until it is asked for")
+    chip.tap()
+    allowLocalNetworkIfAsked()
+    XCTAssertTrue(off.waitForExistence(timeout: 120), "The screen should say the camera is on")
+
+    send()
+    assertReceiptSaved(timeout: 120)
+    XCTAssertTrue(off.exists, "A photo should leave camera on running")
+
+    off.tap()
+    XCTAssertTrue(off.waitForNonExistence(timeout: 10), "The indicator should go when the camera is off")
+  }
+
+  /// With its switch off, as on a fresh install, there is no camera chip and no indicator.
+  func testCameraOnIsAbsentUntilSwitchedOn() async throws {
+    await launch(source: "testImage")
+    XCTAssertTrue(app.buttons["send_button"].waitForExistence(timeout: 15))
+    XCTAssertFalse(app.buttons["chip_camera"].exists)
+    XCTAssertFalse(app.buttons["camera_off_button"].exists)
+  }
+
   func testReceiptFromMockGlassesIsLogged() async throws {
     await launch(source: "mockGlasses")
     glasses = try await mockClient.kit.pairGlasses()

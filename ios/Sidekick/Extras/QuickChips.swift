@@ -48,7 +48,22 @@ struct ChipsRow: View {
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: 8) {
-        ForEach(model.chips) { chip in
+        if model.flags.cameraOn {
+          // Starts and stops "camera on". Shown only while that switch is on in Controls.
+          Button {
+            model.toggleCamera()
+          } label: {
+            Label(model.cameraOn ? "Camera off" : "Camera on", systemImage: model.cameraOn ? "video.slash" : "video")
+              .font(.subheadline)
+              .padding(.horizontal, 14)
+              .padding(.vertical, 9)
+              .background(model.cameraOn ? Color.red.opacity(0.2) : Color.accentColor.opacity(0.15))
+              .clipShape(Capsule())
+          }
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("chip_camera")
+        }
+        ForEach(model.extras.chips ? model.chips : []) { chip in
           Button {
             Task { await model.send(chip.say, photo: chip.photo) }
           } label: {

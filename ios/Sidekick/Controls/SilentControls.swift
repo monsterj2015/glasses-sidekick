@@ -49,6 +49,8 @@ struct ControlsMapping: Codable, Equatable {
   var hold_seconds: Double
   /// The put-on brief is spoken at most once in this many hours.
   var brief_hours: Double
+  /// "Camera on" switches itself off after this long with no sign. Absent from older backends.
+  var camera_seconds: Double?
   /// Replies are buzzed on the phone instead of spoken.
   var silent_mode: Bool
   var bindings: [String: [String: ControlBinding]]
@@ -128,14 +130,16 @@ struct FeatureFlags: Equatable {
   var inputs = false
   /// DAT Motion: nod and head shake from the glasses' gyroscope.
   var headGestures = false
-  /// Hand signs, read from camera frames only while the camera is already on for a photo.
+  /// Hand signs, read from camera frames while the camera is on for a photo.
   var handSigns = false
+  /// "Camera on": the wearer can start the camera so hand signs are read for a while.
+  var cameraOn = false
   /// A spoken brief when the glasses are put on.
   var wearBrief = false
   /// The iPhone's Action Button, through an App Intent.
   var actionButton = false
 
-  static let names = ["inputs", "headGestures", "handSigns", "wearBrief", "actionButton"]
+  static let names = ["inputs", "headGestures", "handSigns", "wearBrief", "actionButton", "cameraOn"]
 
   private init(on: (String) -> Bool) {
     inputs = on("inputs")
@@ -143,17 +147,19 @@ struct FeatureFlags: Equatable {
     handSigns = on("handSigns")
     wearBrief = on("wearBrief")
     actionButton = on("actionButton")
+    cameraOn = on("cameraOn")
   }
 
   init(
     inputs: Bool = false, headGestures: Bool = false, handSigns: Bool = false, wearBrief: Bool = false,
-    actionButton: Bool = false
+    actionButton: Bool = false, cameraOn: Bool = false
   ) {
     self.inputs = inputs
     self.headGestures = headGestures
     self.handSigns = handSigns
     self.wearBrief = wearBrief
     self.actionButton = actionButton
+    self.cameraOn = cameraOn
   }
 
   static func load(from store: UserDefaults = .standard, launch: String? = nil) -> FeatureFlags {
@@ -166,7 +172,7 @@ struct FeatureFlags: Equatable {
   }
 
   func save(to store: UserDefaults = .standard) {
-    let values = [inputs, headGestures, handSigns, wearBrief, actionButton]
+    let values = [inputs, headGestures, handSigns, wearBrief, actionButton, cameraOn]
     for (name, value) in zip(Self.names, values) { store.set(value, forKey: "flag.\(name)") }
   }
 
@@ -474,6 +480,8 @@ enum Earcon {
     case "thumbs_down": return [Tone(hz: 660, seconds: 0.08), Tone(hz: 440, seconds: 0.12)]
     case "point": return [Tone(hz: 1320, seconds: 0.04), Tone(hz: 0, seconds: 0.03), Tone(hz: 1320, seconds: 0.04)]
     case "frame": return [Tone(hz: 523, seconds: 0.07), Tone(hz: 659, seconds: 0.07), Tone(hz: 784, seconds: 0.1)]
+    case "camera_on": return [Tone(hz: 523, seconds: 0.06), Tone(hz: 784, seconds: 0.09)]
+    case "camera_off": return [Tone(hz: 784, seconds: 0.06), Tone(hz: 523, seconds: 0.09)]
     case "listening": return [Tone(hz: 740, seconds: 0.06), Tone(hz: 880, seconds: 0.06)]
     // The talk button: one low tick going down, a rising pair when the command is on its way.
     case "press": return [Tone(hz: 587, seconds: 0.04)]

@@ -18,7 +18,7 @@ struct HandReading: Sendable {
 /// a stream that is already running because a photo is being taken, so the glasses' capture
 /// LED is on for the reason the wearer expects. Frames are examined in memory and dropped;
 /// nothing is stored or uploaded, and a hand's shape identifies nobody. One sign counts per
-/// stream.
+/// stream, except in "camera on", which the wearer starts and where signs keep counting.
 final class HandSignWatcher: @unchecked Sendable {
   /// A sign was held long enough. Called once per sign, on a background queue.
   private let onSign: @Sendable (HandSign, HandReading) -> Void
@@ -30,6 +30,10 @@ final class HandSignWatcher: @unchecked Sendable {
   private var busy = false
   /// A sign has already counted in this stream.
   private var spent = false
+  /// "Camera on": a sign can count again and again, with a short rest after each.
+  private var repeats = false
+  private var restUntil = Date.distantPast
+  private let restSeconds = 1.5
   private var holdSeconds = 0.5
   private var lastRun = Date.distantPast
   private var hold = SignHold()
@@ -46,10 +50,12 @@ final class HandSignWatcher: @unchecked Sendable {
   }
 
   /// Starts paying attention to frames. `holdSeconds` is how long a sign must be held.
-  func arm(holdSeconds: Double) {
+  func arm(holdSeconds: Double, repeats: Bool = false) {
     lock.lock()
     armed = true
     spent = false
+    self.repeats = repeats
+    restUntil = Date.distantPast
     self.holdSeconds = holdSeconds
     hold = SignHold(seconds: holdSeconds)
     lock.unlock()
@@ -74,7 +80,8 @@ final class HandSignWatcher: @unchecked Sendable {
   func consider(_ make: () -> CGImage?) {
     lock.lock()
     let now = Date()
-    let skip = !armed || spent || busy || now.timeIntervalSince(lastRun) < 1 / framesPerSecond
+    let skip =
+      !armed || spent || busy || now < restUntil || now.timeIntervalSince(lastRun) < 1 / framesPerSecond
     if !skip {
       busy = true
       lastRun = now
@@ -87,7 +94,14 @@ final class HandSignWatcher: @unchecked Sendable {
       lock.lock()
       busy = false
       let held = armed && !spent ? hold.add(reading.sign?.rawValue, at: now.timeIntervalSinceReferenceDate) : nil
-      if held != nil { spent = true }
+      if held != nil {
+        if repeats {
+          restUntil = now.addingTimeInterval(restSeconds)
+          hold = SignHold(seconds: holdSeconds)
+        } else {
+          spent = true
+        }
+      }
       lock.unlock()
       onReading?(reading)
       if let held, let sign = HandSign(rawValue: held) { onSign(sign, reading) }

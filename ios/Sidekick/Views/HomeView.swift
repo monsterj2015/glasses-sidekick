@@ -29,7 +29,7 @@ struct HomeView: View {
               .accessibilityIdentifier("send_button")
           }
           TalkButton(talk: model.talk, busy: model.busy)
-          if model.extras.chips, !model.chips.isEmpty { ChipsRow() }
+          if (model.extras.chips && !model.chips.isEmpty) || model.flags.cameraOn { ChipsRow() }
           if model.extras.interrupt, model.speaking {
             Button {
               model.interrupt()
@@ -41,6 +41,21 @@ struct HomeView: View {
         } footer: {
           if let error = model.lastError {
             Text(error).foregroundStyle(.red).accessibilityIdentifier("last_error")
+          }
+        }
+
+        if model.cameraOn {
+          Section {
+            HStack {
+              Label("Camera on for hand signs", systemImage: "video.fill").foregroundStyle(.red)
+              Spacer()
+              Text("\(model.cameraLeft) s").monospacedDigit().foregroundStyle(.secondary)
+            }
+            .accessibilityIdentifier("camera_on_banner")
+            Button("Turn the camera off") { model.stopCamera("you turned it off") }
+              .accessibilityIdentifier("camera_off_button")
+          } footer: {
+            Text("Frames are read on this phone for hand signs and dropped. Nothing is stored or sent unless a sign asks for a photo. Show an open palm to turn it off.")
           }
         }
 

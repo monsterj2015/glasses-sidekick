@@ -339,6 +339,7 @@ def create_dashboard(deps: Deps) -> APIRouter:
         doc = {
             "hold_seconds": form.get("hold_seconds"),
             "brief_hours": form.get("brief_hours"),
+            "camera_seconds": form.get("camera_seconds", 30),
             "silent_mode": "silent_mode" in form,
             "bindings": {
                 input_id: {

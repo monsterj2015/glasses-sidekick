@@ -1,3 +1,4 @@
+import CoreImage
 import Foundation
 import UIKit
 import Vision
@@ -54,8 +55,8 @@ enum CodeReader {
   static func read(_ image: CGImage) -> [ScannedCode] {
     let request = VNDetectBarcodesRequest()
     let handler = VNImageRequestHandler(cgImage: image, options: [:])
-    // A photo Vision cannot read is the same as a photo with no code in it.
-    guard (try? handler.perform([request])) != nil else { return [] }
+    // A photo Vision cannot read is treated as one in which Vision found nothing.
+    _ = try? handler.perform([request])
     let found = (request.results ?? []).sorted {
       $0.boundingBox.width * $0.boundingBox.height > $1.boundingBox.width * $1.boundingBox.height
     }
@@ -63,6 +64,22 @@ enum CodeReader {
     for item in found {
       guard let payload = item.payloadStringValue, !payload.isEmpty else { continue }
       let code = ScannedCode(payload: payload, kind: kind(item.symbology))
+      if !out.contains(code) { out.append(code) }
+    }
+    // Vision's barcode reader does not run everywhere (the iOS simulator is one such place).
+    // Core Image has an older reader for QR codes only, also on the phone; it is the fallback.
+    if out.isEmpty { out = qrCodes(image) }
+    return out
+  }
+
+  /// QR codes found by Core Image's detector.
+  static func qrCodes(_ image: CGImage) -> [ScannedCode] {
+    let detector = CIDetector(
+      ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+    var out: [ScannedCode] = []
+    for feature in detector?.features(in: CIImage(cgImage: image)) ?? [] {
+      guard let payload = (feature as? CIQRCodeFeature)?.messageString, !payload.isEmpty else { continue }
+      let code = ScannedCode(payload: payload, kind: "qr")
       if !out.contains(code) { out.append(code) }
     }
     return out

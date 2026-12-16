@@ -99,6 +99,9 @@ BUILT_INS: list[dict[str, Any]] = [
     {"id": "volume_down", "title": "Sidekick's voice quieter"},
     {"id": "hq_photo", "title": "High-quality photo to memory"},
     {"id": "push_to_talk", "title": "Push to talk"},
+    # Starts or ends "camera on": the camera runs so hand signs can be read. The wearer
+    # starts it; Sidekick never does. Off unless the app's "Camera on" switch is on.
+    {"id": "camera_toggle", "title": "Camera on or off (for hand signs)"},
     {"id": "point_ask", "title": "Ask about what I'm pointing at"},
     {"id": "brief", "title": "Spoken brief: what did I miss"},
     {"id": "yes", "title": "Yes"},
@@ -146,8 +149,8 @@ def _bind(action: str = "none", on: bool = True, text: str = "", photo: bool = F
 def defaults() -> dict[str, Any]:
     # The actions that matter most sit on inputs the glasses are known to deliver: the capture
     # button, a double tap, a nod and a shake. Swipes get the extras, in case they never arrive.
-    # Hand signs can only be seen while the camera is already on for a photo, so by default
-    # they do the things that make sense in that second or two: stop, and the voice's volume.
+    # Hand signs are seen while the camera is on: during a photo, or for as long as the
+    # wearer keeps "camera on" running. The defaults stay modest; any action can be assigned.
     shared = {
         "open_palm": _bind("stop"),
         "thumbs_up": _bind("volume_up"),
@@ -175,6 +178,8 @@ def defaults() -> dict[str, Any]:
         "hold_seconds": 0.5,
         # The put-on brief is spoken at most once in this many hours.
         "brief_hours": 4.0,
+        # "Camera on" switches itself off after this long with no sign recognised.
+        "camera_seconds": 30.0,
         # Silent mode: replies are buzzed on the phone (1 = yes or done, 2 = no or error).
         "silent_mode": False,
         "bindings": {
@@ -212,6 +217,7 @@ def clean(doc: Any) -> dict[str, Any]:
         "updated_at": None,
         "hold_seconds": _number(doc, "hold_seconds", 0.2, 3, base["hold_seconds"]),
         "brief_hours": _number(doc, "brief_hours", 0.25, 48, base["brief_hours"]),
+        "camera_seconds": _number(doc, "camera_seconds", 10, 120, base["camera_seconds"]),
         "silent_mode": bool(doc.get("silent_mode", False)),
         "bindings": base["bindings"],
     }
@@ -255,9 +261,9 @@ def conflicts(doc: dict[str, Any]) -> list[str]:
         starts = [titles[i] for i in hands if b[i][context]["action"] not in QUICK_ACTIONS]
         if starts:
             notes.append(
-                f"While {label}: {_listed(starts)} would start a new command. Hand signs are "
-                "only looked for while the camera is already on for a photo, and a command is "
-                "running then, so a sign that starts another one is ignored."
+                f"While {label}: {_listed(starts)} would start a new command. That works "
+                "while “camera on” is running. During an ordinary photo a command is already "
+                "running, so a sign that starts another one is ignored then."
             )
         if on("finger_1", context) and on("point", context):
             notes.append(
