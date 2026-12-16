@@ -8,7 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, create_model
 
 from .claude_client import Claude, ClaudeError
-from .modes import DEFAULT_MODE, MODES, Mode
+from .modes import DEFAULT_MODE, Mode
+from .modes import STANDARD as MODES
 
 
 def match_keywords(transcript: str, modes: dict[str, Mode] = MODES) -> str | None:

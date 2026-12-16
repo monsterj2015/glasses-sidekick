@@ -52,6 +52,8 @@ class Settings:
     # only moves up to the smart one when the fast model says it cannot answer well. Off by
     # default. Which route answered is reported on every reply whether this is on or not.
     cost_routing: bool = False
+    # The translate mode (signs and menus, and "translate what I say"). Off by default.
+    translator: bool = False
     voice: str = "af_heart"  # Kokoro voice used when the phone doesn't ask for one
     prices: dict[str, Price] = field(default_factory=lambda: dict(DEFAULT_PRICES))
 
@@ -93,6 +95,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         smart_model=os.environ.get("SIDEKICK_SMART_MODEL", defaults.smart_model),
         data_dir=Path(data_dir) if data_dir else defaults.data_dir,
         cost_routing=flag("SIDEKICK_COST_ROUTING"),
+        translator=flag("SIDEKICK_TRANSLATOR"),
         voice=os.environ.get("SIDEKICK_VOICE", defaults.voice),
         image_retention_days=int(
             os.environ.get("SIDEKICK_IMAGE_RETENTION_DAYS", defaults.image_retention_days)

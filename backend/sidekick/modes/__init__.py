@@ -21,6 +21,7 @@ from .plant import PlantMode
 from .receipt import ReceiptMode
 from .rules import RulesMode
 from .spend import SpendMode
+from .translate import TranslateMode
 
 DEFAULT_MODE = "ask"
 
@@ -31,6 +32,7 @@ MODES: dict[str, Mode] = {
         NoteMode(),
         RulesMode(),
         SpendMode(),
+        TranslateMode(),
         GlanceMode(),
         GamesMode(),
         BrainMode(),
@@ -44,4 +46,29 @@ MODES: dict[str, Mode] = {
     )
 }
 
-__all__ = ["DEFAULT_MODE", "MODES", "CommandContext", "Mode", "Reply"]
+# Modes that are off until their setting is switched on.
+FLAGGED = {"translate": "translator"}
+
+
+def active(settings) -> dict[str, Mode]:
+    """The modes that are switched on. Keyword order is the registry's order."""
+    return {
+        name: mode
+        for name, mode in MODES.items()
+        if name not in FLAGGED or getattr(settings, FLAGGED[name], False)
+    }
+
+
+# What runs with every switch off. The router's own defaults use this.
+STANDARD: dict[str, Mode] = {name: mode for name, mode in MODES.items() if name not in FLAGGED}
+
+__all__ = [
+    "DEFAULT_MODE",
+    "FLAGGED",
+    "MODES",
+    "STANDARD",
+    "CommandContext",
+    "Mode",
+    "Reply",
+    "active",
+]

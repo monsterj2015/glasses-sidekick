@@ -18,9 +18,10 @@ from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
 from .images import load_image, store_image
-from .modes import MODES, CommandContext, Reply
+from .modes import CommandContext, Reply, active
 from .modes.forget import CONFIRM
 from .modes.games import active_game
+from .modes.translate import session_language
 from .router import match_keywords, route
 from .timing import Spans
 
@@ -189,6 +190,7 @@ def _handle(
 
     spans.mark("image")
     before = budget.status(conn, settings)
+    modes = active(settings)
     # "Forget everything" asked "are you sure?". Only a plain yes, said next, answers it;
     # any other command drops the question.
     pending = forget.confirm_pending(conn)
@@ -198,14 +200,27 @@ def _handle(
     # Once the budget is gone, routing falls back to keyword rules, which are free.
     if confirming:
         mode_name = "forget"
-    elif match_keywords(transcript) is None and active_game(conn) is not None:
+    elif match_keywords(transcript, modes) is None and active_game(conn) is not None:
         # Mid-game, anything that isn't another command is the next answer or guess.
         mode_name = "games"
+    elif (
+        "translate" in modes
+        and match_keywords(transcript, modes) not in ("translate", "forget")
+        and session_language(conn) is not None
+    ):
+        # After "translate what I say to Spanish", everything said is the next sentence to
+        # translate, even if it sounds like a command ("where is the station"). Only
+        # "stop translating" and the forget commands get through.
+        mode_name = "translate"
     else:
         mode_name = route(
-            transcript, deps.claude, allow_model=not before.blocked, capture_id=capture_id
+            transcript,
+            deps.claude,
+            allow_model=not before.blocked,
+            capture_id=capture_id,
+            modes=modes,
         )
-    mode = MODES[mode_name]
+    mode = modes[mode_name]
     spans.mark("routed")
 
     image_path = None

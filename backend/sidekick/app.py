@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__, budget, controls, forget
 from .db import now_iso, parse_time
+from .modes import active
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
 from .router import photo_rules
 from .speech_stream import leftover, split_sentences
@@ -89,6 +90,11 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             raise HTTPException(413, "The transcript of the buffer is too long")
         return blobs
 
+    def foreign(reply) -> str | None:
+        """The language a reply is to be spoken in, when that is not English."""
+        lang = reply.data.get("speech_lang")
+        return lang if isinstance(lang, str) and not lang.lower().startswith("en") else None
+
     def save_timings(reply, spans: Spans) -> None:
         """Adds the speech stages to the stored command, for the dashboard's Speed page."""
         capture_id = reply.data.get("capture_id")
@@ -138,7 +144,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
         # Audio is made per request and never stored.
-        made = audio_for(reply.speech, voice) if audio else None
+        made = audio_for(reply.speech, voice) if audio and not foreign(reply) else None
         spans.mark("tts_first")
         spans.mark("tts_done")
         save_timings(reply, spans)
@@ -205,11 +211,15 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         def lines():
             spoken: list[str] = []
 
-            def sentence_line(text: str) -> str:
-                made = audio_for(text, voice) if audio else None
+            def sentence_line(text: str, lang: str | None = None) -> str:
+                # The backend's voice is an English one. A sentence in another language goes
+                # out as text with its language, and the phone says it with a voice for that.
+                made = audio_for(text, voice) if audio and not lang else None
                 spans.mark("tts_first")
                 spoken.append(text)
                 line = {"event": "sentence", "index": len(spoken) - 1, "text": text, "audio": made}
+                if lang:
+                    line["lang"] = lang
                 return json.dumps(line) + "\n"
 
             while True:
@@ -219,8 +229,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 elif kind == "done":
                     # Whatever was not spoken yet: the whole reply for most modes, or an
                     # addition such as a budget warning.
+                    lang = foreign(value)
                     for sentence in split_sentences(leftover(value.speech, spoken)):
-                        yield sentence_line(sentence)
+                        yield sentence_line(sentence, lang)
                     spans.mark("tts_first")
                     spans.mark("tts_done")
                     save_timings(value, spans)
@@ -235,7 +246,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     @app.get("/v1/router", dependencies=auth)
     def router_rules() -> dict:
         """Rules the phone applies itself to decide whether a command needs a photo."""
-        return photo_rules()
+        return photo_rules(active(deps.settings))
 
     @app.post("/v1/speak", dependencies=auth)
     def speak(req: SpeakRequest) -> dict:
