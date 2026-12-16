@@ -8,10 +8,10 @@
 - "Save that" keeps text only (your decision of 2026-12-15). The backend's clip storage, the dashboard player and the clip endpoints are removed; an old database has its clips deleted and the column dropped the next time the backend starts.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
-- The newest green iOS build is CI run 49740406362 (128 unit tests, 16 simulator UI tests). It has the design polish, live answers and the redesign's stage 2 on top of stage 1 (run 49729443064), and it is the build to sideload. Backend: 345 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
+- The newest green iOS build is CI run 49749778339 (137 unit tests, 16 simulator UI tests). It has the Brain and Glance polish, "Forget this", the budget ring and stage 3 on top of run 49740406362 (which Collan checked on the phone and said looks good), and it is the build to sideload. Backend: 351 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
 - Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
 - Phone test of 2026-12-16 (run 49717590521, phone camera, no glasses): every step of the combined test passed: receipt with the new voice, speed, chips, interrupt, timer, call confirm, QR, hand signs (8 of 8), offline queue, and pocket mode with the phone locked for a minute (wake word answered in 1.6 s). One bug, the missing camera-off sound, is fixed in code and waits for a phone check.
-- The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics), the polish from the build 34 screenshots and stage 2 (Brain and Glance tabs) are built; see the three sections at the top of Done. Stage 3 is not started.
+- The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics), the polish from the build 34 screenshots and stage 2 (Brain and Glance tabs) are built; see Done. The Brain and Glance polish, "Forget this", the budget ring and stage 3 (gesture editor, launch animation, app icon) are built too; see "Brain and Glance polish, and stage 3" at the top of Done. The redesign's three stages are all in.
 - Live answers are built on both sides: weather and the time anywhere for free, web search for the rest, with a 25-cent daily cap. See "Live answers" under Done. Real-model spend on its check: 2.2 cents (limit 5).
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
@@ -122,6 +122,45 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Brain and Glance polish, and stage 3 (2026-12-16)
+
+From the phone screenshots of build 49740406362, which Collan said looks good.
+
+**Brain**
+1. The timeline lists only what was really saved. A command counts as saved when something was stored from it (a receipt, a spot, a note, a pantry count, a reminder you asked for, a price check, a plant or pet entry, a photo kept with a gesture). "That doesn't look like a receipt", "Already logged" and "I don't have a spot saved" are under a new "All activity" filter, greyed, and are not counted in the week strip, the day headers or the Status chart.
+2. A row's title is the thing ("Corner Brew Cafe, $10.41", "Passport: top drawer"); under it the kind, what you said and the time. The same thing saved several times in a day is one row with "x3".
+3. Rows with a photo show it as a thumbnail. Photos are fetched from the PC with the token, shrunk, and kept in memory only (nothing is written to the phone). Tap for the detail sheet.
+4. Week strip: an empty day is a faint dot. Today keeps its outline.
+5. "You might have missed" is always at the top of the timeline: the review's findings when there are any, otherwise one line saying there is nothing new and when the review last ran.
+6. **Forget this** on the detail sheet, after a confirmation. It deletes that capture on the PC (photo, everything read from it, search entry) through a new `DELETE /v1/captures/{id}`. On a folded row it deletes every copy.
+
+**Glance**
+7. The Now card's time comes from the phone's clock and moves with it. Its day bar has "12 AM", "Noon", "12 AM" under it, and the current hour is a taller white bar with a glow and a marker above it.
+8. The card lists the next three open reminders and spreads its parts over the whole square.
+9. The "Try" chips start at the first chip and fade only at the far edge.
+10. The page uses the app's background; the card stays true black.
+
+**Both**
+11. Timeline / Reminders is a themed control (aqua pill for the chosen one). The tab bar's chosen item is aqua, all five icons are outlines, and Glance's icon is now a plain outlined pair of squares.
+
+**Status**
+12. The month's spending is a ring: aqua, amber from 80%, red at 100%, a tick at 80%, the percent in the middle. It sweeps to its value (not with Reduce Motion).
+
+**Stage 3**
+13. Gesture editor (Settings > Silent controls): pills to show one group or all; each input is a tile with its symbol, its name and one switch, with "Idle" and "Answering a question" side by side as menus. Picking "Nothing" turns that context off and remembers what it was; the switch turns the whole input off and back on with its actions.
+14. Try it: one card at the top of Hand signs. "Start the camera test" shows the phone camera, the sign Sidekick sees, how sure it is, a ring that fills while you hold the sign and turns green with a tick (and a haptic) when it is recognised, and "Right now this would ...". It stops after 30 seconds or when you leave. Nothing is stored.
+15. Launch: on a cold start the lens assembles (ticks fly in, the ring draws, the dot pops, the name resolves) in about 2 seconds; a tap skips it; with Reduce Motion the finished mark just fades. Not shown in UI tests.
+16. App icon: the lens mark, drawn by `scripts/make_icon.py` in CI. No image is committed.
+
+Tests: 6 more backend tests (351 in all), 9 more unit tests on the phone, and the Brain UI test now also forgets the receipt it logged.
+
+Not built, and why:
+- The hand skeleton drawn over the camera in Try it, and the small looping skeletons per sign. Lining the joints up with the preview needs a phone to check, and a skeleton that is off by a few centimetres is worse than none.
+- The live gyro trace for nods and shakes in the editor (needs real glasses to mean anything).
+- The launch lens gliding into the Home lens; it fades instead.
+- The icon's separate drawings for small sizes: one 1024-point image is used and iOS scales it.
+- The design's sounds for moments (launch, sent, saved): not asked for here; the existing earcons are unchanged.
 
 ### Redesign, stage 2: Brain and Glance tabs (2026-12-16)
 
@@ -401,8 +440,22 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 2. Collan: the "Waiting on Collan" list above.
 3. Collan: the latency check on the phone (in "Latency manual test" below), so the phone's share is measured.
 4. Collan: the Lock Screen Live Activity sideload trial (under "Waiting on Collan").
-5. App work that needs no glasses and is not built yet: redesign stage 3 (gesture editor look, launch animation, app icon), the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
+5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
+
+## Brain and Glance polish, and stage 3: phone test (2026-12-16)
+
+```powershell
+gh run download 49749778339 --name Sidekick-unsigned-ipa --dir builds
+```
+
+Sideload it over the old one, with `sidekick serve` running on the PC (restart it first: the backend changed).
+
+1. Home screen of the phone: the new icon. Open the app from cold: the lens assembles, then the app is there. Open it again and tap during the animation: it skips.
+2. Brain: only saved things, named for what they are, with photo thumbnails on receipts. Tap "All activity": the failed and empty ones appear, greyed. The week strip shows dots on empty days. The "You might have missed" card is at the top either way.
+3. Tap a receipt you can spare, then "Forget this" and "Forget": the sheet closes and the row is gone. Check the dashboard on the PC: it is gone there too.
+4. Glance: the page is dark blue, the card black. Watch the Now card for a minute: the time changes. The day bar is labelled and the current hour stands out. The chips start at "my last receipt".
+5. Status: the ring. Then Settings > Silent controls: tap "Hand signs", "Start the camera test", hold an open palm: the ring fills, turns green, and the line under it says what the sign would do. Change "Idle" for one sign in its menu, and switch one input off and on.
 
 ## Polish, live answers and stage 2: phone test (2026-12-16)
 
@@ -613,6 +666,14 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-16, Collan: the weather exception stays (phone asks the weather service directly when the PC is off, city-sized location only). Recorded in SPEC.md.
+- 2026-12-16, Brain and Glance polish and stage 3, my choices:
+  - "Saved" is decided by what was stored, not by the kind of command. A photo counts when it was kept on purpose with a gesture; passive memory frames never show.
+  - Repeats are folded per day, and "Forget this" on a folded row removes all its copies.
+  - The Now card's clock is the phone's, so it needs no network to tick; its reminders and spending are as fresh as the last time the tab was opened.
+  - Glance's tab icon changed from the design's filled rectangle to outlined squares, to match the other icons' weight as asked.
+  - The gesture editor folds "on" per context into the menu ("Nothing" means off), with one switch for the whole input. The group pills default to "All".
+  - "Needs 30%" in Try it is the real cut-off the recogniser uses for a joint.
 - 2026-12-16, polish, live answers and stage 2, my choices:
   - With the PC unreachable, the phone asks Open-Meteo for weather itself. This is the one exception to "the phone talks only to the PC"; it sends a place name or city-sized coordinates and nothing about you. You asked for weather to work with the PC off, and there is no other way.
   - Live questions are not put in the offline queue.
