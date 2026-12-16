@@ -348,14 +348,15 @@ final class AppModel: ObservableObject {
 
   /// A new deck opens the Glance tab by itself; "Done" goes back to where the wearer was.
   func show(_ deck: GlanceDeck) {
-    if tab != .glance { tabBeforeDeck = tab }
+    // Asked for from the Glance tab itself, "Done" stays there.
+    tabBeforeDeck = tab
     self.deck = deck
     tab = .glance
   }
 
   func closeDeck() {
     deck = nil
-    tab = tabBeforeDeck == .glance ? .home : tabBeforeDeck
+    tab = tabBeforeDeck
   }
 
   func sayAgain(_ text: String) {
