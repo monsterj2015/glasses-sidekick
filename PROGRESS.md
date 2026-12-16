@@ -11,14 +11,15 @@
 - The newest green iOS build is CI run 49677609075 (52 unit tests, 10 simulator UI tests, three .ipa files including `Sidekick-entitled.ipa`). Its log shows the mock glasses pausing on a tap, the app leaving them paused for 46 seconds, and resuming only when Resume was pressed.
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
+- The features borrowed from VisionClaude and RayBanClaude are built, each behind its own switch and off by default. See "New features" under Done. Real-model spend for that work: $0 (limit 25 cents).
 
 ## Decisions for you
 
-**0. New features borrowed from VisionClaude and RayBanClaude: approved by you on 2026-12-15 (evening), being built in the order below.**
+**0. New features borrowed from VisionClaude and RayBanClaude: approved by you on 2026-12-15 (evening) and built.** See "New features" under Done. Nothing here needs a decision; it stays for the record of why the subscription route was dropped.
 
 - **The subscription route is not being built.** You said to stop if it was not clearly allowed, and it is not. Claude Code channels are a research preview, and a self-written channel loads only with `--dangerously-load-development-channels` in a window left open on the PC. Anthropic's Consumer Terms forbid access "through automated or non-human means, whether through a bot, script, or otherwise" unless an API key is used or Anthropic explicitly permits it. The Claude Code legal page allows signing in to "the unmodified Claude Code binary" with your own subscription, which covers typing into it, not a phone relay driving it. Both projects also need the Read tool for photos, against your "no file tools" rule. Pages read on 2026-12-15: https://code.claude.com/docs/en/channels, https://code.claude.com/docs/en/legal-and-compliance, https://www.anthropic.com/legal/consumer-terms. To revisit it, ask Anthropic for a ruling.
-- Planned, each behind its own flag, off by default, in this order: cost-ordered routing (free, then Haiku, then Sonnet) with the route and cost on every reply and the dashboard; QR and barcode reading on the phone; quick-mode chips; phone actions by keyword rule; interrupt; translator; an encrypted phone copy of spots, reminders and the shopping list; an optional direct mode with its own low-limit key; notes on their audio handling in DAT_NOTES.
-- Ideas only would be reused, not code; the README would credit both projects.
+- Built, each behind its own switch and off by default: cost-ordered routing, QR and barcode reading, quick-mode chips, phone actions, interrupt, translator, the encrypted phone copy and direct mode; plus the audio notes in `docs/DAT_NOTES.md`.
+- Ideas only were reused, not code; the README credits both projects.
 
 **1. Signing: free signing cannot carry the entitlement Meta's guide requires for camera streaming.**
 
@@ -100,6 +101,32 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### New features (2026-12-15, evening)
+
+Ideas from VisionClaude and RayBanClaude, no code copied; both are credited in the README. Everything is off until switched on. On the phone the switches are under Settings > New features; the two backend ones are lines in the PC's `.env`.
+
+| Feature | Switch | What it does | Tested by |
+|---|---|---|---|
+| Saved audio removed | none | "Save that" keeps the transcript only. Clip storage, the dashboard player and the clip endpoints are gone; old clips are deleted when the backend starts | backend tests |
+| Cost-ordered routing | `SIDEKICK_COST_ROUTING=1` in `.env` | Every reply says what answered it (no model, Haiku or Sonnet) beside its cost, in the app, the CLI and the dashboard's Usage page, which also totals the month by route. With the switch on, an open question tries Haiku first and is passed up to Sonnet only if Haiku says it needs it | backend tests |
+| QR codes and barcodes | Read QR codes and barcodes | "Scan this code" reads the code on the phone, no model. A link is named by its site and shown, never opened; odd addresses are called out; a Wi-Fi password is shown, not spoken. A shop barcode in a "price check" photo is sent with it | unit tests, including a QR code made in the test and read back |
+| Quick-mode chips | Quick-mode chips | Five one-tap commands on the main screen, editable | unit tests and two simulator UI tests |
+| Phone actions | Phone actions | Timer, alarm, timed reminder, calendar event, directions, "where am I", with no model. Calls and messages wait for a tap | unit tests of the keyword rules. The iOS side (notifications, Reminders, Calendar, Contacts, Maps, location) cannot run in CI |
+| Interrupt | Interrupt | While Sidekick talks: the Stop and listen button, a capture press or a touchpad double tap stops it and listens | compiles in CI; needs the phone |
+| Translator | `SIDEKICK_TRANSLATOR=1` in `.env` | "Translate this" for signs and menus; "how do you say X in French"; "translate what I say to Spanish" one sentence at a time until "stop translating" | backend tests |
+| Offline copy | Offline copy on this phone | Encrypted copy of spots, open reminders and the shopping list; answers "where are my keys" and the lists when the PC is unreachable, and says how old the copy is | backend and unit tests (encryption round trip, answers) |
+| Direct mode | Direct mode | With the PC unreachable, the phone asks Claude itself with its own key. Questions only, nothing saved, own daily limit (10 cents to start). The app explains the trade-off before it turns on | unit tests of the request, the reply and the limit. No real call has been made |
+
+The trade-off of direct mode, as the app shows it before the switch turns on: an API key sits on the phone, so anyone who can unlock the phone can spend on it (use a separate key with a low limit set in the Anthropic Console, never the PC's key); the phone talks to Anthropic over the internet instead of to your PC over Tailscale; and those answers are outside the PC's budget, dashboard, memory and "forget that". Faces are still blurred first and audio is never sent.
+
+Not verified, and said plainly:
+
+- None of the phone features has run on a real iPhone. The simulator covers the chips end to end and the pure logic of the rest.
+- Phone actions: whether iOS shows each permission prompt as expected under free signing is unproven. None of them needs a paid capability according to Apple's table, but only the phone can confirm.
+- Direct mode's request was written from the Claude API reference and checked by unit tests of its shape; it has never been sent. The first real question will cost well under a cent.
+- Translations spoken in another language use whatever voice the iPhone has for it. If none is installed, the English voice reads it badly; voices are a free download in the iPhone's Settings.
+- Timers and alarms are notifications. They do not ring through Silent mode or a Focus, and the app says so in the reply.
 
 ### Review fixes (2026-12-15)
 
@@ -416,6 +443,18 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 - PRIVATE.md still lacks the iPhone model.
 
 ## Decisions
+
+- 2026-12-15 (evening), new features, my choices:
+  - Translator and cost-ordered routing are switched in the PC's `.env`, not in the app, because the backend decides them. The app's New features screen shows whether each is on.
+  - During a "translate what I say" session everything said is translated, even if it sounds like a command. Only "stop translating" and the forget commands get through. It ends by itself after ten quiet minutes.
+  - A reminder with a clock time or "in 20 minutes" goes to the iPhone's Reminders app (when Phone actions is on), because the phone can ring at a time and the backend's reminders only know a day. "Remind me to call the dentist tomorrow" still goes to the backend.
+  - "Navigate to X" opens Maps at once when the app is on screen; iOS does not let a locked or backgrounded app open another app, so then it waits for a tap. Calls and messages always wait for a tap.
+  - A scanned Wi-Fi code's password is shown on the phone and never spoken, and the network is never joined.
+  - The code in a "scan this code" photo is read from the photo as taken; the copy shown in the app is the face-blurred one. Nothing is uploaded.
+  - Direct mode answers only when no keyword rule claims the command (or the rule is the plain question mode). A receipt, reminder or note said while the PC is off still waits in the queue, so nothing is lost or half-saved.
+  - Direct mode's daily limit starts at 10 cents and can be set from 5 cents to 2 dollars. The real ceiling is the limit you set on the key in the Anthropic Console.
+  - The offline copy refreshes with every backend check (every 30 seconds while the app runs) and after each command. Turning its switch off deletes the copy and its key.
+  - While the interrupt switch is on, a capture press or double tap during speech interrupts instead of doing what the Controls screen assigns to it. When Sidekick is quiet they do their usual job.
 
 - 2026-12-15, latency pass, my choices:
   - A tick on press and on release replaces the spoken "On it". Saying it took half a second and would have delayed the first sentence. SPEC section 3 is changed to match.

@@ -12,3 +12,7 @@ A personal AI assistant for Ray-Ban Meta (Gen 2) glasses: an iPhone app (Swift) 
 iPhone builds run on GitHub Actions. Install each one with Sideloadly and a free Apple ID; free signing lasts 7 days.
 
 Never commit `.env`, `PRIVATE.md`, `data/`, `logs/` or `builds/`.
+
+## Credits
+
+Several features were inspired by two open-source projects for the same glasses, both MIT licensed: [VisionClaude](https://github.com/mrdulasolutions/visionclaude) and its fork [RayBanClaude](https://github.com/diegohosilver/RayBanClaude). The ideas borrowed are cost-ordered routing, quick-mode chips, QR and barcode reading on the phone, phone actions by keyword rule, interrupt, a translator, a copy of key facts on the phone, and an optional direct mode. Only the ideas were used; no code was copied from either project.

@@ -122,6 +122,26 @@ The listening design in SPEC section 6 keeps the HFP microphone open for a whole
 
 Open, hardware only: battery drain of hours of HFP, whether the route survives the glasses being taken off and put back on, and background behaviour.
 
+### How RayBanClaude handles the glasses microphone and a locked phone (read 2026-12-15)
+
+[RayBanClaude](https://github.com/diegohosilver/RayBanClaude) (MIT) is another DAT app for the same glasses. I read its audio code for ideas; none of it is copied. Its own notes say it has not been tested on real hardware, so treat every point as something to try in Phase 3, not as fact.
+
+Worth trying, because it differs from what Sidekick does today:
+
+- **One audio session setup for everything.** It sets `.playAndRecord` with mode `.voiceChat` and the options `.defaultToSpeaker`, `.allowBluetoothHFP` and `.allowBluetoothA2DP` once, and never changes it. Sidekick today sets the category again each time it listens (`.measurement`) and each time it speaks (`.default`). Meta's guidance is not to reconfigure audio while a glasses session is open (the symptom is "Device unavailable"), so Phase 3 should move to one setup made before the session starts. `.voiceChat` also turns on echo cancellation, which matters once the microphone stays open while Sidekick speaks.
+- **Pick the glasses by port.** After activating, it looks through `availableInputs` for the Bluetooth HFP port and calls `setPreferredInput`, and does it again on every `routeChangeNotification`. This matches Meta's ordering rule above and covers the glasses being taken off and put back on.
+- **Keep the engine running, cycle only the recogniser.** With the phone locked it leaves `AVAudioEngine` running the whole time and restarts only the `SFSpeechRecognitionTask`, on a timer (every 240 s with on-device recognition). Stopping the engine in the background is what gets an app suspended. Sidekick's plan for iOS 26 is `SpeechAnalyzer`, which has no stated length limit, but the same rule applies: never stop the engine between phrases.
+- **Wake word by matching the transcript**, with a list of likely mishearings of the name, and `requiresOnDeviceRecognition` set. Sidekick's plan is the same idea; a mishearing list for "Sidekick" ("side kick", "psychic", "sidekicks") is cheap to add.
+- **Interrupt**: stop speech, wait 0.3 s for the route to settle, then listen. Sidekick's interrupt switch does this now.
+- **Background modes**: it declares `audio`, `bluetooth-central`, `bluetooth-peripheral` and `external-accessory`. Sidekick already declares the first three. Whether `external-accessory` changes anything for a locked phone is a Phase 3 experiment.
+
+Where Sidekick is deliberately different:
+
+- Sidekick never writes audio to disk and never sends audio anywhere; only on-device transcripts leave the microphone code (SPEC section 6). Nothing above needs that to change.
+- Sidekick does not use in-stream Audio Streaming (section 7).
+
+Also noted there: a report of the DAT SDK leaking roughly 4 MB a minute during a session on Gen 2 glasses (Meta's issue tracker, number 324). Unverified here; watch memory during the Dec 25 pocket test.
+
 ## 7. Audio Streaming (in-stream audio)
 
 Same doc, section "Capture audio while streaming from the camera". Experimental.
