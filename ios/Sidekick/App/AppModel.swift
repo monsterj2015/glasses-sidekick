@@ -334,6 +334,42 @@ final class AppModel: ObservableObject {
   }
 
   private var client: BackendClient? { config.map { BackendClient(config: $0) } }
+  /// For the tabs that read saved data from the PC (Brain, Glance, the Status chart).
+  var backend: BackendClient? { client }
+
+  // MARK: Tabs and the glance deck
+
+  enum Tab: Hashable { case home, brain, glance, status, settings }
+
+  @Published var tab: Tab = .home
+  /// The newest "show me" reply. The Glance tab shows it until another one arrives.
+  @Published private(set) var deck: GlanceDeck?
+  private var tabBeforeDeck: Tab = .home
+
+  /// A new deck opens the Glance tab by itself; "Done" goes back to where the wearer was.
+  func show(_ deck: GlanceDeck) {
+    if tab != .glance { tabBeforeDeck = tab }
+    self.deck = deck
+    tab = .glance
+  }
+
+  func closeDeck() {
+    deck = nil
+    tab = tabBeforeDeck == .glance ? .home : tabBeforeDeck
+  }
+
+  func sayAgain(_ text: String) {
+    guard !text.isEmpty, !silent else { return }
+    _ = speaker.play(nil, text: text)
+  }
+
+  /// Opens the main tab with a command typed in, ready to send.
+  @Published var draft = ""
+
+  func startCommand(_ text: String) {
+    draft = text
+    tab = .home
+  }
 
   private func applyConfig() {
     RemoteLogger.shared.configure(client)
@@ -667,6 +703,9 @@ final class AppModel: ObservableObject {
         "command", "reply", "\(reply.speech.count) characters",
         ["id": command.id, "mode": reply.data.mode ?? ""])
       forgetOnPhone(reply.data, keeping: command.id)
+      if reply.data.mode == "glance", let cards = reply.data.cards, !cards.isEmpty {
+        show(GlanceDeck(asked: command.transcript, speech: reply.speech, cards: cards))
+      }
       if extras.phoneCopy { Task { await syncPhoneCopy() } }
       if lockScreenGlance, reply.data.mode == "glance" {
         let why = await lockScreen.show(title: command.transcript, body: reply.display)

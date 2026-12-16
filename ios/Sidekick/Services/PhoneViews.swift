@@ -1,0 +1,148 @@
+import Foundation
+
+/// One card of a glance deck, as the backend sends it. Laid out for a 600 by 600 display.
+struct GlanceCard: Codable, Equatable, Identifiable {
+  var type: String
+  var title: String
+  var body: String?
+  var items: [String]?
+  var capture_id: String?
+  var query: String?
+  var seconds: Int?
+  // The "now" card.
+  var time: String?
+  var ampm: String?
+  var date: String?
+  var hour: Int?
+  var reminder: String?
+  var reminder_due: String?
+  var spend_today_usd: Double?
+  var budget_percent: Double?
+
+  var id: String { "\(type)|\(title)|\(body ?? "")|\((items ?? []).joined(separator: ","))" }
+}
+
+/// What the Glance tab is showing: what was asked, what was said, and the cards.
+struct GlanceDeck: Equatable {
+  var asked: String
+  var speech: String
+  var cards: [GlanceCard]
+  /// When the deck arrived. A timer card counts from here.
+  var started = Date()
+}
+
+struct NowDeck: Decodable, Equatable {
+  var speech: String
+  var cards: [GlanceCard]
+}
+
+/// GET /v1/brain/timeline: the things saved on purpose, by day.
+struct BrainTimeline: Decodable, Equatable {
+  struct Item: Decodable, Equatable, Identifiable {
+    var id: String
+    var mode: String
+    var headline: String
+    var detail: String
+    var time: String
+    var display: String
+    var has_image: Bool
+  }
+  struct Day: Decodable, Equatable, Identifiable {
+    var date: String
+    var label: String
+    var items: [Item]
+    var id: String { date }
+  }
+  struct WeekDay: Decodable, Equatable, Identifiable {
+    var date: String
+    var letter: String
+    var count: Int
+    var id: String { date }
+  }
+  var days: [Day]
+  var week: [WeekDay]
+
+  var isEmpty: Bool { days.allSatisfy { $0.items.isEmpty } }
+  var savedThisWeek: Int { week.reduce(0) { $0 + $1.count } }
+}
+
+/// GET /v1/brain/reminders.
+struct BrainReminders: Decodable, Equatable {
+  struct Reminder: Decodable, Equatable, Identifiable {
+    var id: Int
+    var text: String
+    var due: String?
+    var due_words: String?
+    var days_left: Int?
+    /// Found by the nightly review, as opposed to asked for.
+    var found: Bool
+    var done: Bool
+  }
+  var open: [Reminder]
+  var done: [Reminder]
+
+  /// What the nightly review found and is still open: the "You might have missed" card.
+  var headsUp: [Reminder] { open.filter(\.found) }
+
+  enum Group: String, CaseIterable {
+    case soon = "Due soon"
+    case later = "Later"
+    case undated = "No date"
+  }
+
+  static func group(_ reminder: Reminder) -> Group {
+    guard let left = reminder.days_left else { return .undated }
+    return left <= 7 ? .soon : .later
+  }
+
+  func open(in group: Group) -> [Reminder] { open.filter { Self.group($0) == group } }
+}
+
+/// GET /v1/stats/days: spending and saved things per day, oldest first.
+struct DayStats: Decodable, Equatable {
+  struct Day: Decodable, Equatable, Identifiable {
+    var date: String
+    var spend_usd: Double
+    var saved: Int
+    var id: String { date }
+  }
+  var days: [Day]
+
+  var peak: Day? { days.max { $0.spend_usd < $1.spend_usd }.flatMap { $0.spend_usd > 0 ? $0 : nil } }
+
+  /// The points of the small chart, as fractions of its width and height (0,0 is top left).
+  /// Straight segments between real values: nothing is smoothed.
+  static func points(_ values: [Double]) -> [CGPoint] {
+    guard values.count > 1, let top = values.max(), top > 0 else { return [] }
+    return values.enumerated().map { index, value in
+      CGPoint(x: Double(index) / Double(values.count - 1), y: 1 - value / top)
+    }
+  }
+
+  /// "Dec 9" from "2026-12-09".
+  static func shortDate(_ iso: String) -> String {
+    let parse = DateFormatter()
+    parse.locale = Locale(identifier: "en_US_POSIX")
+    parse.dateFormat = "yyyy-MM-dd"
+    guard let date = parse.date(from: iso) else { return iso }
+    let show = DateFormatter()
+    show.locale = Locale(identifier: "en_US")
+    show.dateFormat = "MMM d"
+    return show.string(from: date)
+  }
+}
+
+/// How strongly a day's cell in the week strip is tinted, by how much was saved that day.
+/// The number is always written in the cell too, so the tint is never the only sign.
+enum WeekTint {
+  static func level(_ count: Int) -> Double {
+    switch count {
+    case ..<1: return 0
+    case 1: return 0.16
+    case 2: return 0.28
+    case 3: return 0.40
+    case 4: return 0.68
+    default: return 0.90
+    }
+  }
+}

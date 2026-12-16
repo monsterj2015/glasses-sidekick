@@ -41,6 +41,8 @@ struct CommandReply: Codable, Equatable {
       var label: String?
     }
     var route: Route?
+    /// A glance reply's cards, for the Glance tab.
+    var cards: [GlanceCard]?
     /// BCP 47 code when the spoken reply is not English.
     var speech_lang: String?
   }
@@ -366,5 +368,47 @@ struct BackendClient {
   func status() async throws -> BackendStatus {
     let data = try await send(request("v1/status", method: "GET", timeout: 10))
     return try JSONDecoder().decode(BackendStatus.self, from: data)
+  }
+
+  // The Brain and Glance tabs. All of these read saved data on the PC; no model is called.
+
+  private func get<T: Decodable>(_ path: String, query: [URLQueryItem] = [], as type: T.Type) async throws -> T {
+    var req = request(path, method: "GET", timeout: 10)
+    if !query.isEmpty, let url = req.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+      parts.queryItems = query
+      req.url = parts.url
+    }
+    return try JSONDecoder().decode(type, from: try await send(req))
+  }
+
+  func timeline(search: String = "") async throws -> BrainTimeline {
+    let query = search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)]
+    return try await get("v1/brain/timeline", query: query, as: BrainTimeline.self)
+  }
+
+  func reminders() async throws -> BrainReminders {
+    try await get("v1/brain/reminders", as: BrainReminders.self)
+  }
+
+  /// Ticks a reminder off, or puts it back. Returns the reminders as they are afterwards.
+  func setReminder(_ id: Int, done: Bool) async throws -> BrainReminders {
+    let boundary = "sidekick-\(UUID().uuidString)"
+    var req = request("v1/brain/reminders/\(id)", method: "POST", timeout: 10)
+    req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+    req.httpBody = Self.multipartBody(fields: [("done", done ? "true" : "false")], jpeg: nil, boundary: boundary)
+    return try JSONDecoder().decode(BrainReminders.self, from: try await send(req))
+  }
+
+  func dayStats(days: Int = 14) async throws -> DayStats {
+    try await get("v1/stats/days", query: [URLQueryItem(name: "days", value: String(days))], as: DayStats.self)
+  }
+
+  func nowDeck() async throws -> NowDeck {
+    try await get("v1/glance/now", as: NowDeck.self)
+  }
+
+  /// The stored photo of a capture, already face-blurred when it was taken.
+  func captureImage(_ id: String) async throws -> Data {
+    try await send(request("v1/captures/\(id)/image", method: "GET", timeout: 15))
   }
 }

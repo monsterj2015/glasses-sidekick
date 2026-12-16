@@ -280,6 +280,28 @@ final class SidekickUITests: XCTestCase {
     XCTAssertTrue(anyElement(containing: "Answering a question").exists)
   }
 
+  /// The two new tabs read saved data from the backend: the receipt just logged is on the
+  /// Brain tab, and a "show me" example opens a deck on the Glance tab.
+  func testBrainShowsWhatWasSavedAndGlanceOpensADeck() async throws {
+    await launch(source: "testImage")
+    send()
+    assertReceiptSaved(timeout: 60)
+    app.tabBars.buttons["Brain"].tap()
+    let saved = anyElement(containing: "Corner Brew Cafe")
+    if !saved.waitForExistence(timeout: 20) {
+      let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
+      XCTFail("The Brain tab should list the receipt. On screen: \(shown)")
+    }
+    app.tabBars.buttons["Glance"].tap()
+    let example = app.buttons["glance_example_my reminders"]
+    XCTAssertTrue(example.waitForExistence(timeout: 15), "The Glance tab should offer examples")
+    example.tap()
+    let done = app.buttons["glance_done"]
+    XCTAssertTrue(done.waitForExistence(timeout: 30), "A show-me reply should open as a deck")
+    done.tap()
+    XCTAssertTrue(example.waitForExistence(timeout: 10), "Done should close the deck")
+  }
+
   func testSettingsListsTheBackendVoices() async throws {
     await launch(source: "testImage")
     app.tabBars.buttons["Settings"].tap()

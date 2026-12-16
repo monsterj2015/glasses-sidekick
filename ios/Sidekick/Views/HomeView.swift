@@ -62,6 +62,12 @@ struct HomeView: View {
       .onAppear {
         if text.isEmpty { text = model.prefill }
       }
+      // Another tab can hand over a command to finish here ("Log a receipt").
+      .onChange(of: model.draft) { _, draft in
+        guard !draft.isEmpty else { return }
+        text = draft
+        model.draft = ""
+      }
       .sensoryFeedback(trigger: state) { before, now in Self.feedback(from: before, to: now) }
       .sensoryFeedback(.selection, trigger: model.attachPhoto)
       .sensoryFeedback(.selection, trigger: model.selectedSource)
@@ -498,6 +504,7 @@ struct ModeTag: View {
     case "forget": return "trash"
     case "translate": return "character.bubble"
     case "live": return "dot.radiowaves.left.and.right"
+    case "spend": return "dollarsign.circle"
     default: return "questionmark.bubble"
     }
   }

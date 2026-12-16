@@ -656,6 +656,93 @@ final class ExtrasTests: XCTestCase {
     XCTAssertEqual(links, [URL(string: "https://www.reuters.com/world/a")!])
   }
 
+  // MARK: - Brain and Glance tabs
+
+  func testAGlanceReplyCarriesItsCards() throws {
+    let json = """
+      {"speech": "Here it is.", "display": "List",
+       "data": {"mode": "glance", "card_size": 600, "cards": [
+         {"type": "list", "title": "Shopping", "body": null, "items": ["eggs", "milk"], "capture_id": null,
+          "query": null, "seconds": null, "attribution": null},
+         {"type": "timer", "title": "Timer", "body": null, "items": [], "capture_id": null, "query": null,
+          "seconds": 600, "attribution": null}]}}
+      """
+    let reply = try JSONDecoder().decode(CommandReply.self, from: Data(json.utf8))
+    let cards = try XCTUnwrap(reply.data.cards)
+    XCTAssertEqual(cards.map(\.type), ["list", "timer"])
+    XCTAssertEqual(cards[0].items ?? [], ["eggs", "milk"])
+    XCTAssertEqual(cards[1].seconds, 600)
+    XCTAssertNotEqual(cards[0].id, cards[1].id)
+    let plain = try JSONDecoder().decode(
+      CommandReply.self, from: Data(#"{"speech": "Hi", "display": "Hi", "data": {"mode": "ask"}}"#.utf8))
+    XCTAssertNil(plain.data.cards, "a reply with no cards still decodes")
+  }
+
+  func testTheNowCardDecodes() throws {
+    let json = """
+      {"speech": "It's 2:16.", "card_size": 600, "cards": [{"type": "now", "title": "Now", "time": "2:16",
+        "ampm": "PM", "date": "Wed, Dec 16", "hour": 14, "reminder": "Return the lamp",
+        "reminder_due": "on Friday", "spend_today_usd": 0.12, "budget_percent": 29}]}
+      """
+    let deck = try JSONDecoder().decode(NowDeck.self, from: Data(json.utf8))
+    XCTAssertEqual(deck.cards.first?.hour, 14)
+    XCTAssertEqual(deck.cards.first?.budget_percent, 29)
+    XCTAssertEqual(deck.cards.first?.reminder_due, "on Friday")
+  }
+
+  func testTheTimelineAndRemindersDecodeAndGroup() throws {
+    let json = """
+      {"query": "", "days": [{"date": "2026-12-16", "label": "Today", "items": [
+         {"id": "abc", "mode": "receipt", "headline": "$10.41 at Corner Brew Cafe", "detail": "Receipt, dining",
+          "time": "2:14 PM", "display": "Saved.", "has_image": true}]}],
+       "week": [{"date": "2026-12-15", "letter": "T", "count": 0}, {"date": "2026-12-16", "letter": "W", "count": 5}]}
+      """
+    let timeline = try JSONDecoder().decode(BrainTimeline.self, from: Data(json.utf8))
+    XCTAssertFalse(timeline.isEmpty)
+    XCTAssertEqual(timeline.savedThisWeek, 5)
+    XCTAssertEqual(timeline.days[0].items[0].headline, "$10.41 at Corner Brew Cafe")
+    let list = """
+      {"open": [
+        {"id": 1, "text": "Return the lamp", "due": "2026-12-18", "due_words": "on Friday", "days_left": 2,
+         "found": true, "done": false},
+        {"id": 2, "text": "Renew passport", "due": "2027-03-01", "due_words": "on Mar 1", "days_left": 75,
+         "found": false, "done": false},
+        {"id": 3, "text": "Call the dentist", "due": null, "due_words": null, "days_left": null,
+         "found": false, "done": false}],
+       "done": []}
+      """
+    let reminders = try JSONDecoder().decode(BrainReminders.self, from: Data(list.utf8))
+    XCTAssertEqual(reminders.headsUp.map(\.id), [1], "only what the nightly review found")
+    XCTAssertEqual(reminders.open(in: .soon).map(\.id), [1])
+    XCTAssertEqual(reminders.open(in: .later).map(\.id), [2])
+    XCTAssertEqual(reminders.open(in: .undated).map(\.id), [3])
+  }
+
+  func testTheSpendChartDrawsRealValuesOnly() throws {
+    XCTAssertEqual(DayStats.points([0, 1, 0.5]), [CGPoint(x: 0, y: 1), CGPoint(x: 0.5, y: 0), CGPoint(x: 1, y: 0.5)])
+    XCTAssertEqual(DayStats.points([0, 0, 0]), [], "no spending draws no line")
+    XCTAssertEqual(DayStats.points([1]), [])
+    XCTAssertEqual(DayStats.shortDate("2026-12-09"), "Dec 9")
+    let stats = try JSONDecoder().decode(
+      DayStats.self,
+      from: Data(
+        #"{"days": [{"date": "2026-12-08", "spend_usd": 0.1, "saved": 1}, {"date": "2026-12-09", "spend_usd": 0.71, "saved": 0}]}"#
+          .utf8))
+    XCTAssertEqual(stats.peak?.date, "2026-12-09")
+    XCTAssertNil(DayStats(days: [.init(date: "2026-12-08", spend_usd: 0, saved: 0)]).peak)
+  }
+
+  func testTheWeekStripTintGrowsWithTheCountAndTimersAreNamedPlainly() {
+    XCTAssertEqual(WeekTint.level(0), 0)
+    XCTAssertEqual(WeekTint.level(1), 0.16)
+    XCTAssertEqual(WeekTint.level(4), 0.68)
+    XCTAssertEqual(WeekTint.level(9), 0.90)
+    XCTAssertEqual(GlanceCardView.length(1800), "30 min")
+    XCTAssertEqual(GlanceCardView.length(45), "45 sec")
+    XCTAssertEqual(GlanceCardView.length(7200), "2 hr")
+    XCTAssertEqual(GlanceView.mapsURL("Blue Bottle, Oakland")?.absoluteString, "https://maps.apple.com/?q=Blue%20Bottle,%20Oakland")
+  }
+
   // MARK: - Earcons
 
   func testCameraOffIsAFallingPairAndCameraOnARisingOne() {

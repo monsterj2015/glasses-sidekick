@@ -70,19 +70,23 @@ struct RootView: View {
     if model.config == nil {
       SetupView()
     } else {
-      TabView {
+      // Five tabs is the most iOS shows before it adds a "More" tab.
+      TabView(selection: $model.tab) {
         HomeView(phone: model.phoneSource, talk: model.talk)
           .tabItem { Label("Sidekick", systemImage: "eyeglasses") }
-          .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-          .toolbarBackground(.visible, for: .tabBar)
+          .tag(AppModel.Tab.home)
+        BrainView()
+          .tabItem { Label("Brain", systemImage: "brain") }
+          .tag(AppModel.Tab.brain)
+        GlanceView()
+          .tabItem { Label("Glance", systemImage: "rectangle.inset.filled") }
+          .tag(AppModel.Tab.glance)
         StatusView(glasses: model.glasses)
           .tabItem { Label("Status", systemImage: "waveform.path.ecg") }
-          .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-          .toolbarBackground(.visible, for: .tabBar)
+          .tag(AppModel.Tab.status)
         SettingsView(mock: model.mockSource)
           .tabItem { Label("Settings", systemImage: "gearshape") }
-          .toolbarBackground(.ultraThinMaterial, for: .tabBar)
-          .toolbarBackground(.visible, for: .tabBar)
+          .tag(AppModel.Tab.settings)
       }
     }
   }

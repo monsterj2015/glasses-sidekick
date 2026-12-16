@@ -118,6 +118,7 @@ struct StatusView: View {
   @ObservedObject var glasses: GlassesCamera
   @State private var showDetails = false
   @State private var showAddress = false
+  @State private var history: DayStats?
 
   /// Where the month's spending ends up if every day costs what the days so far did.
   nonisolated static func onPace(spent: Double, day: Int, daysInMonth: Int) -> Double {
@@ -172,7 +173,14 @@ struct StatusView: View {
         .padding(.bottom, 40)
       }
       .background(Theme.Palette.void.ignoresSafeArea())
-      .refreshable { await model.refresh() }
+      .refreshable {
+        await model.refresh()
+        history = try? await model.backend?.dayStats()
+      }
+      .task(id: model.tab) {
+        guard model.tab == .status else { return }
+        history = try? await model.backend?.dayStats()
+      }
       .screenHeader("Status") {
         Button {
           Task { await model.refresh() }
@@ -227,6 +235,7 @@ struct StatusView: View {
             }
             .accessibilityElement(children: .combine)
           }
+          if let history { SpendChart(stats: history) }
         }
         .opacity(model.backendOK == false ? 0.6 : 1)
       } else {
@@ -459,5 +468,46 @@ struct LogScreen: View {
     }
     .themedList()
     .navigationTitle("Log")
+  }
+}
+
+/// Spending on each of the last 14 days as a small line. Straight segments between the real
+/// values: nothing is smoothed, because smoothing would draw values that never happened.
+struct SpendChart: View {
+  let stats: DayStats
+
+  var body: some View {
+    let points = DayStats.points(stats.days.map(\.spend_usd))
+    VStack(alignment: .leading, spacing: 6) {
+      Divider().overlay(Theme.Palette.hairline)
+      HStack {
+        Text("Last \(stats.days.count) days").font(.footnote).foregroundStyle(Theme.Palette.text3)
+        Spacer()
+        if let peak = stats.peak {
+          Text("most on \(DayStats.shortDate(peak.date)), \(String(format: "$%.2f", peak.spend_usd))")
+            .font(.footnote).foregroundStyle(Theme.Palette.text2)
+        }
+      }
+      if points.isEmpty {
+        Rectangle().fill(Theme.Palette.hairline).frame(height: 1).padding(.vertical, 10)
+        Text("Spending shows here after your first command.").font(.footnote).foregroundStyle(Theme.Palette.text3)
+      } else {
+        GeometryReader { box in
+          let spots = points.map { CGPoint(x: $0.x * box.size.width, y: 3 + $0.y * (box.size.height - 6)) }
+          Path { path in
+            path.addLines(spots)
+          }
+          .stroke(Theme.Palette.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
+          if let last = spots.last {
+            Circle().fill(Theme.Palette.text).frame(width: 7, height: 7).position(last)
+          }
+        }
+        .frame(height: 46)
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Daily spend, last \(stats.days.count) days")
+    .accessibilityValue(
+      stats.peak.map { "Highest \(String(format: "$%.2f", $0.spend_usd)) on \(DayStats.shortDate($0.date))" } ?? "Nothing yet")
   }
 }
