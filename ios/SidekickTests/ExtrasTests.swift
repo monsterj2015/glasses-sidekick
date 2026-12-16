@@ -418,6 +418,64 @@ final class ExtrasTests: XCTestCase {
     XCTAssertEqual(CameraOnRules.seconds(mapping.camera_seconds), 30)
   }
 
+  // MARK: - Earcons
+
+  func testCameraOffIsAFallingPairAndCameraOnARisingOne() {
+    let on = Earcon.pattern(for: "camera_on")
+    let off = Earcon.pattern(for: "camera_off")
+    XCTAssertEqual(on.count, 2)
+    XCTAssertEqual(off.count, 2)
+    XCTAssertLessThan(on[0].hz, on[1].hz)
+    XCTAssertGreaterThan(off[0].hz, off[1].hz)
+    XCTAssertNotEqual(off, Earcon.pattern(for: "an unknown name"))
+    XCTAssertEqual(Earcon.seconds(off), 0.15, accuracy: 0.001)
+  }
+
+  /// The bug from the phone test: an open palm makes its own sound and "camera off" at the
+  /// same instant. Both must be played, in that order, and neither replaces the other.
+  func testAnOpenPalmsSoundAndCameraOffAreBothPlayedInOrder() {
+    var queue = EarconQueue()
+    XCTAssertTrue(queue.isQuiet)
+    XCTAssertEqual(queue.add("open_palm"), "open_palm")
+    XCTAssertNil(queue.add("camera_off"), "camera off waits for the palm's sound to end")
+    XCTAssertEqual(queue.playing, "open_palm")
+    XCTAssertEqual(queue.finished(), "camera_off")
+    XCTAssertFalse(queue.isQuiet, "the camera is not stopped while camera off is still sounding")
+    XCTAssertNil(queue.finished())
+    XCTAssertTrue(queue.isQuiet)
+  }
+
+  func testCameraOffAloneStartsAtOnce() {
+    // Turned off by the chip or by the timeout: nothing is playing, so it starts straight away.
+    var queue = EarconQueue()
+    XCTAssertEqual(queue.add("camera_off"), "camera_off")
+    XCTAssertNil(queue.finished())
+    XCTAssertTrue(queue.isQuiet)
+  }
+
+  func testABurstOfSoundsKeepsTheNewestOnes() {
+    var queue = EarconQueue()
+    _ = queue.add("a")
+    for name in ["b", "c", "d", "e"] { XCTAssertNil(queue.add(name)) }
+    XCTAssertEqual(queue.waiting, ["c", "d", "e"])
+  }
+
+  @MainActor
+  func testThePlayerSaysWhenItsSoundsAreOverAndNotBefore() async {
+    let player = EarconPlayer()
+    var order: [String] = []
+    player.afterSounds { order.append("quiet at the start") }
+    XCTAssertEqual(order, ["quiet at the start"], "with nothing playing there is nothing to wait for")
+
+    player.play("open_palm", volume: 0)
+    player.play("camera_off", volume: 0)
+    player.afterSounds { order.append("camera stopped") }
+    XCTAssertEqual(order.count, 1, "the camera must not be stopped while sounds are still to come")
+    // 0.25 s and 0.15 s of sound, plus the fallback's margin if the simulator has no audio.
+    for _ in 0..<40 where order.count < 2 { try? await Task.sleep(nanoseconds: 100_000_000) }
+    XCTAssertEqual(order, ["quiet at the start", "camera stopped"])
+  }
+
   // MARK: - Pocket mode
 
   func testPocketModeIsAFlagThatIsOffByDefault() {

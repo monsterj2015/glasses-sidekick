@@ -138,6 +138,14 @@ Ideas from VisionClaude and RayBanClaude, no code copied; both are credited in t
 
 The trade-off of direct mode, as the app shows it before the switch turns on: an API key sits on the phone, so anyone who can unlock the phone can spend on it (use a separate key with a low limit set in the Anthropic Console, never the PC's key); the phone talks to Anthropic over the internet instead of to your PC over Tailscale; and those answers are outside the PC's budget, dashboard, memory and "forget that". Faces are still blurred first and audio is never sent.
 
+**Camera-off sound fix (2026-12-16).** Your phone test: hand signs recognised eight times out of eight on the phone camera, but no falling two-note sound when an open palm turned the camera off.
+
+- Two faults in the code, both fixed. First, there was one sound player and a new sound replaced the one playing: an open palm made its own sound and "camera off" in the same instant, so one was always lost. Second, the camera was stopped before the off sound was started, in the same moment.
+- Now sounds are played one after another to their end, and the camera is stopped only after "camera off" has finished (about half a second later; no frames are read in that time, and the red row goes at once). Privacy pause, low battery and heat still stop the camera immediately, without waiting for a sound.
+- The same path is used when it turns off by the chip, the button, "camera off" and the 30-second timeout, so all four get the fix.
+- The log now has `earcon played camera_off` (or `not_played`) each time, so the log shows whether the phone was asked to play it.
+- Not proven from here: which of the two faults you were hearing. I cannot listen to the phone. Tests cover the order of the sounds and that the camera waits for them.
+
 **Pocket mode (2026-12-15, night).** Behind the switch "Pocket mode (phone locked)" in Settings > Controls, off by default. Built blind: none of it has run on an iPhone.
 
 - Info.plist: `external-accessory` added to the background modes (audio, bluetooth-central and bluetooth-peripheral were already there), and `UISupportedExternalAccessoryProtocols` with `com.meta.ar.wearable`. These apply to the build whether the switch is on or not; the switch controls everything below.

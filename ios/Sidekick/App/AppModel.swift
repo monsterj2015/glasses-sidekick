@@ -162,7 +162,7 @@ final class AppModel: ObservableObject {
   private var savingControls = false
   private var undo = UndoTracker()
   private var watcher: HandSignWatcher?
-  private var earcon: AVAudioPlayer?
+  private let earcons = EarconPlayer()
   private var arming = false
   private var lastArmError = ""
   private var watchers = Set<AnyCancellable>()
@@ -1483,15 +1483,25 @@ final class AppModel: ObservableObject {
     cameraTask?.cancel()
     cameraTask = nil
     glasses.keepStreamOpen = false
-    if cameraOnPhone {
-      phoneFeed.stop()
-      cameraOnPhone = false
-    } else if force || !busy {
-      // A command that is taking its photo right now closes the stream itself when done.
-      glasses.closeStream()
-    }
+    let phone = cameraOnPhone
+    cameraOnPhone = false
+    // No more frames are read from here on, whatever the camera itself is still doing.
     armWatcher()
+    // The sound first, the camera after it. Stopping the camera at the same instant cut the
+    // sound off (phone test, 2026-12-16). An open palm has also just made its own sound; the
+    // two are played one after the other.
     playEarcon("camera_off")
+    let tearDown = { [weak self] in
+      guard let self, !self.cameraOn else { return }  // turned on again meanwhile
+      if phone {
+        self.phoneFeed.stop()
+      } else if force || !self.busy {
+        // A command that is taking its photo right now closes the stream itself when done.
+        self.glasses.closeStream()
+      }
+    }
+    // Privacy pause and safety stops do not wait for a sound.
+    if force { tearDown() } else { earcons.afterSounds(tearDown) }
     controlNote = "Camera off: \(why)."
     Log.info("camera_on", "stopped", why)
   }
@@ -1538,9 +1548,7 @@ final class AppModel: ObservableObject {
 
   private func playEarcon(_ name: String) {
     guard !micPaused else { return }
-    earcon = try? AVAudioPlayer(data: Earcon.wav(Earcon.pattern(for: name)))
-    earcon?.volume = speechVolume
-    earcon?.play()
+    earcons.play(name, volume: speechVolume)
   }
 
   /// Silent mode's replies: one buzz for yes or done, two for no or an error.

@@ -495,6 +495,9 @@ enum Earcon {
     }
   }
 
+  /// How long a pattern lasts.
+  static func seconds(_ tones: [Tone]) -> Double { tones.reduce(0) { $0 + $1.seconds } }
+
   /// A mono 16-bit WAV of the tones. A tone of 0 Hz is silence.
   static func wav(_ tones: [Tone], sampleRate: Int = 22050) -> Data {
     var samples: [Int16] = []
