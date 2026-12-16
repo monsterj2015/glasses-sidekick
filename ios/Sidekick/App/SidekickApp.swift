@@ -25,12 +25,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
 struct SidekickApp: App {
   @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
   @StateObject private var model = AppModel.shared
+  @StateObject private var effects = EffectsMonitor()
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some Scene {
     WindowGroup {
       RootView()
         .environmentObject(model)
+        .environmentObject(effects)
+        // The design is dark only, with one accent.
+        .preferredColorScheme(.dark)
+        .tint(Theme.Palette.accent)
         // The Meta AI app hands control back through a sidekick:// URL after registration
         // or a permission prompt. DAT must be given that URL unchanged.
         // https://wearables.developer.meta.com/docs/develop/dat/permissions-requests
@@ -66,12 +71,18 @@ struct RootView: View {
       SetupView()
     } else {
       TabView {
-        HomeView(phone: model.phoneSource)
+        HomeView(phone: model.phoneSource, talk: model.talk)
           .tabItem { Label("Sidekick", systemImage: "eyeglasses") }
+          .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+          .toolbarBackground(.visible, for: .tabBar)
         StatusView(glasses: model.glasses)
           .tabItem { Label("Status", systemImage: "waveform.path.ecg") }
+          .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+          .toolbarBackground(.visible, for: .tabBar)
         SettingsView(mock: model.mockSource)
           .tabItem { Label("Settings", systemImage: "gearshape") }
+          .toolbarBackground(.ultraThinMaterial, for: .tabBar)
+          .toolbarBackground(.visible, for: .tabBar)
       }
     }
   }

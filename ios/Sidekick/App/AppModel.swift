@@ -19,6 +19,12 @@ struct HistoryItem: Identifiable, Equatable {
   /// What answered: "Haiku 5.5", "No model (free)", "On the phone".
   var route: String?
   var photo: Data?
+  /// When the command was given, which mode answered, whether something was saved, and how
+  /// long the answer took. Shown on the reply card.
+  var date = Date()
+  var mode: String?
+  var saved: Bool?
+  var seconds: Double?
 }
 
 /// How the app was launched. UI tests pass the backend in the environment instead of the Keychain.
@@ -266,6 +272,11 @@ final class AppModel: ObservableObject {
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
 
     controls.onInput = { [weak self] input in self?.handle(input) }
+    // The talk button's listening is part of the one app state, so a change in it is a
+    // change in the model. Only this flag is forwarded, not every word as it is heard.
+    talk.$isListening.removeDuplicates()
+      .sink { [weak self] _ in self?.objectWillChange.send() }
+      .store(in: &watchers)
     speaker.onSpeaking = { [weak self] talking in
       if self?.speaking != talking { self?.speaking = talking }
       // Sidekick does not listen to its own voice.
@@ -641,6 +652,9 @@ final class AppModel: ObservableObject {
         $0.display = reply.display
         $0.cost = reply.data.cost_usd
         $0.route = reply.data.route?.label
+        $0.mode = reply.data.mode
+        $0.saved = reply.data.saved
+        $0.seconds = Date().timeIntervalSince($0.date)
       }
       Log.info(
         "command", "reply", "\(reply.speech.count) characters",
@@ -1202,6 +1216,25 @@ final class AppModel: ObservableObject {
     // In "camera on" with the phone as the camera, the photo is the frame the sign was seen in.
     let taken = photo && cameraOnPhone ? phoneFeed.latestJPEG() : nil
     Task { await send(text, photo: photo, taken: taken) }
+  }
+
+  // MARK: The one app state
+
+  /// What Sidekick is doing right now, as one value. When several things are true at once the
+  /// order is: listening, thinking, speaking, paused, error, offline, idle.
+  var state: SidekickState {
+    SidekickState.resolve(
+      listening: talk.isListening, busy: busy, speaking: speaking, paused: micPaused,
+      error: lastError != nil, offline: backendOK == false || queued > 0)
+  }
+
+  /// Stops whatever Sidekick is saying. A tap on the lens does this.
+  func stopSpeaking() {
+    speaker.stop()
+  }
+
+  func clearError() {
+    lastError = nil
   }
 
   // MARK: Pocket mode (SPEC section 3)

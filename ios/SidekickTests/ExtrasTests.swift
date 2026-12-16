@@ -1,5 +1,6 @@
 import CoreImage
 import CryptoKit
+import SwiftUI
 import UIKit
 import XCTest
 
@@ -416,6 +417,117 @@ final class ExtrasTests: XCTestCase {
     let mapping = try JSONDecoder().decode(ControlsMapping.self, from: Data(old.utf8))
     XCTAssertNil(mapping.camera_seconds)
     XCTAssertEqual(CameraOnRules.seconds(mapping.camera_seconds), 30)
+  }
+
+  // MARK: - The new design (stage 1)
+
+  func testOneStateIsChosenInTheDesignsOrder() {
+    func state(_ l: Bool, _ b: Bool, _ s: Bool, _ p: Bool, _ e: Bool, _ o: Bool) -> SidekickState {
+      SidekickState.resolve(listening: l, busy: b, speaking: s, paused: p, error: e, offline: o)
+    }
+    XCTAssertEqual(state(false, false, false, false, false, false), .idle)
+    XCTAssertEqual(state(true, true, true, true, true, true), .listening)
+    XCTAssertEqual(state(false, true, true, true, true, true), .thinking)
+    XCTAssertEqual(state(false, false, true, true, true, true), .speaking)
+    XCTAssertEqual(state(false, false, false, true, true, true), .paused)
+    XCTAssertEqual(state(false, false, false, false, true, true), .error)
+    XCTAssertEqual(state(false, false, false, false, false, true), .offline)
+  }
+
+  func testEveryStateHasItsOwnWordAndSymbolSoColourIsNeverTheOnlySign() {
+    XCTAssertEqual(Set(SidekickState.allCases.map(\.word)).count, SidekickState.allCases.count)
+    XCTAssertEqual(Set(SidekickState.allCases.map(\.symbol)).count, SidekickState.allCases.count)
+    for state in SidekickState.allCases {
+      XCTAssertNotNil(UIImage(systemName: state.symbol), "\(state.symbol) must exist on this iOS")
+    }
+    XCTAssertEqual(SidekickState.idle.word, "Ready")
+    XCTAssertEqual(SidekickState.paused.word, "Paused")
+  }
+
+  func testEffectsStepDownWithPowerHeatAndReducedMotion() {
+    func level(_ low: Bool, _ heat: ProcessInfo.ThermalState, _ battery: Float, _ reduce: Bool, _ pin: Theme.Effects? = nil)
+      -> Theme.Effects
+    {
+      Theme.Effects.resolve(lowPower: low, thermal: heat, battery: battery, reduceMotion: reduce, pinned: pin)
+    }
+    XCTAssertEqual(level(false, .nominal, 0.9, false), .full)
+    XCTAssertEqual(level(false, .nominal, -1, false), .full, "an unknown battery is not a low one")
+    XCTAssertEqual(level(true, .nominal, 0.9, false), .calm)
+    XCTAssertEqual(level(false, .fair, 0.9, false), .calm)
+    XCTAssertEqual(level(false, .serious, 0.9, false), .lean)
+    XCTAssertEqual(level(false, .nominal, 0.10, false), .lean)
+    XCTAssertEqual(level(false, .critical, 0.9, false), .still)
+    XCTAssertEqual(level(false, .nominal, 0.9, true), .still)
+    XCTAssertEqual(level(true, .serious, 0.9, false, .full), .full, "a pinned level is used as chosen")
+    XCTAssertEqual(level(false, .nominal, 0.9, true, .full), .still, "Reduce Motion always wins")
+    XCTAssertTrue(Theme.Effects.full.glass)
+    XCTAssertFalse(Theme.Effects.lean.glass)
+    XCTAssertGreaterThan(Theme.Effects.full.lensRate(active: true), Theme.Effects.full.lensRate(active: false))
+    XCTAssertEqual(Theme.Effects.still.lensRate(active: true), 4)
+  }
+
+  func testTheLensBlendsFromOneStateToTheNext() {
+    let sim = OrbSim()
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    sim.step(to: .idle, mic: 0, at: start)
+    XCTAssertEqual(sim.weight(.idle), 1, accuracy: 0.001, "the first frame shows the state as it is")
+    sim.step(to: .listening, mic: 0.8, at: start.addingTimeInterval(1.0 / 60))
+    XCTAssertGreaterThan(sim.weight(.listening), 0)
+    XCTAssertLessThan(sim.weight(.listening), 0.5, "one frame later the change has only begun")
+    XCTAssertGreaterThan(sim.weight(.idle), 0.5)
+    for frame in 2...120 { sim.step(to: .listening, mic: 0.8, at: start.addingTimeInterval(Double(frame) / 60)) }
+    XCTAssertEqual(sim.weight(.listening), 1, accuracy: 0.01)
+    XCTAssertEqual(sim.weight(.idle), 0, accuracy: 0.01)
+    XCTAssertGreaterThan(sim.levels.max() ?? 0, 0.2, "the ticks are the microphone's meter while listening")
+    XCTAssertEqual(sim.levels[1], sim.levels[OrbSim.ticks - 1], accuracy: 0.0001, "the meter is mirrored left and right")
+  }
+
+  func testTheLensMeterIsStillWhenNotListeningAndSnapsWithReducedMotion() {
+    let sim = OrbSim()
+    let start = Date(timeIntervalSinceReferenceDate: 1000)
+    for frame in 0...60 { sim.step(to: .thinking, mic: 1, at: start.addingTimeInterval(Double(frame) / 60)) }
+    XCTAssertEqual(sim.levels.max() ?? 1, 0, accuracy: 0.001, "a loud room moves nothing unless Sidekick is listening")
+    sim.step(to: .paused, mic: 0, at: start.addingTimeInterval(1.02), snap: true)
+    XCTAssertEqual(sim.weight(.paused), 1, accuracy: 0.001)
+    XCTAssertEqual(sim.weight(.thinking), 0, accuracy: 0.001)
+  }
+
+  func testLoudnessRunsFromSilenceToARaisedVoice() {
+    XCTAssertEqual(LevelMeter.level(rms: 0), 0)
+    XCTAssertEqual(LevelMeter.level(rms: 0.001), 0, accuracy: 0.001)
+    XCTAssertEqual(LevelMeter.level(rms: 0.0316), 0.5, accuracy: 0.01)
+    XCTAssertEqual(LevelMeter.level(rms: 1), 1)
+    let samples: [Float] = [0.5, -0.5, 0.5, -0.5]
+    samples.withUnsafeBufferPointer { XCTAssertEqual(LevelMeter.rms($0), 0.5, accuracy: 0.0001) }
+  }
+
+  func testBudgetBarAndStatusFigures() {
+    XCTAssertEqual(BudgetBar.fraction(spent: 4.37, cap: 15), 0.2913, accuracy: 0.001)
+    XCTAssertEqual(BudgetBar.fraction(spent: 20, cap: 15), 1)
+    XCTAssertEqual(BudgetBar.fraction(spent: 1, cap: 0), 0)
+    XCTAssertEqual(BudgetBar.color(fraction: 0.5), Theme.Palette.accent)
+    XCTAssertEqual(BudgetBar.color(fraction: 0.8), Theme.Palette.warn)
+    XCTAssertEqual(BudgetBar.color(fraction: 1), Theme.Palette.bad)
+    XCTAssertEqual(StatusView.onPace(spent: 5, day: 10, daysInMonth: 30), 15, accuracy: 0.001)
+    XCTAssertEqual(StatusView.signingLine(daysLeft: nil), "No signing profile (simulator)")
+    XCTAssertEqual(StatusView.signingLine(daysLeft: 1), "Signature expires in 1 day")
+    XCTAssertEqual(StatusView.signingLine(daysLeft: 5), "Signature expires in 5 days")
+    XCTAssertEqual(StatusView.signingLine(daysLeft: 0), "Signature expired. Sideload a new build.")
+    XCTAssertEqual(DaysBar.color(left: 5), Theme.Palette.accent)
+    XCTAssertEqual(DaysBar.color(left: 2), Theme.Palette.warn)
+    XCTAssertEqual(DaysBar.color(left: 0), Theme.Palette.bad)
+  }
+
+  func testHapticsFollowTheState() {
+    XCTAssertEqual(HomeView.feedback(from: .idle, to: .listening), .impact(weight: .medium))
+    XCTAssertEqual(HomeView.feedback(from: .listening, to: .thinking), .impact(weight: .light))
+    XCTAssertEqual(HomeView.feedback(from: .thinking, to: .speaking), .success)
+    XCTAssertEqual(HomeView.feedback(from: .thinking, to: .offline), .warning)
+    XCTAssertEqual(HomeView.feedback(from: .thinking, to: .error), .error)
+    // Pausing and resuming are the privacy control: the heaviest tap, both ways.
+    XCTAssertEqual(HomeView.feedback(from: .idle, to: .paused), .impact(weight: .heavy))
+    XCTAssertEqual(HomeView.feedback(from: .paused, to: .idle), .impact(weight: .heavy))
+    XCTAssertNil(HomeView.feedback(from: .speaking, to: .idle))
   }
 
   // MARK: - Earcons

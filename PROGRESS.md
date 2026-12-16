@@ -10,6 +10,8 @@
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
 - The newest green iOS build is CI run 49717590521 (99 unit tests, 15 simulator UI tests). It has the borrowed features, camera on and pocket mode, and it is the build to sideload. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
 - Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
+- Phone test of 2026-12-16 (run 49717590521, phone camera, no glasses): every step of the combined test passed: receipt with the new voice, speed, chips, interrupt, timer, call confirm, QR, hand signs (8 of 8), offline queue, and pocket mode with the phone locked for a minute (wake word answered in 1.6 s). One bug, the missing camera-off sound, is fixed in code and waits for a phone check.
+- The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics) is built; see "Redesign, stage 1" under Done. Stages 2 and 3 are not started.
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
 - The features borrowed from VisionClaude and RayBanClaude are built, each behind its own switch and off by default. See "New features" under Done. Real-model spend for that work: $0.00001 (limit 25 cents).
@@ -119,6 +121,23 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Redesign, stage 1 (2026-12-16)
+
+The design itself is in `data/review/design/` (not in the repo). What stage 1 builds:
+
+- **Theme** (`Views/Theme.swift`): the colours, spacing, radii, motion and type as named tokens. Dark only, system fonts, no image assets. Cards are layered glass.
+- **One app state**: `model.state` is one of idle, listening, thinking, speaking, paused, error, offline. When several are true the order is that one. Each state has its own colour, symbol, ring shape and word, so colour is never the only sign.
+- **The lens** (`Views/StateOrb.swift`): a round dial with 72 tick marks that shows the state. States blend into each other instead of switching. While listening, the ticks are a live meter of the microphone's loudness. The loudness is one number computed in the audio tap; no audio is kept (the audio rules are unchanged).
+- **Home**: title with pause button and queue count, source and photo chips, the lens (tap it to stop speech or to resume), the state word with one line under it, the newest reply as a full card with mode, cost and seconds, earlier replies as compact cards, and the command bar pinned to the bottom with a 64 pt "Hold to talk" button. Offline and error banners say what to do.
+- **Status**: month's spend with a budget bar (amber mark at 80%), today's spend to four places, four tiles (Backend, Glasses, Battery, Heat; the last two say "No data yet" until real glasses), the signature's days as a 7-segment bar, then the details and the pocket mode card.
+- **Settings**: grouped as Backend, Voice, Listening and controls, Developer. The backend form, mock glasses and the log moved to their own pushed screens.
+- **First run**: one screen, "Connect Sidekick to your PC", with address, token (show/hide) and "Save and test".
+- **Haptics** on state changes: medium tap when listening starts, light when you let go, success when the reply arrives, warning when a command is queued, error on failure, heavy for pause and resume.
+- **Effects levels** (full, calm, lean, still): the app steps down by itself in Low Power Mode, when the phone is warm, under 15% battery, and with Reduce Motion (always still). Settings > Developer > Visual effects can pin a level to compare them, but Reduce Motion always wins.
+- Tests: 9 new unit tests (state order, words and symbols, effects levels, lens blending and meter, loudness, budget and signing figures, haptics). Every identifier and string the UI tests look for was kept, so no UI test changed.
+
+Not in stage 1, on purpose: the Brain and Glance tabs (stage 2), the gesture editor's new look, launch animation and app icon (stage 3), the moving background and the floating tab bar from the design's second round, the "budget at 80%" haptic, and a real level for the speaking ring (it moves on a fixed curve until the reply audio has a level).
 
 ### New features (2026-12-15, evening)
 
@@ -526,6 +545,12 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-16, redesign stage 1, my choices:
+  - Three tabs stay (Sidekick, Status, Settings) until stage 2 adds Brain and Glance. The system tab bar is kept, because the UI tests find tabs through it; the floating bar waits for a later stage.
+  - The Controls and New features screens keep the system look for now (dark, aqua tint). They are restyled in stage 3 with the gesture editor.
+  - "Offline" is shown when the backend did not answer or anything is waiting to send.
+  - The error state stays until the next command or a tap on "Dismiss".
+  - Thinking says "Usually takes a few seconds", not a number, until the phone's speed is measured.
 - 2026-12-15 (night), pocket mode, my choices:
   - Bluetooth Classic is declared in the ordinary build for everyone, because Info.plist keys cannot sit behind a runtime switch. The Wi-Fi path lives on as the entitled build.
   - `processing` (in Meta's list of background modes) is left out: Sidekick schedules no background tasks.

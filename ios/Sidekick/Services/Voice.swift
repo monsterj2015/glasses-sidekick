@@ -298,6 +298,7 @@ final class PushToTalk: ObservableObject {
     input.removeTap(onBus: 0)
     input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
       request.append(buffer)
+      LevelMeter.shared.take(buffer)
     }
     engine.prepare()
     try engine.start()
@@ -333,6 +334,7 @@ final class PushToTalk: ObservableObject {
     request = nil
     isListening = false
     partial = ""
+    LevelMeter.shared.mic = 0
     return latest.trimmingCharacters(in: .whitespacesAndNewlines)
   }
 }

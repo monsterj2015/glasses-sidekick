@@ -4,42 +4,106 @@ import SwiftUI
 /// First launch: where the backend is, and the token. Both go into the Keychain.
 struct SetupView: View {
   var body: some View {
-    NavigationStack {
-      Form { BackendForm() }
-        .navigationTitle("Set up Sidekick")
+    ScrollView {
+      VStack(alignment: .leading, spacing: 18) {
+        StateOrb(state: .listening, size: 84)
+          .padding(.top, 24)
+          .accessibilityHidden(true)
+        Text("Connect Sidekick to your PC")
+          .font(.system(.title, weight: .bold).width(.expanded))
+          .foregroundStyle(Theme.Palette.text)
+        Text("Sidekick thinks on your PC and reaches it over Tailscale. It needs the PC\u{2019}s address and the token from its .env file.")
+          .foregroundStyle(Theme.Palette.text2)
+        BackendFields()
+        Label("Nothing is sent anywhere except your own PC. You can change both later in Settings.", systemImage: "lock")
+          .font(.footnote)
+          .foregroundStyle(Theme.Palette.text3)
+      }
+      .padding(.horizontal, 24)
+      .padding(.bottom, 24)
     }
+    .background(Theme.Palette.void.ignoresSafeArea())
   }
 }
 
-struct BackendForm: View {
+/// The address, the token and "Save and test", used on first run and again from Settings.
+struct BackendFields: View {
   @EnvironmentObject private var model: AppModel
   @State private var url = ""
   @State private var token = ""
+  @State private var reveal = false
   @State private var message: String?
+  @State private var failed = false
   @State private var saving = false
+  private enum Field { case url, token }
+  @FocusState private var focus: Field?
+
+  private var ready: Bool { !saving && !url.isEmpty && !token.isEmpty }
 
   var body: some View {
-    Section {
-      TextField("https://your-pc.your-tailnet.ts.net", text: $url)
-        .textInputAutocapitalization(.never)
-        .autocorrectionDisabled()
-        .keyboardType(.URL)
-        .accessibilityIdentifier("backend_url_field")
-      SecureField("Bearer token", text: $token)
-        .accessibilityIdentifier("backend_token_field")
-      Button(saving ? "Checking…" : "Save and test") {
-        saving = true
-        Task {
-          message = await model.saveConfig(url: url, token: token) ?? "Connected."
-          saving = false
+    VStack(alignment: .leading, spacing: 14) {
+      ThemedField(label: "Backend address", focused: focus == .url) {
+        TextField("https://your-pc.your-tailnet.ts.net", text: $url)
+          .textInputAutocapitalization(.never)
+          .autocorrectionDisabled()
+          .keyboardType(.URL)
+          .focused($focus, equals: .url)
+          .accessibilityIdentifier("backend_url_field")
+      }
+      ThemedField(label: "Bearer token", focused: focus == .token) {
+        HStack {
+          Group {
+            if reveal {
+              TextField("Bearer token", text: $token)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            } else {
+              SecureField("Bearer token", text: $token)
+            }
+          }
+          .focused($focus, equals: .token)
+          .accessibilityIdentifier("backend_token_field")
+          Button {
+            reveal.toggle()
+          } label: {
+            Image(systemName: reveal ? "eye.slash" : "eye").foregroundStyle(Theme.Palette.text3)
+              .frame(width: 44, height: 44)
+          }
+          .accessibilityLabel(reveal ? "Hide the token" : "Show the token")
         }
       }
-      .disabled(saving || url.isEmpty || token.isEmpty)
+      Text("Paste it from the SIDEKICK_BEARER_TOKEN line. Both are stored in this iPhone\u{2019}s Keychain.")
+        .font(.footnote)
+        .foregroundStyle(Theme.Palette.text3)
+      Button {
+        saving = true
+        focus = nil
+        Task {
+          let problem = await model.saveConfig(url: url, token: token)
+          failed = problem != nil
+          message = problem ?? "Connected."
+          saving = false
+        }
+      } label: {
+        HStack(spacing: 8) {
+          if saving { ProgressView().tint(Theme.Palette.text3) }
+          Text(saving ? "Checking" : "Save and test").font(.system(.body, weight: .bold))
+        }
+        .foregroundStyle(ready ? Theme.Palette.accentInk : Theme.Palette.text3)
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .background(
+          ready ? Theme.Palette.accent : Theme.Palette.raised,
+          in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+      }
+      .buttonStyle(.plain)
+      .disabled(!ready)
       .accessibilityIdentifier("backend_save_button")
-    } header: {
-      Text("Backend")
-    } footer: {
-      Text(message ?? "The address of your PC on Tailscale and the token from its .env file. Both are stored in the iPhone's Keychain.")
+      if let message {
+        Label(message, systemImage: failed ? "exclamationmark.triangle" : "checkmark")
+          .font(.subheadline)
+          .foregroundStyle(failed ? Theme.Palette.bad : Theme.Palette.ok)
+          .accessibilityIdentifier("backend_result")
+      }
     }
     .onAppear {
       if url.isEmpty { url = model.config?.baseURL.absoluteString ?? "" }
@@ -47,81 +111,208 @@ struct BackendForm: View {
   }
 }
 
+/// Read-only, and ordered by how often it matters: spending, the four things that can be
+/// wrong, the signature's days, then the details.
 struct StatusView: View {
   @EnvironmentObject private var model: AppModel
   @ObservedObject var glasses: GlassesCamera
 
+  /// Where the month's spending ends up if every day costs what the days so far did.
+  nonisolated static func onPace(spent: Double, day: Int, daysInMonth: Int) -> Double {
+    guard day > 0 else { return spent }
+    return spent / Double(day) * Double(daysInMonth)
+  }
+
+  nonisolated static func signingLine(daysLeft: Int?) -> String {
+    guard let daysLeft else { return "No signing profile (simulator)" }
+    if daysLeft <= 0 { return "Signature expired. Sideload a new build." }
+    return "Signature expires in \(daysLeft) day\(daysLeft == 1 ? "" : "s")"
+  }
+
   var body: some View {
     NavigationStack {
-      List {
-        Section("Backend") {
-          row("Connection", model.backendOK == nil ? "not checked" : (model.backendOK == true ? "connected" : "unreachable"), id: "status_backend")
-          row("Address", model.config?.baseURL.host ?? "not set")
-          if let status = model.backendStatus {
-            row("Spent today", String(format: "$%.4f", status.spend_today_usd), id: "status_spend_today")
-            row("Spent this month", String(format: "$%.2f of $%.0f", status.spend_month_usd, status.budget_usd))
-            row("Backend version", status.version)
+      ScrollView {
+        VStack(spacing: 10) {
+          HStack {
+            ScreenTitle("Status")
+            Spacer()
+            Button {
+              Task { await model.refresh() }
+            } label: {
+              Image(systemName: "arrow.clockwise")
+                .foregroundStyle(Theme.Palette.text2)
+                .frame(width: 44, height: 44)
+                .background(Theme.Palette.surface, in: Circle())
+                .overlay { Circle().strokeBorder(Theme.Palette.hairline) }
+            }
+            .accessibilityLabel("Refresh")
           }
-          row("Waiting to send", "\(model.queued)")
-        }
-        Section("Glasses") {
-          row("Photo source", model.selectedSource.title)
-          row("Registration", glasses.registrationText)
-          row("Device", glasses.hasActiveDevice ? "active" : "none")
-          row("Session", glasses.sessionText, id: "status_session")
+          .frame(minHeight: 52)
+          spendCard
+          tiles
           if glasses.pausedOnGlasses {
             // A pause made on the glasses is only undone here or by another tap on them.
             Button("Resume glasses") { glasses.resumeSession() }
+              .font(.headline)
+              .frame(maxWidth: .infinity, minHeight: 48)
+              .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
               .accessibilityIdentifier("resume_glasses")
           }
-          row("Stream", glasses.streamText)
-          // Battery and thermal warnings come from real hardware and are wired up in Phase 3.
-          row("Battery and heat", "from Phase 3")
-        }
-        Section("Last error") {
-          Text(model.lastError ?? glasses.lastError ?? "none")
-        }
-        if model.flags.pocketMode {
-          Section("Pocket mode") {
-            row("State", model.pocketText, id: "pocket_status")
-            row("Microphone", model.pocketRoute)
-            row("Lock Screen", model.pocketLockScreen)
-            row("Hey Meta", model.invocations.text)
-            row("Phone battery use", model.pocketDrain)
-            Text("Finished while locked: \(model.pocketDone)")
-            Text("Came back after a drop: \(model.pocketReturns)")
+          signingCard
+          GlassCard {
+            VStack(spacing: 0) {
+              StatRow(label: "Waiting to send", value: "\(model.queued)")
+              StatRow(label: "Session", value: glasses.sessionText, id: "status_session")
+              StatRow(label: "Stream", value: glasses.streamText)
+              StatRow(label: "Device", value: glasses.hasActiveDevice ? "active" : "none")
+              StatRow(label: "Last error", value: model.lastError ?? glasses.lastError ?? "none")
+            }
           }
+          if model.flags.pocketMode { pocketCard }
         }
-        Section("App") {
-          row("Build", AppModel.build, id: "status_build")
-          row("Signature", SigningInfo.daysLeft().map { "\($0) days left" } ?? "no profile (simulator)")
-        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 16)
       }
-      .navigationTitle("Status")
+      .background(Theme.Palette.void.ignoresSafeArea())
+      .toolbar(.hidden, for: .navigationBar)
       .refreshable { await model.refresh() }
     }
   }
 
-  private func row(_ label: String, _ value: String, id: String? = nil) -> some View {
-    LabeledContent(label, value: value).accessibilityIdentifier(id ?? label)
+  @ViewBuilder private var spendCard: some View {
+    GlassCard(padding: 16) {
+      if let status = model.backendStatus {
+        let fraction = BudgetBar.fraction(spent: status.spend_month_usd, cap: status.budget_usd)
+        let color = BudgetBar.color(fraction: fraction)
+        let calendar = Calendar.current
+        let day = calendar.component(.day, from: Date())
+        let days = calendar.range(of: .day, in: .month, for: Date())?.count ?? 30
+        VStack(alignment: .leading, spacing: 10) {
+          Text(fraction >= 1 ? "Budget reached" : (fraction >= 0.8 ? "Close to your budget" : "Spent this month"))
+            .font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
+          HStack(alignment: .firstTextBaseline) {
+            Text(String(format: "$%.2f", status.spend_month_usd))
+              .font(.system(.largeTitle, weight: .semibold)).monospacedDigit()
+              .foregroundStyle(Theme.Palette.text)
+            Text(String(format: "of $%.2f", status.budget_usd)).foregroundStyle(Theme.Palette.text2)
+            Spacer()
+            Text("\(Int((fraction * 100).rounded()))%").font(.headline).monospacedDigit().foregroundStyle(color)
+          }
+          BudgetBar(spent: status.spend_month_usd, cap: status.budget_usd)
+          Divider().overlay(Theme.Palette.hairline)
+          HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+              Text("Today").font(.footnote).foregroundStyle(Theme.Palette.text3)
+              Text(String(format: "$%.4f", status.spend_today_usd)).font(Theme.Font.mono)
+                .foregroundStyle(Theme.Palette.text)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(format: "Spent today: $%.4f", status.spend_today_usd))
+            .accessibilityIdentifier("status_spend_today")
+            Spacer()
+            VStack(alignment: .trailing, spacing: 2) {
+              Text("On pace for this month").font(.footnote).foregroundStyle(Theme.Palette.text3)
+              Text(String(format: "$%.2f", Self.onPace(spent: status.spend_month_usd, day: day, daysInMonth: days)))
+                .monospacedDigit().foregroundStyle(Theme.Palette.text)
+            }
+            .accessibilityElement(children: .combine)
+          }
+        }
+        .opacity(model.backendOK == false ? 0.6 : 1)
+      } else {
+        Text("Connect to your PC to see spending.").foregroundStyle(Theme.Palette.text2)
+      }
+    }
+  }
+
+  private var tiles: some View {
+    let backend: (String, Color) =
+      model.backendOK == nil
+      ? ("Not checked", Theme.Palette.text3)
+      : (model.backendOK == true ? ("Connected", Theme.Palette.ok) : ("Unreachable", Theme.Palette.bad))
+    let host = model.config?.baseURL.host ?? "not set"
+    let version = model.backendStatus.map { ", version \($0.version)" } ?? ""
+    return Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+      GridRow {
+        StatTile(
+          title: "Backend", symbol: "server.rack", value: backend.0, detail: host + version, dot: backend.1,
+          id: "status_backend")
+        StatTile(
+          title: "Glasses", symbol: "eyeglasses", value: glasses.sessionText,
+          detail: "\(model.selectedSource.title), \(glasses.registrationText)")
+      }
+      GridRow {
+        // Battery and heat come from real hardware and are wired up in Phase 3.
+        StatTile(title: "Battery", symbol: "battery.75percent", value: "No data yet", detail: "Comes with real glasses")
+        StatTile(title: "Heat", symbol: "thermometer.medium", value: "No data yet", detail: "Comes with real glasses")
+      }
+    }
+  }
+
+  private var signingCard: some View {
+    let left = SigningInfo.daysLeft()
+    return GlassCard(padding: 16) {
+      VStack(alignment: .leading, spacing: 10) {
+        HStack(alignment: .firstTextBaseline) {
+          Text(Self.signingLine(daysLeft: left)).font(.headline).foregroundStyle(Theme.Palette.text)
+          Spacer()
+          Text(AppModel.build).font(Theme.Font.mono).foregroundStyle(Theme.Palette.text2)
+            .accessibilityLabel("Build \(AppModel.build)")
+            .accessibilityIdentifier("status_build")
+        }
+        DaysBar(left: left)
+        if let left, left > 0 {
+          Text("Sideload a fresh build before then, or the app stops opening.")
+            .font(.footnote).foregroundStyle(Theme.Palette.text3)
+        }
+      }
+    }
+  }
+
+  private var pocketCard: some View {
+    GlassCard {
+      VStack(alignment: .leading, spacing: 0) {
+        Text("Pocket mode").font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
+        StatRow(label: "State", value: model.pocketText, id: "pocket_status")
+        StatRow(label: "Microphone", value: model.pocketRoute)
+        StatRow(label: "Lock Screen", value: model.pocketLockScreen)
+        StatRow(label: "Hey Meta", value: model.invocations.text)
+        StatRow(label: "Phone battery use", value: model.pocketDrain)
+        Text("Finished while locked: \(model.pocketDone)")
+          .foregroundStyle(Theme.Palette.text2).frame(minHeight: 36)
+        Text("Came back after a drop: \(model.pocketReturns)")
+          .foregroundStyle(Theme.Palette.text2).frame(minHeight: 36)
+      }
+    }
   }
 }
 
 struct SettingsView: View {
   @EnvironmentObject private var model: AppModel
+  @EnvironmentObject private var effects: EffectsMonitor
   @ObservedObject var mock: MockGlassesSource
-  @ObservedObject private var logger = RemoteLogger.shared
-  @State private var picked: PhotosPickerItem?
   @State private var voiceMessage: String?
 
   var body: some View {
     NavigationStack {
       Form {
-        BackendForm()
+        Section {
+          NavigationLink {
+            ScrollView { BackendFields().padding(20) }
+              .background(Theme.Palette.void.ignoresSafeArea())
+              .navigationTitle("Backend")
+          } label: {
+            LabeledContent("Address", value: model.config?.baseURL.host ?? "Not set")
+          }
+          .accessibilityIdentifier("backend_link")
+          LabeledContent("Token", value: model.config == nil ? "Not set" : "Saved in Keychain")
+        } header: {
+          Text("Backend")
+        }
+        .listRowBackground(Theme.Palette.surface)
         Section {
           if model.voices.isEmpty {
-            Text("The backend has no voice set up, so the phone's own voice is used.")
-              .foregroundStyle(.secondary)
+            LabeledContent("Voice", value: "Phone voice only")
           } else {
             Picker("Voice", selection: $model.voiceID) {
               Text("Backend default").tag("")
@@ -136,61 +327,111 @@ struct SettingsView: View {
         } header: {
           Text("Voice")
         } footer: {
-          Text(voiceMessage ?? "Replies are spoken by the backend. Offline, the phone uses its best installed US English voice; Premium and Enhanced voices are a free download in the iPhone's Settings under Accessibility, in the spoken content voices list.")
+          Text(
+            voiceMessage
+              ?? (model.voices.isEmpty
+                ? "Your PC has no voice set up."
+                : "Replies are spoken by your PC. Offline, the phone\u{2019}s best US English voice is used."))
         }
+        .listRowBackground(Theme.Palette.surface)
         Section {
-          NavigationLink("Controls") { ControlsView(controls: model.controls) }
+          LabeledContent("Wake word", value: "\u{201C}Sidekick\u{201D}")
+          NavigationLink("Silent controls") { ControlsView(controls: model.controls) }
             .accessibilityIdentifier("silent_controls_link")
-        } footer: {
-          Text("Control Sidekick without speaking: hand signs, the capture button, the touchpad, a nod or a head shake. Choose what each one does. Experimental, and off until you turn it on.")
-        }
-        Section {
           NavigationLink("New features") { ExtrasSettingsView() }
             .accessibilityIdentifier("extras_link")
-        } footer: {
-          Text("Quick-mode chips, QR and barcode reading, phone actions, interrupt, an offline copy and direct mode. Each has its own switch and is off until you turn it on.")
-        }
-        Section {
           Toggle("Show glances on the Lock Screen", isOn: $model.lockScreenGlance)
             .accessibilityIdentifier("lock_screen_glance")
           if !model.lockScreenNote.isEmpty {
-            Text(model.lockScreenNote).font(.footnote).foregroundStyle(.secondary)
-          }
-        } footer: {
-          Text("A trial. After a \"show me\u{2026}\" command the answer also appears on the Lock Screen for 15 minutes. It needs the build that includes the widget.")
-        }
-        Section {
-          Toggle("See through the phone's camera", isOn: $mock.liveCamera)
-          if !mock.liveCamera {
-            PhotosPicker("Choose what the mock glasses see", selection: $picked, matching: .images)
-            if mock.customPhoto != nil {
-              Button("Use the built-in sample receipt") { mock.setCustomPhoto(nil) }
-            }
+            Text(model.lockScreenNote).font(.footnote).foregroundStyle(Theme.Palette.text2)
           }
         } header: {
-          Text("Mock glasses")
+          Text("Listening and controls")
         } footer: {
-          Text(mock.liveCamera ? "Photos are whatever the phone's back camera sees." : (mock.customPhoto == nil ? "Photos are the built-in sample receipt." : "Photos are your chosen picture."))
+          // No colon after "Silent controls" anywhere on this screen: a UI test checks that
+          // the live status line ("Silent controls: active") is absent while the flags are off.
+          Text("Control Sidekick without speaking: hand signs, the capture button, the touchpad, a nod or a head shake, each off until you turn it on. The Lock Screen glance is a trial and needs the build that includes the widget.")
         }
-        Section("Log (newest first)") {
-          ForEach(Array(logger.recent.reversed().prefix(60).enumerated()), id: \.offset) { _, entry in
-            VStack(alignment: .leading) {
-              Text("\(entry.source)/\(entry.event)").font(.caption).bold()
-                .foregroundStyle(entry.level == "error" ? .red : .primary)
-              if !entry.message.isEmpty { Text(entry.message).font(.caption2) }
-            }
+        .listRowBackground(Theme.Palette.surface)
+        Section {
+          NavigationLink("Mock glasses") { MockGlassesScreen(mock: mock) }
+          NavigationLink("Log") { LogScreen() }
+          Picker("Visual effects", selection: $effects.pinned) {
+            Text("Automatic (\(effects.level.title.lowercased()) now)").tag(Theme.Effects?.none)
+            ForEach(Theme.Effects.allCases) { Text($0.title).tag(Theme.Effects?.some($0)) }
           }
+          .accessibilityIdentifier("effects_picker")
+        } header: {
+          Text("Developer")
+        } footer: {
+          Text("Visual effects step down by themselves in Low Power Mode, when the phone is warm or its battery is low, and with Reduce Motion.")
+        }
+        .listRowBackground(Theme.Palette.surface)
+        Section {
+          Text("Sidekick \(AppModel.build)")
+            .font(.footnote)
+            .foregroundStyle(Theme.Palette.text3)
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear)
         }
       }
+      .themedList()
       .navigationTitle("Settings")
-      .onChange(of: picked) { _, item in
-        guard let item else { return }
-        Task {
-          if let data = try? await item.loadTransferable(type: Data.self) {
-            mock.setCustomPhoto(data)
+    }
+  }
+}
+
+/// What the mock glasses see. Pushed from Settings > Developer.
+struct MockGlassesScreen: View {
+  @ObservedObject var mock: MockGlassesSource
+  @State private var picked: PhotosPickerItem?
+
+  var body: some View {
+    Form {
+      Section {
+        Toggle("See through the phone's camera", isOn: $mock.liveCamera)
+        if !mock.liveCamera {
+          PhotosPicker("Choose what the mock glasses see", selection: $picked, matching: .images)
+          if mock.customPhoto != nil {
+            Button("Use the built-in sample receipt") { mock.setCustomPhoto(nil) }
           }
+        }
+      } footer: {
+        Text(mock.liveCamera ? "Photos are whatever the phone's back camera sees." : (mock.customPhoto == nil ? "Photos are the built-in sample receipt." : "Photos are your chosen picture."))
+      }
+    }
+    .themedList()
+    .navigationTitle("Mock glasses")
+    .onChange(of: picked) { _, item in
+      guard let item else { return }
+      Task {
+        if let data = try? await item.loadTransferable(type: Data.self) {
+          mock.setCustomPhoto(data)
         }
       }
     }
+  }
+}
+
+/// What the app logged, newest first. Pushed from Settings > Developer.
+struct LogScreen: View {
+  @ObservedObject private var logger = RemoteLogger.shared
+
+  var body: some View {
+    List {
+      ForEach(Array(logger.recent.reversed().prefix(120).enumerated()), id: \.offset) { _, entry in
+        VStack(alignment: .leading, spacing: 2) {
+          Text("\(entry.source)/\(entry.event)")
+            .font(.system(.caption, design: .monospaced).bold())
+            .foregroundStyle(entry.level == "error" ? Theme.Palette.bad : Theme.Palette.text)
+          if !entry.message.isEmpty {
+            Text(entry.message).font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.Palette.text2)
+          }
+        }
+        .listRowBackground(Theme.Palette.surface)
+      }
+    }
+    .themedList()
+    .navigationTitle("Log")
   }
 }

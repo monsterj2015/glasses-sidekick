@@ -190,6 +190,7 @@ final class PocketListener {
     let box = self.box
     input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in
       box.append(buffer)
+      LevelMeter.shared.take(buffer)
     }
     engine.prepare()
     try engine.start()
