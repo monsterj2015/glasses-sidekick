@@ -286,7 +286,7 @@ final class AppModel: ObservableObject {
       self?.pocketListener.muted = talking
     }
     controls.titles = Dictionary(
-      uniqueKeysWithValues: (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) })
+      (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
     glasses.onSessionStarted = { [weak self] session in
       guard let self, self.flags.inputs || self.flags.headGestures else { return }
       // Known issue in DAT 1.1: experimental capabilities do not come back by themselves after
@@ -579,7 +579,8 @@ final class AppModel: ObservableObject {
     history.insert(HistoryItem(id: command.id, transcript: transcript, state: .working), at: 0)
     // A location goes with a question that cannot be answered without one ("what's the
     // weather", "near me") and with nothing else. It is city-sized and is not kept.
-    if LiveRules.needsLocation(transcript), let spot = await cityLocation.find() {
+    // "Remind me to bring an umbrella" has a weather word in it and is not a question.
+    if isLiveQuestion(transcript), LiveRules.needsLocation(transcript), let spot = await cityLocation.find() {
       command.lat = spot.lat
       command.lon = spot.lon
     }
@@ -744,7 +745,10 @@ final class AppModel: ObservableObject {
       // A command that is tried for the first time may be answered by the phone itself.
       // One already in the queue is left there, so it is not answered again on every retry.
       let fresh = !queue.pending().contains { $0.id == command.id }
-      if fresh, speak, await answeredOffline(command, jpeg: jpeg) { return }
+      // Nil when the PC cannot be reached at all; otherwise what it answered with.
+      var problem: String? = error.localizedDescription
+      if case .unreachable = error { problem = nil }
+      if fresh, speak, await answeredOffline(command, jpeg: jpeg, problem: problem) { return }
       keep(command, jpeg: jpeg, why: error.localizedDescription)
     } catch {
       queue.remove(command.id)
@@ -755,6 +759,22 @@ final class AppModel: ObservableObject {
 
   /// A forget command also clears what the phone itself holds: the history on screen, the
   /// log lines and anything waiting in the offline queue. The backend deletes its own copies.
+  /// True when a question needs current information and no narrower mode claims it. The
+  /// backend's own keyword rules decide, in its order; until they are downloaded, the live
+  /// rules alone do.
+  private func isLiveQuestion(_ transcript: String) -> Bool {
+    LiveRules.isLiveQuestion(transcript, mode: photoRules?.mode(for: transcript))
+  }
+
+  /// "Forget this" on the Brain tab: the PC has deleted these, so the phone lets go of its
+  /// own copies too (the reply on the main screen with its photo, the queue, the log lines).
+  func forgetLocally(_ ids: [String]) {
+    history.removeAll { ids.contains($0.id) }
+    for id in ids { queue.remove(id) }
+    RemoteLogger.shared.forget(ids: Set(ids))
+    queued = queue.pending().count
+  }
+
   private func forgetOnPhone(_ info: CommandReply.Info, keeping current: String) {
     switch info.forgot_scope {
     case "last":
@@ -822,7 +842,7 @@ final class AppModel: ObservableObject {
       return true
     }
     // The time and date here come from the phone's own clock: no network and no model.
-    if LiveRules.kind(transcript) == .time, LiveRules.place(in: transcript) == nil {
+    if LiveRules.kind(transcript) == .time, LiveRules.place(in: transcript) == nil, isLiveQuestion(transcript) {
       dropWarmUp()
       if earcon, !silent { playEarcon("release") }
       let said = LiveRules.localTime()
@@ -853,11 +873,19 @@ final class AppModel: ObservableObject {
 
   /// The PC can't be reached. The phone's encrypted copy answers what it can; after that,
   /// direct mode may answer a plain question. True if the command was answered.
-  private func answeredOffline(_ command: PendingCommand, jpeg: Data?) async -> Bool {
+  private func answeredOffline(_ command: PendingCommand, jpeg: Data?, problem: String?) async -> Bool {
     // A live question is not worth queueing: by the time the PC is back the answer is old.
     // Weather and the time are asked for by the phone itself; anything else says so plainly.
-    if let live = LiveRules.kind(command.transcript) {
-      showLocal(await liveWithoutPC(live, command), for: command.transcript, id: command.id)
+    // A command that only mentions the weather ("remind me to bring an umbrella") is not a
+    // question, and waits in the queue like any other.
+    if let live = LiveRules.kind(command.transcript), isLiveQuestion(command.transcript) {
+      if let problem {
+        // The PC is there and answered with an error. The phone does not go to the weather
+        // service behind its back; it says what happened.
+        showLocal(LocalReply(speech: problem, display: problem, ok: false), for: command.transcript, id: command.id)
+      } else {
+        showLocal(await liveWithoutPC(live, command), for: command.transcript, id: command.id)
+      }
       return true
     }
     if extras.phoneCopy, let copy = phoneCopyStore.load(),
@@ -1152,7 +1180,8 @@ final class AppModel: ObservableObject {
     controlsBundle = bundle
     if flags.handSigns || cameraOn { watcher?.arm(holdSeconds: bundle.mapping.hold_seconds, repeats: cameraOn) }
     assignCameraButtonOnce()
-    controls.titles = Dictionary(uniqueKeysWithValues: bundle.inputs.map { ($0.id, $0.title) })
+    // The list comes from the backend; a repeated id must not be able to stop the app.
+    controls.titles = Dictionary(bundle.inputs.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
     if !options.uiTesting { bundle.save() }
   }
 

@@ -879,6 +879,37 @@ final class ExtrasTests: XCTestCase {
     XCTAssertEqual(meter.add(nil, at: 12.2), 0)
   }
 
+  // MARK: - Fixes from the code review
+
+  func testATimeOrAnEverydaySpotIsNotReadAsAPlace() {
+    for text in [
+      "what's the forecast for tomorrow", "what's the weather for today", "will it rain in an hour",
+      "do I need a jacket for work today", "what's the weather for the weekend", "is it going to rain at home",
+    ] {
+      XCTAssertNil(LiveRules.place(in: text), text)
+      XCTAssertTrue(LiveRules.needsLocation(text), text)
+    }
+    XCTAssertEqual(LiveRules.place(in: "weather in The Hague tomorrow"), "The Hague")
+    XCTAssertEqual(LiveRules.place(in: "what's the weather in New York this weekend"), "New York")
+  }
+
+  func testACommandThatOnlyMentionsTheWeatherIsNotALiveQuestion() {
+    // The backend's keyword rules give this to the reminder mode, so no location goes with
+    // it, and with the PC off it waits in the queue instead of being answered as weather.
+    XCTAssertFalse(LiveRules.isLiveQuestion("remind me to bring an umbrella", mode: "brain"))
+    XCTAssertTrue(LiveRules.isLiveQuestion("do I need an umbrella", mode: "live"))
+    XCTAssertTrue(LiveRules.isLiveQuestion("do I need an umbrella", mode: nil), "no rules yet: the live rules decide")
+    XCTAssertFalse(LiveRules.isLiveQuestion("log this receipt", mode: nil))
+  }
+
+  func testOnlyAMissingPhotoCountsAsGone() {
+    XCTAssertTrue(ThumbCache.isGone(BackendError.rejected(404, "No photo is stored for that capture")))
+    XCTAssertFalse(ThumbCache.isGone(BackendError.unreachable("The request timed out.")))
+    XCTAssertFalse(ThumbCache.isGone(BackendError.server(500)))
+    XCTAssertFalse(ThumbCache.isGone(BackendError.rejected(422, "")))
+    XCTAssertFalse(ThumbCache.isGone(CancellationError()))
+  }
+
   // MARK: - Earcons
 
   func testCameraOffIsAFallingPairAndCameraOnARisingOne() {

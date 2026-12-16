@@ -26,7 +26,8 @@ struct LaunchView: View {
     .onTapGesture { leave() }
     .accessibilityElement()
     .accessibilityLabel("Sidekick is starting")
-    .accessibilityAddTraits(.isButton)
+    // Modal: VoiceOver stays on this until it is gone, instead of reaching the screens under it.
+    .accessibilityAddTraits([.isButton, .isModal])
     .sensoryFeedback(.impact(weight: .light), trigger: popped)
     .task {
       started = Date()

@@ -7,6 +7,7 @@ struct GlanceView: View {
   @State private var page = 0
   @State private var now: NowDeck?
   @State private var nowFailed = false
+  @Environment(\.scenePhase) private var scenePhase
 
   static let lens = Color.black
   static let examples = ["my last receipt", "my reminders", "a 10 minute timer"]
@@ -25,12 +26,14 @@ struct GlanceView: View {
     // The page is the app's background; only the card itself is true black, like a lens.
     .background(Theme.Palette.void.ignoresSafeArea())
     .onChange(of: model.deck) { _, _ in page = 0 }
-    .task(id: model.tab) {
-      // The "now" card is read again each time the tab is opened with no deck showing.
-      guard model.tab == .glance, model.deck == nil else { return }
+    // The "now" card is read again each time the tab is opened with no deck showing, when a
+    // deck is closed, and when the app comes back to the front.
+    .task(id: "\(model.tab == .glance)|\(model.deck == nil)|\(scenePhase == .active)") {
+      guard model.tab == .glance, model.deck == nil, scenePhase == .active else { return }
       await loadNow()
     }
-    .sensoryFeedback(.success, trigger: model.deck?.started)
+    // For a deck arriving, not for one being closed.
+    .sensoryFeedback(.success, trigger: model.deck?.started) { _, new in new != nil }
   }
 
   private func loadNow() async {
@@ -441,15 +444,19 @@ private struct GlanceImageCard: View {
         .minimumScaleFactor(0.7)
       Spacer(minLength: 0)
     }
-    .task {
+    // Keyed by the capture: a new deck with a photo card in the same place loads its own photo.
+    .task(id: card.capture_id) {
+      photo = nil
+      gone = false
       guard let id = card.capture_id else {
         gone = true
         return
       }
-      if let data = try? await model.backend?.captureImage(id), let image = UIImage(data: data) {
-        photo = image
-      } else {
-        gone = true
+      switch await ThumbCache.fetch(id, with: model.backend) {
+      case .photo(let data):
+        if let image = UIImage(data: data) { photo = image } else { gone = true }
+      case .gone: gone = true
+      case .failed: break  // The grey block stays; the card's words are still there.
       }
     }
   }

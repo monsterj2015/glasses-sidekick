@@ -19,12 +19,44 @@ final class ThumbCache {
   func load(_ id: String, with client: BackendClient?) async -> UIImage? {
     if let have = image(id) { return have }
     guard !gone.contains(id), let client else { return nil }
-    guard let data = try? await client.captureImage(id), let small = Self.downsample(data, side: 192) else {
+    switch await Self.fetch(id, with: client) {
+    case .photo(let data):
+      guard let small = Self.downsample(data, side: 192) else {
+        gone.insert(id)
+        return nil
+      }
+      cache.setObject(small, forKey: id as NSString)
+      return small
+    case .gone:
       gone.insert(id)
       return nil
+    case .failed:
+      // The PC could not be reached, or the row scrolled away mid-request. Ask again next time.
+      return nil
     }
-    cache.setObject(small, forKey: id as NSString)
-    return small
+  }
+
+  enum Fetched {
+    case photo(Data)
+    /// The PC says it has no photo for this capture (deleted, or past its 30 days).
+    case gone
+    /// No answer this time. The photo may well be there.
+    case failed
+  }
+
+  nonisolated static func fetch(_ id: String, with client: BackendClient?) async -> Fetched {
+    guard let client else { return .failed }
+    do {
+      return .photo(try await client.captureImage(id))
+    } catch {
+      return isGone(error) ? .gone : .failed
+    }
+  }
+
+  /// Only a 404 means the photo is gone. A dropped connection or a cancelled request does not.
+  nonisolated static func isGone(_ error: Error) -> Bool {
+    if case .rejected(404, _)? = error as? BackendError { return true }
+    return false
   }
 
   func forget(_ id: String) {

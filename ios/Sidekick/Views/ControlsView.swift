@@ -505,6 +505,7 @@ private final class SignTester: ObservableObject {
   private var watcher: HandSignWatcher?
   private var meter = HoldMeter(seconds: 0.5)
   private var timeout: Task<Void, Never>?
+  private var run: UUID?
 
   func start(front: Bool, holdSeconds: Double, limit: Double) {
     feed.stop()
@@ -512,6 +513,9 @@ private final class SignTester: ObservableObject {
     seen = nil
     progress = 0
     recognised = nil
+    // Marks this start, so a late callback from an earlier one can tell it is stale.
+    let run = UUID()
+    self.run = run
     let made = HandSignWatcher(
       onReading: { [weak self] reading in
         Task { @MainActor in
@@ -527,6 +531,8 @@ private final class SignTester: ObservableObject {
           self.recognised = sign.rawValue
           // Show the result for a moment, then watch again so several tries can be made.
           try? await Task.sleep(nanoseconds: 1_300_000_000)
+          // Stopped, or started again with another camera, while the result was showing.
+          guard self.running, self.run == run else { return }
           self.recognised = nil
           self.meter = HoldMeter(seconds: holdSeconds)
           self.progress = 0
@@ -546,6 +552,8 @@ private final class SignTester: ObservableObject {
       do {
         try await feed.start(front: front, watcher: made)
         error = nil
+        // "Stop" was tapped while the camera was still starting: it must not stay on.
+        if !running || self.run != run { feed.stop() }
       } catch {
         self.error = error.localizedDescription
         running = false
@@ -554,6 +562,7 @@ private final class SignTester: ObservableObject {
   }
 
   func stop() {
+    run = nil
     timeout?.cancel()
     watcher?.disarm()
     feed.stop()

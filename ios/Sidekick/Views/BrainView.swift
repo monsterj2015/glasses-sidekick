@@ -29,6 +29,8 @@ final class BrainStore: ObservableObject {
       stale = false
       error = nil
     } catch {
+      // Typing another letter cancels the load in flight. That is not the PC being offline.
+      if Task.isCancelled { return }
       stale = timeline != nil
       self.error = error.localizedDescription
     }
@@ -40,7 +42,11 @@ final class BrainStore: ObservableObject {
     do {
       // A row can stand for several saves of the same thing; all of them go.
       for id in item.allIDs {
-        try await client.forget(id)
+        do {
+          try await client.forget(id)
+        } catch let error where ThumbCache.isGone(error) {
+          // Already gone, for instance from a try that was cut off half-way. That is the goal.
+        }
         ThumbCache.shared.forget(id)
       }
       return true
@@ -50,14 +56,22 @@ final class BrainStore: ObservableObject {
     }
   }
 
-  func setDone(_ client: BackendClient?, _ reminder: BrainReminders.Reminder, _ done: Bool) async {
-    guard let client else { return }
+  /// True when the PC took the change.
+  @discardableResult
+  func setDone(_ client: BackendClient?, _ reminder: BrainReminders.Reminder, _ done: Bool) async -> Bool {
+    guard let client else { return false }
     do {
       reminders = try await client.setReminder(reminder.id, done: done)
+      notice = nil
+      return true
     } catch {
-      self.error = error.localizedDescription
+      notice = "Couldn\u{2019}t change that reminder. Is your PC reachable?"
+      return false
     }
   }
+
+  /// A short line about something that just failed, shown above the list.
+  @Published var notice: String?
 }
 
 /// The second brain: what the nightly review found, the things saved on purpose by day, the
@@ -91,6 +105,12 @@ struct BrainView: View {
           )
           if store.stale { staleStrip }
           if let undo = justDone { undoRow(undo) }
+          if let notice = store.notice {
+            Label(notice, systemImage: "exclamationmark.triangle")
+              .font(.footnote).foregroundStyle(Theme.Palette.warn)
+              .frame(maxWidth: .infinity, alignment: .leading)
+              .padding(.horizontal, 4)
+          }
           content
         }
         .padding(.horizontal, 16)
@@ -110,14 +130,21 @@ struct BrainView: View {
       }
       .sheet(item: $opened) { item in
         BrainDetail(item: item) {
-          if await store.forget(model.backend, item) {
-            await store.load(model.backend, search: search, everything: everything)
-            return true
-          }
-          return false
+          let forgotten = await store.forget(model.backend, item)
+          if forgotten { model.forgetLocally(item.allIDs) }
+          // Reload either way: after a failure part-way, the list shows what is really left.
+          await store.load(model.backend, search: search, everything: everything)
+          return forgotten
         }
       }
       .sensoryFeedback(.selection, trigger: showing)
+      .onChange(of: showing) { _, _ in justDone = nil }
+      // "Undo" is offered for a few seconds, then goes.
+      .task(id: justDone?.id) {
+        guard justDone != nil else { return }
+        try? await Task.sleep(nanoseconds: 6_000_000_000)
+        if !Task.isCancelled { justDone = nil }
+      }
     }
   }
 
@@ -391,8 +418,10 @@ struct BrainView: View {
     Button {
       // Ticking is a change on the PC, so it waits until the PC can be reached.
       guard !store.stale else { return }
-      justDone = reminder.done ? nil : reminder
-      Task { await store.setDone(model.backend, reminder, !reminder.done) }
+      Task {
+        let changed = await store.setDone(model.backend, reminder, !reminder.done)
+        justDone = changed && !reminder.done ? reminder : nil
+      }
     } label: {
       HStack(alignment: .top, spacing: 10) {
         Image(systemName: reminder.done ? "checkmark.square.fill" : "square")
@@ -423,7 +452,8 @@ struct BrainView: View {
 
   private func addReminder() {
     let text = newReminder.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !text.isEmpty else { return }
+    // While another command is being answered a new one would be dropped; keep the words.
+    guard !text.isEmpty, !model.busy else { return }
     newReminder = ""
     Task {
       await model.send("remind me \(text)", photo: false)
@@ -490,6 +520,7 @@ struct BrainDetail: View {
   let forget: () async -> Bool
   @State private var photo: UIImage?
   @State private var photoGone = false
+  @State private var photoFailed = false
   @State private var asking = false
   @State private var forgetting = false
   @State private var failed = false
@@ -505,6 +536,9 @@ struct BrainDetail: View {
                 .accessibilityLabel("The photo saved with this")
             } else if photoGone {
               Text("The photo is gone, but here\u{2019}s what I saved.")
+                .font(.footnote).foregroundStyle(Theme.Palette.text3)
+            } else if photoFailed {
+              Text("Couldn\u{2019}t load the photo right now.")
                 .font(.footnote).foregroundStyle(Theme.Palette.text3)
             } else {
               ProgressView().frame(maxWidth: .infinity, minHeight: 120)
@@ -555,10 +589,11 @@ struct BrainDetail: View {
       }
       .task {
         guard item.has_image, photo == nil else { return }
-        if let data = try? await model.backend?.captureImage(item.id), let image = UIImage(data: data) {
-          photo = image
-        } else {
-          photoGone = true
+        switch await ThumbCache.fetch(item.id, with: model.backend) {
+        case .photo(let data):
+          if let image = UIImage(data: data) { photo = image } else { photoGone = true }
+        case .gone: photoGone = true
+        case .failed: photoFailed = true
         }
       }
     }

@@ -57,7 +57,33 @@ enum LiveRules {
       let range = Range(found.range(at: 1), in: text)
     else { return nil }
     let place = String(text[range]).trimmingCharacters(in: CharacterSet(charactersIn: " .,'-"))
-    return place.isEmpty || notPlaces.contains(place.lowercased()) ? nil : place
+    return place.isEmpty || notPlaces.contains(place.lowercased()) || !isPlace(place) ? nil : place
+  }
+
+  static let leadingWords: Set<String> = ["the", "this", "a", "an", "next", "later", "my"]
+  static let notPlaceWords: Set<String> = [
+    "today", "tomorrow", "tonight", "now", "later", "morning", "afternoon", "evening", "night", "weekend",
+    "week", "month", "hour", "hours", "minute", "minutes", "day", "days", "bit", "while", "moment", "monday",
+    "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "work", "home", "school", "lunch",
+    "dinner", "breakfast", "few", "couple", "rest", "sure", "real", "me", "us",
+  ]
+
+  /// False for a time or an everyday spot standing where a place name could ("tomorrow",
+  /// "an hour", "the weekend", "work"). The same rule as `is_place` on the backend.
+  static func isPlace(_ words: String) -> Bool {
+    var rest = words.lowercased()
+      .components(separatedBy: CharacterSet.letters.union(CharacterSet(charactersIn: "'")).inverted)
+      .filter { !$0.isEmpty }
+    while let first = rest.first, leadingWords.contains(first) { rest.removeFirst() }
+    guard let first = rest.first else { return false }
+    return !notPlaceWords.contains(first)
+  }
+
+  /// A question that needs current information, as opposed to a command that only mentions
+  /// the weather or the time. `mode` is what the backend's keyword rules would pick, or nil
+  /// when no rule matches (or the rules are not downloaded yet).
+  static func isLiveQuestion(_ transcript: String, mode: String?) -> Bool {
+    kind(transcript) != nil && (mode ?? "live") == "live"
   }
 
   /// True if the question can only be answered with where the wearer is. A location is sent
@@ -244,20 +270,39 @@ final class CityLocation: NSObject, CLLocationManagerDelegate {
     manager.desiredAccuracy = kCLLocationAccuracyKilometer
     let status = manager.authorizationStatus
     if status == .denied || status == .restricted { return nil }
-    let timeout = Task { [weak self] in
-      try? await Task.sleep(nanoseconds: 4_000_000_000)
-      self?.finish(nil)
-    }
-    defer { timeout.cancel() }
     return await withCheckedContinuation { continuation in
       waiting = continuation
-      if status == .notDetermined { manager.requestWhenInUseAuthorization() } else { manager.requestLocation() }
+      if status == .notDetermined {
+        // The first time, iOS asks. The wearer gets time to read and answer; the few seconds
+        // allowed for a fix start only once they have said yes.
+        manager.requestWhenInUseAuthorization()
+        giveUp(after: Self.promptSeconds)
+      } else {
+        manager.requestLocation()
+        giveUp(after: Self.fixSeconds)
+      }
+    }
+  }
+
+  static let fixSeconds = 4.0
+  static let promptSeconds = 30.0
+  private var timeout: Task<Void, Never>?
+
+  private func giveUp(after seconds: Double) {
+    timeout?.cancel()
+    timeout = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+      guard !Task.isCancelled else { return }
+      self?.finish(nil)
     }
   }
 
   private func finish(_ place: CLLocation?) {
     guard let continuation = waiting else { return }
     waiting = nil
+    timeout?.cancel()
+    // Ends a request that is still open, so its late answer cannot end the next question's.
+    if place == nil { manager.stopUpdatingLocation() }
     continuation.resume(
       returning: place.map {
         (LiveRules.rounded($0.coordinate.latitude), LiveRules.rounded($0.coordinate.longitude))
@@ -269,7 +314,9 @@ final class CityLocation: NSObject, CLLocationManagerDelegate {
     Task { @MainActor in
       guard self.waiting != nil else { return }
       switch status {
-      case .authorizedWhenInUse, .authorizedAlways: self.manager.requestLocation()
+      case .authorizedWhenInUse, .authorizedAlways:
+        self.manager.requestLocation()
+        self.giveUp(after: Self.fixSeconds)
       case .denied, .restricted: self.finish(nil)
       default: break
       }
