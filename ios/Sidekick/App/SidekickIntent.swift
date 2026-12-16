@@ -37,6 +37,23 @@ struct SidekickActionIntent: AppIntent {
   }
 }
 
+/// "Start Sidekick listening" for the Action Button or a Shortcut, without unlocking the
+/// phone: iOS lets this kind of intent start the microphone from the background (iOS 18 and
+/// later). It does something only while pocket mode's switch is on.
+/// https://developer.apple.com/documentation/appintents/audiorecordingintent
+@available(iOS 18.0, *)
+struct SidekickListenIntent: AudioRecordingIntent {
+  static var title: LocalizedStringResource = "Start Sidekick listening"
+  static var description = IntentDescription("Starts pocket mode's listening without opening Sidekick.")
+  static var openAppWhenRun = false
+
+  @MainActor
+  func perform() async throws -> some IntentResult {
+    AppModel.shared.pocketWake()
+    return .result()
+  }
+}
+
 struct SidekickShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(

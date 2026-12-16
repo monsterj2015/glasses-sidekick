@@ -1,9 +1,30 @@
 import MWDATCore
 import SwiftUI
 
+/// Two things only an app delegate is told: that iOS launched the app (possibly in the
+/// background, with no screen), and that a background upload has finished.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+  func application(
+    _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+  ) -> Bool {
+    // Creating the model starts pocket mode again if its switch is on.
+    _ = AppModel.shared
+    return true
+  }
+
+  func application(
+    _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
+    completionHandler: @escaping () -> Void
+  ) {
+    guard identifier == PocketUploader.identifier else { return completionHandler() }
+    PocketUploader.shared.adopt(completionHandler)
+  }
+}
+
 @main
 struct SidekickApp: App {
-  @StateObject private var model = AppModel()
+  @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+  @StateObject private var model = AppModel.shared
   @Environment(\.scenePhase) private var scenePhase
 
   var body: some Scene {

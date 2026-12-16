@@ -23,6 +23,11 @@ struct ControlsView: View {
           .accessibilityIdentifier("flag_action")
         Toggle("Camera on (for hand signs)", isOn: $model.flags.cameraOn)
           .accessibilityIdentifier("flag_camera")
+        Toggle("Pocket mode (phone locked)", isOn: $model.flags.pocketMode)
+          .accessibilityIdentifier("flag_pocket")
+        if model.flags.pocketMode {
+          LabeledContent("Pocket mode", value: model.pocketText).accessibilityIdentifier("pocket_state")
+        }
         LabeledContent("Buttons and touchpad", value: controls.inputsText)
         LabeledContent("Head movement", value: controls.motionText)
         LabeledContent("Last input", value: controls.lastGesture)
@@ -30,7 +35,7 @@ struct ControlsView: View {
       } header: {
         Text("Experimental features")
       } footer: {
-        Text("All of these are off until you turn them on. Camera on lets you start the camera yourself so hand signs are read for a short while: by a capture-button press, the Action Button, a chip on the main screen or the words \"camera on\"; the same again, \"camera off\" or an open palm ends it, and it ends by itself when no sign is seen. The glasses' capture light is on throughout, and no frame is kept. The first two also need Inputs and Motion switched on for Sidekick in Meta's Developer Center. For the Action Button, choose Sidekick under iPhone Settings > Action Button > Shortcut.")
+        Text("All of these are off until you turn them on. Pocket mode keeps the microphone on to listen for \"Sidekick\" with the phone locked; speech becomes text on this phone and audio is never saved or sent. Under 20% battery it keeps the wake word only. Camera on lets you start the camera yourself so hand signs are read for a short while: by a capture-button press, the Action Button, a chip on the main screen or the words \"camera on\"; the same again, \"camera off\" or an open palm ends it, and it ends by itself when no sign is seen. The glasses' capture light is on throughout, and no frame is kept. The first two also need Inputs and Motion switched on for Sidekick in Meta's Developer Center. For the Action Button, choose Sidekick under iPhone Settings > Action Button > Shortcut.")
       }
 
       if let bundle = model.controlsBundle {

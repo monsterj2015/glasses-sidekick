@@ -96,9 +96,7 @@ final class Speaker {
   }
 
   private func activate() {
-    let session = AVAudioSession.sharedInstance()
-    try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .duckOthers])
-    try? session.setActive(true)
+    try? AudioRoute.apply(mode: .default)
   }
 
   func stop() {
@@ -286,9 +284,7 @@ final class PushToTalk: ObservableObject {
       throw TalkError.unavailable
     }
 
-    let session = AVAudioSession.sharedInstance()
-    try session.setCategory(.playAndRecord, mode: .measurement, options: [.defaultToSpeaker, .duckOthers])
-    try session.setActive(true)
+    try AudioRoute.apply(mode: .measurement)
 
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true

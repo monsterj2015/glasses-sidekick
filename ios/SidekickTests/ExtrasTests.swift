@@ -418,6 +418,55 @@ final class ExtrasTests: XCTestCase {
     XCTAssertEqual(CameraOnRules.seconds(mapping.camera_seconds), 30)
   }
 
+  // MARK: - Pocket mode
+
+  func testPocketModeIsAFlagThatIsOffByDefault() {
+    let store = UserDefaults(suiteName: "flags-\(UUID().uuidString)")!
+    XCTAssertFalse(FeatureFlags.load(from: store).pocketMode)
+    XCTAssertTrue(FeatureFlags.load(from: store, launch: "pocketMode").pocketMode)
+  }
+
+  func testOnlyWordsAfterTheWakeWordAreACommand() {
+    XCTAssertNil(PocketRules.command(in: "so I told her the price was too high"))
+    XCTAssertEqual(PocketRules.command(in: "Sidekick"), "")
+    XCTAssertEqual(PocketRules.command(in: "Sidekick, where are my keys?"), "where are my keys")
+    XCTAssertEqual(PocketRules.command(in: "blah blah hey sidekick log this receipt"), "log this receipt")
+    XCTAssertEqual(PocketRules.command(in: "Side kick what is this"), "what is this")
+    // What was said before the wake word is dropped, and the last wake word wins.
+    XCTAssertEqual(PocketRules.command(in: "sidekick never mind. Sidekick camera on"), "camera on")
+    XCTAssertNil(PocketRules.command(in: "my sidekicking days are over"))
+  }
+
+  func testUnderTwentyPercentOnlyTheWakeWordIsKept() {
+    XCTAssertFalse(PocketRules.wakeWordOnly(battery: 0.5, already: false))
+    XCTAssertTrue(PocketRules.wakeWordOnly(battery: 0.19, already: false))
+    // It stays that way until the battery is clearly above the line again.
+    XCTAssertTrue(PocketRules.wakeWordOnly(battery: 0.22, already: true))
+    XCTAssertFalse(PocketRules.wakeWordOnly(battery: 0.26, already: true))
+    XCTAssertFalse(PocketRules.wakeWordOnly(battery: -1, already: false))
+  }
+
+  func testBatteryDrainIsPerHourAndNeedsTenMinutes() {
+    XCTAssertNil(PocketRules.drainPerHour(from: 0.80, to: 0.79, seconds: 300))
+    XCTAssertNil(PocketRules.drainPerHour(from: -1, to: 0.79, seconds: 3600))
+    XCTAssertEqual(PocketRules.drainPerHour(from: 0.80, to: 0.77, seconds: 1800) ?? 0, 6, accuracy: 0.01)
+  }
+
+  func testALongGapBetweenUpkeepRunsMeansTheAppWasSuspended() {
+    XCTAssertFalse(PocketRules.wasSuspended(gap: 6))
+    XCTAssertTrue(PocketRules.wasSuspended(gap: 90))
+  }
+
+  func testTheAppDeclaresBluetoothClassicForTheGlasses() {
+    let info = Bundle.main.infoDictionary ?? [:]
+    let modes = info["UIBackgroundModes"] as? [String] ?? []
+    for mode in ["audio", "bluetooth-central", "bluetooth-peripheral", "external-accessory"] {
+      XCTAssertTrue(modes.contains(mode), mode)
+    }
+    XCTAssertEqual(info["UISupportedExternalAccessoryProtocols"] as? [String], ["com.meta.ar.wearable"])
+    XCTAssertFalse((info["NSBluetoothAlwaysUsageDescription"] as? String ?? "").isEmpty)
+  }
+
   // MARK: - Replies
 
   func testAReplyCarriesItsRouteAndLanguage() throws {

@@ -142,6 +142,22 @@ Where Sidekick is deliberately different:
 
 Also noted there: a report of the DAT SDK leaking roughly 4 MB a minute during a session on Gen 2 glasses (Meta's issue tracker, number 324). Unverified here; watch memory during the Dec 25 pocket test.
 
+### Phone locked in a pocket: what Meta has said (checked 2026-12-15)
+
+Sources: the DAT 1.1 docs, and three threads in `meta/meta-wearables-dat-ios`. The replies quoted are from accounts that write as Meta staff (`metadavithom`, `alexsinkmeta`); GitHub does not mark them as members of the organisation, so that is taken from the content of their answers.
+
+| Question | Answer | Source |
+|---|---|---|
+| Does a stream continue with the phone locked? | Yes: "The SDK does support streaming whilst the phone is locked". Frames keep arriving; the app must have "the right background modes" or iOS closes it. | [Discussion 13](https://github.com/meta/meta-wearables-dat-ios/discussions/13) (Dec 2025, SDK 0.2) |
+| Which background modes? | The 1.1 guide lists only `bluetooth-central`. The staff answer in issue 276 gives `processing`, `bluetooth-central`, `audio`, `bluetooth-peripheral`, `external-accessory`. | [iOS guide](https://wearables.developer.meta.com/docs/develop/dat/build-integration-ios), [issue 276](https://github.com/meta/meta-wearables-dat-ios/issues/276) |
+| Can the camera stream without the Hotspot entitlement? | Yes, over Bluetooth Classic: add `external-accessory` to `UIBackgroundModes` and `com.meta.ar.wearable` to `UISupportedExternalAccessoryProtocols`. "That path doesn't need any paid capabilities." When both links are declared the SDK picks Classic. Lower frame rate and resolution. Development only: the accessory protocol needs MFi for the App Store. | Issue 276 (Oct 2026), [issue 376](https://github.com/meta/meta-wearables-dat-ios/issues/376) (Nov and Dec 2026) |
+| Has anyone seen Classic work? | One developer, on SDK 1.0.1 with a paid team: ten minutes of streaming with the phone staying on its own Wi-Fi. Nobody in these threads reports it on 1.1.1 or under free signing. | Issue 376 |
+| Is Classic in the 1.1 docs? | No. The guide describes Bluetooth LE plus Wi-Fi only. The search of the docs returns nothing for the accessory protocol. | Doc search |
+| Does the SDK restore its Bluetooth session after iOS ends the app? | Nothing in the docs or these threads. On iOS a capability is not restarted for you after a disconnect ("On iOS, reattach once you have a started session"). | [Motion guide](https://wearables.developer.meta.com/docs/develop/dat/motion) |
+| "Hey Meta, start Sidekick" | Launches or foregrounds the app, or cold-launches it. Whether iOS lets that happen on a locked phone is not stated. | [Voice invocations](https://wearables.developer.meta.com/docs/develop/dat/voice-invocations) |
+| Microphone | HFP, `.playAndRecord` with `.allowBluetoothHFP`; the route must be settled before a camera stream starts. | [Microphones and speakers](https://wearables.developer.meta.com/docs/develop/dat/microphones-and-speakers) |
+
+`processing` is left out of Sidekick's Info.plist: it is for scheduled background tasks, which Sidekick does not use.
 ## 7. Audio Streaming (in-stream audio)
 
 Same doc, section "Capture audio while streaming from the camera". Experimental.

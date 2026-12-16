@@ -23,26 +23,20 @@
 
 **1. Signing: free signing cannot carry the entitlement Meta's guide requires for camera streaming.**
 
-**Decided 2026-12-15 (evening): option A.** Stay on the free Apple ID. On Dec 25 you run the real-glasses photo test with the ordinary build; the $99 programme is discussed only if no photo arrives. Everything that does not depend on camera streaming keeps being built, and CI keeps producing `Sidekick-entitled.ipa` for the Sideloadly log trial.
+**Updated 2026-12-15 (night): Bluetooth Classic is now the default camera link, so the free Apple ID should be enough.** Still option A (free Apple ID), but for a better reason than "try it and see".
 
-- Meta's iOS guide says camera streaming runs over a Wi-Fi network the glasses host, and that the app needs Apple's Hotspot Configuration capability to join it. The entitlements file is now in the repo (`ios/Sidekick.entitlements`).
-- Apple's own table of capabilities lists "Hotspot" for the paid programmes only. The column for a free Apple ID is empty for it. I read this from Apple's page on 2026-12-15: https://developer.apple.com/help/account/reference/supported-capabilities-ios/
-- So with a free Apple ID, Sideloadly will have to drop that entitlement or fail. I can't run Sideloadly, so the last step of proof is yours: sideload `Sidekick-entitled.ipa` (steps under "Waiting on Collan") and send me what its log says.
-- What is not known: whether a photo from real glasses works without it. Meta's streaming page talks about Bluetooth, the integration page about Wi-Fi, and they do not agree. Only real glasses can settle it.
+- What changed: Meta's replies in the SDK's GitHub issues 276 and 376 say that an app which declares Bluetooth Classic (the `external-accessory` background mode and the `com.meta.ar.wearable` accessory protocol) streams the camera over Classic, and that "that path doesn't need any paid capabilities". Both are plain Info.plist keys, not entitlements. One developer confirmed streaming over Classic on SDK 1.0.1.
+- What I did: the ordinary build (`Sidekick-unsigned.ipa`) now declares Classic. `Sidekick-entitled.ipa` is built without those keys and asks for the Hotspot entitlement: it is the Wi-Fi build, only useful with a paid team.
+- What is not proven: nobody in those threads ran Classic on SDK 1.1.1 or under free signing, and the 1.1 docs do not mention it. The cost is a lower frame rate and resolution than Wi-Fi. The Dec 25 photo test decides it.
+- If the photo test fails on Classic: then the $99 Apple Developer Program and the Wi-Fi build are the remaining route (option B below). The Sideloadly log test for the entitled build is no longer needed first; skip it unless we get there.
+- Free signing and the new keys: background modes and the accessory protocol are Info.plist keys, which a free Apple ID signs like any other. I could not re-read the cells of Apple's capability table this session (the page loads without them), so treat "free signing allows these" as my understanding plus Meta's statement, to be confirmed by the sideload itself: if Sideloadly installs the build and the app launches, it was allowed.
 
-Your options:
+| Option | Cost | What you get |
+|---|---|---|
+| A. Free Apple ID, Bluetooth Classic (current) | $0 | Camera over Classic at a lower quality, a 7-day signature, 3 apps. |
+| B. Apple Developer Program | $99 a year | Wi-Fi streaming at full quality, apps that last a year, and the Hotspot capability. |
 
-| Option | Cost | What you get | Risk |
-|---|---|---|---|
-| A. Try it free first | $0 | On Dec 25, run the real-glasses photo test with the ordinary build. If a photo arrives, the entitlement is not needed for what Sidekick does | It may simply not work, and then a day is lost finding out |
-| B. Apple Developer Program | $99 a year | The Hotspot capability, apps that last a year instead of 7 days, no limit of 3 apps and 10 App IDs a week, and the Lock Screen widget signs without trouble | Money. I have not signed with a paid account through Sideloadly from Windows, so that path is still unproven until you try it |
-| C. Stay free and avoid streaming | $0 | Photos from the phone camera, or from the glasses' standalone photo capture if that works over Bluetooth (unknown) | Loses hands-free photos if standalone capture also needs Wi-Fi |
-
-My suggestion: A first, because it costs nothing and takes five minutes on Dec 25, then B if the photo does not arrive. I have stopped glasses work that depends on streaming until you choose. The controls clean-up you asked for in the same message (item 7) is done, since it removes things rather than adding them.
-
-**2. Saved audio: decided, text only.** Done: see "Current state".
-
-**3. Hand signs after the gesture window.** With the window gone, a sign can only be seen during the second or two the camera is on for a photo. That leaves them useful for "stop" and volume and little else. If that is too little, the honest alternatives are to drop hand signs, or to bring back a deliberate "camera on" action (capture LED on) that you start yourself.
+**3. Hand signs: decided 2026-12-15 (night), a deliberate "camera on" that you start.** Built behind its own switch (Settings > Controls > "Camera on (for hand signs)"). See "Camera on" under Done.
 
 ## Waiting on Collan
 
@@ -64,13 +58,36 @@ The entitlement trial (five minutes, no glasses needed):
 4. Press Start. Copy the whole log and send it to me, whether it works or not. I am looking for any line with "entitlement", "HotspotConfiguration", "capability" or "provisioning profile", and for the final line (installed, or an error code).
 5. Whatever happens, put the ordinary `Sidekick-unsigned.ipa` back on the phone afterwards. It is the one to use.
 
-**Dec 25, first test: phone locked in a pocket.** Everything else about real glasses depends on this, so it comes before any other glasses test.
+**Dec 25, first test: the pocket test.** Everything else about real glasses depends on this, so it comes first. Use the ordinary `Sidekick-unsigned.ipa`.
 
-1. Start `sidekick serve` on the PC and `sidekick logs --follow` in a second window.
-2. Open Sidekick, check Status says the backend is reachable, then lock the phone and put it in your pocket.
-3. Wait two minutes. In the log you should see `background` once and then `background_alive` every 30 seconds. If those lines stop, iOS has suspended the app, and the time of the last one says how long it lasted.
-4. Still locked: trigger a command the way you would in real use (capture button, with the "Capture button and touchpad" switch on). A `command start` line while `background_alive` is still ticking means it works from the pocket.
-5. Unlock. `foreground` shows how long the app was away and what the glasses session did meanwhile. Send me the log either way.
+Set up, once:
+
+1. PC: `.venv\Scripts\python -m sidekick serve` in one window, `.venv\Scripts\python -m sidekick logs --follow` in a second.
+2. Phone, Sidekick > Settings > Controls: turn on **Capture button and touchpad** and **Pocket mode (phone locked)**. Allow the microphone, speech recognition and notifications when asked. Photo from: **Glasses**.
+3. Status tab, "Pocket mode": State should say **Listening**, and Microphone should name the glasses with "(glasses, hands-free)". If it says "not the glasses", note it and carry on: the phone's own microphone is being used.
+4. Phone unplugged, glasses on. Lock the phone and put it in your pocket. Note the time and the phone's battery level.
+
+Then, without unlocking, at **1 minute**, **10 minutes** and **30 minutes** after locking, do all three and note what happens each time:
+
+- **Voice:** say "Sidekick, what time is it". Expect a short tone after "Sidekick" and a spoken answer.
+- **Button:** short-press the capture button. Expect "What is this?" to be answered about what you are looking at.
+- **Photo:** say "Sidekick, log this receipt" while looking at a receipt. Expect "saved" with the shop and total.
+
+Afterwards:
+
+5. Look at the Lock Screen before unlocking: is there a "Sidekick: Listening" card or notification?
+6. Turn the glasses off for ten seconds and on again (still locked). Within about half a minute you should hear "Sidekick is back".
+7. Unlock. Status tab: write down "Finished while locked", "Came back after a drop" and "Phone battery use". Send me those, the battery level now, and the log window's contents.
+
+What the log tells me: `pocket started`, `wake_command`, `command reply`, any `was_suspended` (iOS stopped the app, and for how long), `listen_failed` or `microphone_lost` (and why), `back`, and `pocket battery` every ten minutes with the percent per hour.
+
+Also to try that day, each a real-glasses check I cannot make from here:
+
+- "Hey Meta, start Sidekick" with the phone locked (needs Voice Invocation switched on in the Developer Center). Does Sidekick's tone play, and does the next thing you say get answered?
+- Action Button: iPhone Settings > Action Button > Shortcut > "Start Sidekick listening" (iOS 18 or later). Press it with the phone locked.
+- Swipe Sidekick away in the app switcher, lock the phone, and try the capture button, then the Action Button shortcut. This shows whether anything can bring it back after it is killed.
+- Camera on with hand signs while locked, and a head nod or shake after a question.
+- Whether the first camera stream works at all over Bluetooth Classic under free signing, and what the photo looks like.
 
 Silent controls, to test on real glasses and with real hands (each has its own switch in Settings > Controls):
 
@@ -79,7 +96,7 @@ Silent controls, to test on real glasses and with real hands (each has its own s
 - Touchpad: a single tap pauses the glasses' session. Check that Sidekick says so, does **not** resume it by itself (wait a minute), and that a second tap, or Resume on the Status tab, brings it back. Check that a double tap stops Sidekick talking. Try all four swipes and watch the log for `swipe_seen`: it shows whether swipes reach the app at all.
 - Nod and shake: use "Learn from my nod" and "Learn from my head shake" first (Meta's known issue turns the axes by 90 degrees). Then say whether a normal nod is caught and whether walking sets it off.
 - Hand signs: go through "Try it" for each sign with the phone camera and note which are recognised, and which are confused (one finger up against pointing is the likely one). Then try them through the glasses: the low-resolution stream may be too coarse.
-- Hand signs are only looked for while the camera is already on for a photo. Say whether "open palm = stop" during a photo is of any use to you (see "Decisions for you", point 3).
+- Camera on with real glasses: that a capture-button short press starts and stops it, that signs are read through the glasses' camera at the low resolution (and from how far), how warm the glasses get, and the real battery cost. For the last one: note the glasses' battery in the Meta AI app, run camera on ten times for 30 seconds each, and note it again; I replace the guess in Settings with that number. Also whether the glasses report their own low battery or heat to the app (today only the phone's are checked, plus the stream ending).
 - Put-on brief: take the glasses off and on, and check one brief is spoken and a second one within 4 hours is not.
 - Action Button: iPhone Settings > Action Button > Shortcut > "Trigger Sidekick". Needs an iPhone that has the button, and it is unknown whether a Sideloadly-signed app's shortcut shows up there.
 - Battery: silent controls keep a glasses session open the whole time. How fast does that drain the glasses?
@@ -119,6 +136,32 @@ Ideas from VisionClaude and RayBanClaude, no code copied; both are credited in t
 | Direct mode | Direct mode | With the PC unreachable, the phone asks Claude itself with its own key. Questions only, nothing saved, own daily limit (10 cents to start). The app explains the trade-off before it turns on | unit tests of the request, the reply and the limit. No real call has been made |
 
 The trade-off of direct mode, as the app shows it before the switch turns on: an API key sits on the phone, so anyone who can unlock the phone can spend on it (use a separate key with a low limit set in the Anthropic Console, never the PC's key); the phone talks to Anthropic over the internet instead of to your PC over Tailscale; and those answers are outside the PC's budget, dashboard, memory and "forget that". Faces are still blurred first and audio is never sent.
+
+**Pocket mode (2026-12-15, night).** Behind the switch "Pocket mode (phone locked)" in Settings > Controls, off by default. Built blind: none of it has run on an iPhone.
+
+- Info.plist: `external-accessory` added to the background modes (audio, bluetooth-central and bluetooth-peripheral were already there), and `UISupportedExternalAccessoryProtocols` with `com.meta.ar.wearable`. These apply to the build whether the switch is on or not; the switch controls everything below.
+- Listening: one audio session kept open, routed to the glasses' hands-free microphone when connected. Apple's on-device recogniser hears it; only words after "Sidekick" become a command. No audio is kept. Muted while Sidekick speaks.
+- Push-to-talk from the glasses' button uses the same microphone in pocket mode, so it works locked.
+- Each command holds a background task. A photo sent while the app is off the screen goes through a background upload, after being saved in the offline queue.
+- Upkeep every 5 seconds: microphone restarted after an interruption or route change; buttons, touchpad and head movement attached again after a drop; a suspension is noticed and logged; "Sidekick is back" is said once on recovery.
+- Lock Screen: a Live Activity "Sidekick: Listening / Paused", or a notification when Live Activities are unavailable.
+- Ways back in: "Hey Meta, start Sidekick" (Voice Invocations stream, answered once, then listens for one command) and a "Start Sidekick listening" intent for the Action Button (iOS 18+).
+- Battery: percent per hour logged every ten minutes and shown on the Status tab; under 20% only the wake word is kept.
+- Status tab has a "Pocket mode" section: state, microphone route, Lock Screen method, Hey Meta, battery use, commands finished while locked, times it came back.
+- Tested: unit tests for the wake-word rule, battery rules, suspension rule and the Info.plist keys; one simulator test that sends the app to the background, presses the mock glasses' capture button and checks the command was finished there.
+- Not built, and why: **state restoration of the Bluetooth session**. The SDK owns the Bluetooth connection and neither its docs nor its issues offer restoration, so after iOS ends the app nothing in Sidekick is woken by the glasses. The ways back in are the two above, or opening the app.
+
+**Camera on (2026-12-15, night).** Your decision on hand signs, built behind the switch "Camera on (for hand signs)" in Settings > Controls, off by default.
+
+- Start it with the camera chip on the main screen, the words "camera on" (typed or spoken), or any input you give the new action "Camera on or off (for hand signs)" in the Controls editor. The first time you turn the switch on, a short press of the capture button is given that action (if it still had its factory setting); assign the Action Button the same way in the editor.
+- Stop it with the same input, "camera off", the button on the main screen, or an open palm while Sidekick is idle. While Sidekick is answering, an open palm keeps what the mapping gives it (stop talking by default).
+- While on: a red "Camera on for hand signs" row with the seconds left, an earcon for on and another for off, and the glasses' capture light as for any capture. Signs count again and again, with a 1.5 second rest after each, and each one restarts the countdown. A photo taken meanwhile leaves it running.
+- It ends by itself after 30 seconds with no sign (10 to 120, set in Controls or on the dashboard), and at once if the phone's battery is under 15%, the phone is in Low Power Mode or reports heat, the glasses stop the stream, or you use privacy pause.
+- Frames are read on the phone and dropped. With the phone as the camera, a sign that asks for a photo uses the frame it was seen in; that photo is face-blurred and sent like any other.
+- The stream was already at the lowest resolution the glasses offer; that is unchanged.
+- The warning that limited hand signs to "stop" and volume is gone from the app, the dashboard and SPEC.
+- Battery cost in Settings: shown as a guess with its assumption spelled out (streaming empties the glasses in about an hour, so 30 seconds is about 0.8%). Meta publishes no figure. It needs measuring on real glasses.
+- Tested: backend tests for the action and the timing; unit tests for the spoken command, the limits, the low-battery and heat rules; one simulator UI test on mock glasses (start, receipt photo while on, stop) and one that it is absent when off. Not tested: a real hand in front of any camera in CI.
 
 Not verified, and said plainly:
 
@@ -315,7 +358,8 @@ On the PC, before starting: add `SIDEKICK_TRANSLATOR=1` and `SIDEKICK_COST_ROUTI
 7. **Interrupt.** Type `tell me about the history of the bicycle`, Send. While it is talking tap **Stop and listen**: speech stops at once, the listening tick plays, and what you say next is sent.
 8. **A phone action.** Type `set a timer for 1 minute`, Send. Allow notifications. Expect "Timer set for 1 minute." with route "On the phone", and a notification a minute later. Then type `call 555 0100`: expect a "Waiting for your tap" row and no call until you tap it (tap Cancel).
 9. **Offline queue (still open from Phase 2).** Stop `serve` on the PC. Type `log this receipt`, Send: it says it can't reach the backend and shows "1 waiting to send". Start `serve` again: within 30 seconds it goes through.
-10. **Optional, if you turned them on.** Translator: type `how do you say thank you in Spanish`. Offline copy: turn on "Offline copy on this phone", run `remember my keys are in the blue bowl`, wait for the note under the switch to say "Updated", stop `serve`, ask `where are my keys`: the answer comes from the phone and says so.
+10. **Camera on.** Settings > Controls: turn on "Camera on (for hand signs)". Set Photo from to **Phone camera**. On the main screen tap the **Camera on** chip: expect a rising two-note sound and a red "Camera on for hand signs" row counting down from 30. Hold a thumbs up in front of the phone's back camera for a second: expect its sound, "speech volume" going up in Settings > Controls, and the countdown starting again. Show an open palm: a falling two-note sound and the row goes. Tap the chip again and wait 30 seconds without a sign: it turns itself off. Then type `camera on` and `camera off`. With **Mock glasses** as the source the chip also works, but there is no hand in the mock's video to read.
+11. **Optional, if you turned them on.** Translator: type `how do you say thank you in Spanish`. Offline copy: turn on "Offline copy on this phone", run `remember my keys are in the blue bowl`, wait for the note under the switch to say "Updated", stop `serve`, ask `where are my keys`: the answer comes from the phone and says so.
 
 Tell me which steps failed and what the screen said. `.venv\Scripts\python -m sidekick logs --follow` on the PC shows what the app did.
 
@@ -440,7 +484,7 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 - **Silent controls have only been run on a simulator.** The capture-button path is proven end to end with mock glasses. Hand signs, head gestures, the put-on brief, the Action Button and haptics compile and their logic is unit tested, but none has been seen working on a phone or on glasses.
 - **Hand-sign rules are simple geometry and will misfire.** One finger up against pointing is the weak spot: from the glasses' point of view a finger pointing at something often also points up. Pointing is decided by direction and by how short the finger looks. Expect to tune this after "Try it".
 - **"Save that" has no words to save yet on the phone.** The 2-minute buffer and the on-device transcript are still to build; they need the phone. No audio will ever be stored.
-- **Hand signs are nearly unused after the review.** They are read only while the camera is already on for a photo, which is a second or two. Whether a sign held for half a second is ever caught in that time is untested.
+- **Hand signs outside camera on are still rare.** During an ordinary photo the camera is on for a second or two; camera on (a flag) is the way to use signs on purpose. Reading signs in camera on is tested on mock glasses only as far as starting, staying on through a photo and stopping; no real hand has been in front of a real pair of glasses.
 - **Photo to memory uses the stream's photo**, not the standalone high-quality capture, which arrives with Phase 3.
 - **Silent mode's two buzzes mean "error or nothing saved".** A reply has no general yes/no flag, so a spoken "no" answer still gets one buzz.
 - **Earcons may be silent when the phone's ring switch is off**, until Sidekick has spoken once in that session.
@@ -472,6 +516,23 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-15 (night), pocket mode, my choices:
+  - Bluetooth Classic is declared in the ordinary build for everyone, because Info.plist keys cannot sit behind a runtime switch. The Wi-Fi path lives on as the entitled build.
+  - `processing` (in Meta's list of background modes) is left out: Sidekick schedules no background tasks.
+  - The wake word uses Apple's on-device recogniser, not the Silero and wake-word models SPEC describes for Phase 4. It is the smallest thing that works and keeps every audio rule; Phase 4 can replace it.
+  - No rolling two-minute audio buffer is kept in pocket mode: audio goes to the recogniser and is gone. That is stricter than SPEC allows, not looser.
+  - The background upload is used for commands with a photo sent while the app is off the screen. Text-only commands and anything sent with the app in front keep the sentence-by-sentence stream, which is faster.
+  - "Wake-word-only" under 20% also lets go of the capture button and touchpad, as the words say. Tell me if you would rather keep the button.
+  - With pocket mode on, replies play through the glasses (hands-free quality) when they are connected, and through the phone speaker otherwise.
+  - While Sidekick is speaking it does not listen, so "Sidekick, stop" by voice does not interrupt a reply; the double tap and the interrupt button do.
+- 2026-12-15 (night), camera on, my choices:
+  - "Capture-button short press (default)" is done by assigning it the first time you turn the switch on, not by changing the factory mapping. With the switch off, a short press still asks "what is this?", so the app behaves as before.
+  - The quick-mode chip is a dedicated camera chip that shows whenever the switch is on, even with the other chips off, and doubles as an on/off indicator. The five standard chips are unchanged.
+  - An open palm turns the camera off only while Sidekick is idle. While it is answering, the open palm keeps its mapped action, so "stop talking" still works and the mapping stays context-sensitive as you asked.
+  - "Low battery" means the phone's battery under 15% or Low Power Mode; "thermal warning" means the phone reports serious or critical heat. The glasses' own battery and heat reach the app only as the stream ending, which also turns camera on off. Whether DAT reports them earlier is a real-glasses check.
+  - Turning the switch on also reads hand signs while camera on runs, even if the separate "Hand signs" switch (signs during ordinary photos) is off.
+  - A sign that is still being held counts again after its rest, so a held thumbs up keeps raising the volume about every two seconds.
+  - The battery figure is a labelled guess, because I have no measured number and will not invent one.
 - 2026-12-15 (evening), new features, my choices:
   - Translator and cost-ordered routing are switched in the PC's `.env`, not in the app, because the backend decides them. The app's New features screen shows whether each is on.
   - During a "translate what I say" session everything said is translated, even if it sounds like a command. Only "stop translating" and the forget commands get through. It ends by itself after ten quiet minutes.

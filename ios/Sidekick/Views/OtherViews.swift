@@ -81,6 +81,17 @@ struct StatusView: View {
         Section("Last error") {
           Text(model.lastError ?? glasses.lastError ?? "none")
         }
+        if model.flags.pocketMode {
+          Section("Pocket mode") {
+            row("State", model.pocketText, id: "pocket_status")
+            row("Microphone", model.pocketRoute)
+            row("Lock Screen", model.pocketLockScreen)
+            row("Hey Meta", model.invocations.text)
+            row("Phone battery use", model.pocketDrain)
+            Text("Finished while locked: \(model.pocketDone)")
+            Text("Came back after a drop: \(model.pocketReturns)")
+          }
+        }
         Section("App") {
           row("Build", AppModel.build, id: "status_build")
           row("Signature", SigningInfo.daysLeft().map { "\($0) days left" } ?? "no profile (simulator)")

@@ -200,6 +200,27 @@ struct BackendClient {
     return try JSONDecoder().decode(CommandReply.self, from: data)
   }
 
+  /// POST /v1/command through a background upload, for a photo sent while the phone is locked:
+  /// iOS finishes it even if it suspends the app. The reply arrives whole, not by sentence.
+  func sendCommandInBackground(_ command: PendingCommand, jpeg: Data?, voice: String? = nil) async throws -> CommandReply {
+    let req = commandRequest("v1/command", command, jpeg: jpeg, voice: voice)
+    let data: Data
+    let code: Int
+    do {
+      (data, code) = try await PocketUploader.shared.upload(req, body: req.httpBody ?? Data())
+    } catch {
+      throw BackendError.unreachable(error.localizedDescription)
+    }
+    switch code {
+    case 200..<300: return try JSONDecoder().decode(CommandReply.self, from: data)
+    case 401: throw BackendError.badToken
+    case 400..<500:
+      throw BackendError.rejected(code, String(data: data.prefix(300), encoding: .utf8) ?? "")
+    case 0: throw BackendError.unreachable("No answer from the backend.")
+    default: throw BackendError.server(code)
+    }
+  }
+
   /// POST /v1/command/stream: the same command, but each sentence of the spoken reply is
   /// handed to `onSentence` as soon as the backend has it, before the reply is complete.
   /// The same id rule applies, so a retry after a broken connection runs nothing twice.

@@ -134,12 +134,14 @@ struct FeatureFlags: Equatable {
   var handSigns = false
   /// "Camera on": the wearer can start the camera so hand signs are read for a while.
   var cameraOn = false
+  /// Pocket mode: keep working with the phone locked (wake word, background upload, upkeep).
+  var pocketMode = false
   /// A spoken brief when the glasses are put on.
   var wearBrief = false
   /// The iPhone's Action Button, through an App Intent.
   var actionButton = false
 
-  static let names = ["inputs", "headGestures", "handSigns", "wearBrief", "actionButton", "cameraOn"]
+  static let names = ["inputs", "headGestures", "handSigns", "wearBrief", "actionButton", "cameraOn", "pocketMode"]
 
   private init(on: (String) -> Bool) {
     inputs = on("inputs")
@@ -148,11 +150,13 @@ struct FeatureFlags: Equatable {
     wearBrief = on("wearBrief")
     actionButton = on("actionButton")
     cameraOn = on("cameraOn")
+    pocketMode = on("pocketMode")
   }
 
   init(
     inputs: Bool = false, headGestures: Bool = false, handSigns: Bool = false, wearBrief: Bool = false,
-    actionButton: Bool = false, cameraOn: Bool = false
+    actionButton: Bool = false, cameraOn: Bool = false,
+    pocketMode: Bool = false
   ) {
     self.inputs = inputs
     self.headGestures = headGestures
@@ -160,6 +164,7 @@ struct FeatureFlags: Equatable {
     self.wearBrief = wearBrief
     self.actionButton = actionButton
     self.cameraOn = cameraOn
+    self.pocketMode = pocketMode
   }
 
   static func load(from store: UserDefaults = .standard, launch: String? = nil) -> FeatureFlags {
@@ -172,7 +177,7 @@ struct FeatureFlags: Equatable {
   }
 
   func save(to store: UserDefaults = .standard) {
-    let values = [inputs, headGestures, handSigns, wearBrief, actionButton, cameraOn]
+    let values = [inputs, headGestures, handSigns, wearBrief, actionButton, cameraOn, pocketMode]
     for (name, value) in zip(Self.names, values) { store.set(value, forKey: "flag.\(name)") }
   }
 

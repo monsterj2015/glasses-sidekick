@@ -1,5 +1,22 @@
 import UIKit
 
+/// Extra time for one command, so that it is finished even if iOS would otherwise suspend the
+/// app half way through. One per command, each ended exactly once.
+@MainActor
+enum CommandTime {
+  static func begin() -> UIBackgroundTaskIdentifier {
+    var id = UIBackgroundTaskIdentifier.invalid
+    id = UIApplication.shared.beginBackgroundTask(withName: "sidekick.command") {
+      UIApplication.shared.endBackgroundTask(id)
+    }
+    return id
+  }
+
+  static func end(_ id: UIBackgroundTaskIdentifier) {
+    if id != .invalid { UIApplication.shared.endBackgroundTask(id) }
+  }
+}
+
 /// The short extra time iOS allows an app that has just left the screen, used to finish
 /// sending a command and the log. Held in one place so it is always ended exactly once.
 /// https://developer.apple.com/documentation/uikit/uiapplication/beginbackgroundtask(withname:expirationhandler:)

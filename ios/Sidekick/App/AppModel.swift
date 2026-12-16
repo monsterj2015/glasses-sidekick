@@ -54,6 +54,10 @@ struct LaunchOptions {
 
 @MainActor
 final class AppModel: ObservableObject {
+  /// One model for the whole app, so that a launch iOS makes in the background (the Action
+  /// Button, a finished upload) finds the same Sidekick as the screen does.
+  static let shared = AppModel()
+
   @Published var config: BackendConfig?
   @Published var selectedSource: SourceKind {
     didSet {
@@ -95,6 +99,30 @@ final class AppModel: ObservableObject {
   @Published private(set) var directSpent = DirectMode.spentToday()
   private lazy var phoneActions = PhoneActionRunner()
   private let phoneCopyStore = PhoneCopyStore()
+  /// Pocket mode is running (its switch is on).
+  @Published private(set) var pocketOn = false
+  @Published private(set) var pocketText = "off"
+  /// The phone's battery use while pocket mode runs, once ten minutes have passed.
+  @Published private(set) var pocketDrain = "not measured yet"
+  /// Commands that were finished while the app was not on screen, and times it came back.
+  @Published private(set) var pocketDone = 0
+  @Published private(set) var pocketReturns = 0
+  private let pocketListener = PocketListener()
+  private let pocketStatus = PocketStatus()
+  let invocations = PocketInvocations()
+  private var pocketWatch: Task<Void, Never>?
+  private var pocketBusy = false
+  private var pocketWakeOnly = false
+  private var pocketLost = false
+  private var pocketWasListening = false
+  private var pocketHadGlasses = false
+  private var pocketWhy = ""
+  private var pocketTick = Date()
+  private var pocketBattery: (Float, Date) = (-1, Date())
+  private var pocketDrainLogged = Date.distantPast
+  var pocketLockScreen: String { pocketStatus.how }
+  var pocketRoute: String { AudioRoute.text }
+
   /// "Camera on": the camera is running so hand signs can be read. Shown on the main screen.
   @Published private(set) var cameraOn = false
   /// Seconds until it switches itself off.
@@ -240,6 +268,8 @@ final class AppModel: ObservableObject {
     controls.onInput = { [weak self] input in self?.handle(input) }
     speaker.onSpeaking = { [weak self] talking in
       if self?.speaking != talking { self?.speaking = talking }
+      // Sidekick does not listen to its own voice.
+      self?.pocketListener.muted = talking
     }
     controls.titles = Dictionary(
       uniqueKeysWithValues: (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) })
@@ -481,6 +511,9 @@ final class AppModel: ObservableObject {
     }
     busy = true
     defer { busy = false }
+    // Time from iOS to finish this command even if the phone is locked meanwhile.
+    let hold = CommandTime.begin()
+    defer { CommandTime.end(hold) }
     lastError = nil
     cancelRequested = false
     pendingTap = nil
@@ -570,11 +603,31 @@ final class AppModel: ObservableObject {
       arriving = []
       timer?.mark("upload")
       let id = command.id
-      let reply = try await client.streamCommand(
-        command, jpeg: jpeg, voice: speaker.voice.isEmpty ? nil : speaker.voice
-      ) { sentence in
-        self.hear(sentence, id: id, speak: speak, timer: timer)
+      let voice = speaker.voice.isEmpty ? nil : speaker.voice
+      let away = UIApplication.shared.applicationState != .active
+      let reply: CommandReply
+      if flags.pocketMode, away, jpeg != nil {
+        // Locked, with a photo to send: saved in the queue first, then sent by an upload that
+        // iOS finishes even if it suspends the app. If the app is gone by then, the queue
+        // sends the same id again later and the backend answers without running it twice.
+        let saved = !queue.pending().contains(where: { $0.id == id })
+        if saved { try? queue.add(command, jpeg: jpeg) }
+        do {
+          reply = try await client.sendCommandInBackground(command, jpeg: jpeg, voice: voice)
+        } catch {
+          // Handled below like any failed send, which queues it again and says so.
+          if saved { queue.remove(id) }
+          throw error
+        }
+        hear(
+          StreamEvent.Sentence(index: 0, text: reply.speech, audio: reply.audio, lang: reply.data.speech_lang),
+          id: id, speak: speak, timer: timer)
+      } else {
+        reply = try await client.streamCommand(command, jpeg: jpeg, voice: voice) { sentence in
+          self.hear(sentence, id: id, speak: speak, timer: timer)
+        }
       }
+      if away { pocketDone += 1 }
       timer?.mark("first_byte")
       queue.remove(command.id)
       queued = queue.pending().count
@@ -895,6 +948,11 @@ final class AppModel: ObservableObject {
   func listenOnce() {
     guard !micPaused, talkStart == nil, !talk.isListening, !busy else { return }
     playEarcon("listening")
+    if pocketListener.running {
+      // Pocket mode already has the microphone: the next thing said is the command.
+      pocketListener.armOnce()
+      return
+    }
     talkPressed(earcon: false)
     Task {
       var last = ""
@@ -922,6 +980,9 @@ final class AppModel: ObservableObject {
 
   private func applyFlags() {
     if !flags.cameraOn, cameraOn { stopCamera("its switch was turned off", force: true) }
+    if flags.pocketMode != pocketOn {
+      if flags.pocketMode { startPocket() } else { stopPocket() }
+    }
     armWatcher()
     assignCameraButtonOnce()
     controls.detector = HeadGestureDetector(nodAxis: nodAxis, shakeAxis: shakeAxis)
@@ -931,7 +992,7 @@ final class AppModel: ObservableObject {
       [
         "inputs": "\(flags.inputs)", "head": "\(flags.headGestures)", "hands": "\(flags.handSigns)",
         "wear": "\(flags.wearBrief)", "action_button": "\(flags.actionButton)",
-        "camera_on": "\(flags.cameraOn)",
+        "camera_on": "\(flags.cameraOn)", "pocket": "\(flags.pocketMode)",
       ])
     Task { await armControls() }
   }
@@ -942,6 +1003,8 @@ final class AppModel: ObservableObject {
   /// stop after the glasses are taken off and put back on).
   func armControls() async {
     guard flags.inputs || flags.headGestures, !arming else { return }
+    // Pocket mode on a low battery keeps the wake word only.
+    guard !pocketWakeOnly else { return }
     // A session paused from the glasses stays paused until the wearer brings it back.
     guard !glasses.pausedOnGlasses else { return }
     guard selectedSource == .mockGlasses || selectedSource == .glasses else { return }
@@ -1141,6 +1204,166 @@ final class AppModel: ObservableObject {
     Task { await send(text, photo: photo, taken: taken) }
   }
 
+  // MARK: Pocket mode (SPEC section 3)
+
+  /// Pocket mode keeps Sidekick usable with the phone locked: it listens for the wake word,
+  /// which also keeps iOS from suspending the app, brings the glasses and the microphone back
+  /// after a drop, shows its state on the Lock Screen and watches the battery.
+  private func startPocket() {
+    guard !pocketOn else { return }
+    pocketOn = true
+    AudioRoute.pocket = true
+    pocketTick = Date()
+    pocketLost = false
+    UIDevice.current.isBatteryMonitoringEnabled = true
+    pocketBattery = (UIDevice.current.batteryLevel, Date())
+    pocketListener.onCommand = { [weak self] words in
+      guard let self, !self.micPaused else { return }
+      Log.info("pocket", "wake_command", "\(words.count) characters")
+      Task { await self.send(words) }
+    }
+    pocketListener.onWake = { [weak self] in self?.playEarcon("listening") }
+    invocations.onLaunch = { [weak self] in
+      guard let self, self.pocketOn, !self.micPaused else { return }
+      // "Hey Meta, start Sidekick": the next thing said is the command.
+      self.listenOnce()
+    }
+    Log.info("pocket", "started", "")
+    pocketWatch = Task { [weak self] in
+      while !Task.isCancelled {
+        await self?.pocketUpkeep()
+        try? await Task.sleep(nanoseconds: UInt64(PocketRules.tick * 1_000_000_000))
+      }
+    }
+  }
+
+  private func stopPocket() {
+    guard pocketOn else { return }
+    pocketOn = false
+    pocketWatch?.cancel()
+    pocketWatch = nil
+    pocketListener.stop()
+    invocations.stop()
+    AudioRoute.pocket = false
+    pocketWakeOnly = false
+    pocketText = "off"
+    Task { await pocketStatus.clear() }
+    Log.info("pocket", "stopped", "")
+  }
+
+  /// "Start listening" from the Action Button or a Shortcut, without unlocking the phone.
+  func pocketWake() {
+    guard flags.pocketMode else {
+      controlNote = "Pocket mode: its switch is off in Settings > Controls."
+      return
+    }
+    if !pocketOn { startPocket() }
+    Task {
+      await pocketUpkeep()
+      listenOnce()
+    }
+  }
+
+  /// Runs every few seconds while pocket mode is on. Everything here is safe to repeat.
+  private func pocketUpkeep() async {
+    guard pocketOn, !pocketBusy else { return }
+    pocketBusy = true
+    defer { pocketBusy = false }
+    let now = Date()
+    // A long gap between two runs means iOS had suspended the app.
+    let gap = now.timeIntervalSince(pocketTick)
+    pocketTick = now
+    if PocketRules.wasSuspended(gap: gap) {
+      pocketLost = true
+      Log.error("pocket", "was_suspended", "\(Int(gap)) s")
+    }
+
+    // The microphone. UI tests run without it: the simulator has no on-device recogniser,
+    // and its permission prompts would block the test.
+    var listening = pocketListener.healthy
+    if !micPaused, !options.uiTesting {
+      if pocketListener.running, !pocketListener.healthy {
+        pocketListener.recover()
+      }
+      if !pocketListener.running {
+        pocketLost = pocketLost || pocketWasListening
+        pocketWhy = await pocketListener.start() ?? ""
+        if !pocketWhy.isEmpty { Log.error("pocket", "listen_failed", pocketWhy) }
+      }
+      listening = pocketListener.healthy
+      pocketWasListening = pocketWasListening || listening
+    }
+
+    // The battery. Under 20% everything but the wake word is let go.
+    let level = UIDevice.current.batteryLevel
+    let wakeOnly = PocketRules.wakeWordOnly(battery: level, already: pocketWakeOnly)
+    if wakeOnly != pocketWakeOnly {
+      pocketWakeOnly = wakeOnly
+      Log.info("pocket", wakeOnly ? "wake_word_only" : "all_inputs_back", "battery \(Int(level * 100))%")
+      if wakeOnly {
+        stopCamera("the phone's battery is under 20%", force: true)
+        controls.detach()
+        glasses.closeStream()
+        if !silent, !micPaused { speaker.say("Battery low. Only the wake word is on.") }
+      }
+    }
+    logPocketDrain(level: level, now: now)
+
+    // The glasses: buttons, touchpad and head movement are attached again after a drop.
+    var glassesOK = true
+    if !wakeOnly, flags.inputs || flags.headGestures, selectedSource == .mockGlasses || selectedSource == .glasses {
+      if !controls.healthy(for: flags, needs: inputNeeds) {
+        pocketLost = pocketLost || pocketHadGlasses
+        await armControls()
+      }
+      glassesOK = controls.healthy(for: flags, needs: inputNeeds)
+      pocketHadGlasses = pocketHadGlasses || glassesOK
+    }
+    invocations.startIfPossible()
+
+    // Back after a drop or a suspension: say so, once.
+    let ready = glassesOK && (listening || micPaused || options.uiTesting)
+    if pocketLost, ready {
+      pocketLost = false
+      pocketReturns += 1
+      Log.info("pocket", "back", "")
+      if !micPaused {
+        if silent { buzz(1) } else { speaker.say("Sidekick is back") }
+      }
+    }
+
+    let state: String
+    if micPaused {
+      state = "Paused"
+    } else if !listening {
+      state = options.uiTesting ? "On (no microphone in tests)" : "Not listening: \(pocketWhy.isEmpty ? "starting" : pocketWhy)"
+    } else if wakeOnly {
+      state = "Listening for \u{201C}Sidekick\u{201D} only (battery low)"
+    } else {
+      state = "Listening"
+    }
+    if pocketText != state { pocketText = state }
+    if !options.uiTesting { await pocketStatus.show("Sidekick: \(state)") }
+  }
+
+  /// Every ten minutes on battery: how fast the phone's battery is going, in the log and on
+  /// the Status tab. Charging starts the measurement again.
+  private func logPocketDrain(level: Float, now: Date) {
+    guard UIDevice.current.batteryState == .unplugged, pocketBattery.0 >= 0 else {
+      pocketBattery = (level, now)
+      return
+    }
+    let seconds = now.timeIntervalSince(pocketBattery.1)
+    guard now.timeIntervalSince(pocketDrainLogged) >= 600,
+      let rate = PocketRules.drainPerHour(from: pocketBattery.0, to: level, seconds: seconds)
+    else { return }
+    pocketDrainLogged = now
+    pocketDrain = String(format: "%.1f%% an hour over %d min", rate, Int(seconds / 60))
+    Log.info(
+      "pocket", "battery", pocketDrain,
+      ["from": "\(Int(pocketBattery.0 * 100))", "to": "\(Int(level * 100))", "listening": "\(pocketListener.healthy)"])
+  }
+
   // MARK: Camera on (SPEC section 3)
 
   private var cameraSeconds: Double { CameraOnRules.seconds(controlsBundle?.mapping.camera_seconds) }
@@ -1335,6 +1558,12 @@ final class AppModel: ObservableObject {
     guard paused != micPaused else { return }
     micPaused = paused
     if paused, talkStart != nil { talkReleased() }
+    // "Pause" turns the microphone off, pocket mode included, until "resume".
+    if paused {
+      pocketListener.stop()
+      pocketWasListening = false
+    }
+    if pocketOn { Task { await pocketUpkeep() } }
     if silent { buzz(1) } else { speaker.say(paused ? "Paused." : "Listening again.") }
     Log.info("talk", paused ? "paused" : "resumed")
   }

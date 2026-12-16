@@ -195,6 +195,32 @@ final class SidekickUITests: XCTestCase {
     XCTAssertFalse(anyElement(containing: "Gesture window").exists)
   }
 
+  /// Pocket mode: with the app off the screen, a press of the capture button still takes the
+  /// photo, sends it (through the background upload) and gets its reply.
+  func testACommandIsFinishedWhileTheAppIsInTheBackground() async throws {
+    app.launchEnvironment["SIDEKICK_FLAGS"] = "inputs,pocketMode"
+    await launch(source: "mockGlasses")
+    glasses = try await mockClient.kit.pairGlasses()
+    try await glasses.powerOn()
+    try await glasses.don()
+    try await glasses.services.camera.setCameraFeed(resourceName: "plant", ext: "mp4")
+    try await glasses.services.camera.setCapturedImage(resourceName: "mock_receipt", ext: "png")
+    XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
+
+    XCUIDevice.shared.press(.home)
+    XCTAssertTrue(app.wait(for: .runningBackground, timeout: 15), "The app should be in the background")
+    try await glasses.services.input.capture(pressType: .shortPress)
+    // Long enough for the double-press wait, the photo, the upload and the reply.
+    try await Task.sleep(nanoseconds: 25_000_000_000)
+    XCTAssertNotEqual(app.state, .runningForeground, "The app must still be off the screen")
+
+    app.activate()
+    app.tabBars.buttons["Status"].tap()
+    let done = anyElement(containing: "Finished while locked: 1")
+    for _ in 0..<4 where !done.exists { app.swipeUp() }
+    XCTAssertTrue(done.waitForExistence(timeout: 5), "The command should have been finished in the background")
+  }
+
   /// A tap on the touchpad pauses the glasses' session. Sidekick must leave it paused: not the
   /// 30-second upkeep, and not a new command, may switch it back on. Only the wearer does.
   func testASessionPausedOnTheGlassesStaysPausedUntilTheWearerResumesIt() async throws {

@@ -93,6 +93,12 @@ jobs:
         continue-on-error: true
         run: |
           APP="$RUNNER_TEMP/ipa/Payload/Sidekick.app"
+          # This copy is the Wi-Fi build: without the two Bluetooth Classic keys, so the SDK
+          # streams over the glasses' Wi-Fi, the path that needs the entitlement.
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedExternalAccessoryProtocols" "$APP/Info.plist"
+          INDEX=$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP/Info.plist" | sed '1d;$d' | grep -n "external-accessory" | cut -d: -f1)
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes:$((INDEX - 1))" "$APP/Info.plist"
+          if /usr/libexec/PlistBuddy -c "Print" "$APP/Info.plist" | grep -q "external-accessory\|com.meta.ar.wearable"; then exit 1; fi
           if [ -d "$APP/Frameworks" ]; then
             find "$APP/Frameworks" -mindepth 1 -maxdepth 1 -exec codesign --force --sign - {} \;
           fi

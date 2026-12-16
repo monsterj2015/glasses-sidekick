@@ -59,6 +59,14 @@
 		<string>bluetooth-central</string>
 		<string>bluetooth-peripheral</string>
 		<string>audio</string>
+		<!-- Camera streaming over Bluetooth Classic, which needs no paid capability. With
+		     this and the protocol below declared, the SDK picks Classic over Wi-Fi. Meta's
+		     answer in https://github.com/meta/meta-wearables-dat-ios/issues/276 -->
+		<string>external-accessory</string>
+	</array>
+	<key>UISupportedExternalAccessoryProtocols</key>
+	<array>
+		<string>com.meta.ar.wearable</string>
 	</array>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
@@ -75,7 +83,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Takes the photo for a command when the phone camera is the source, and feeds the mock glasses.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Hears your command while you hold the talk button. Nothing else is recorded.</string>
+	<string>Hears your command while you hold the talk button and, in pocket mode, listens for the word Sidekick. Speech is turned into text on this phone; audio is never saved or sent.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turns the command you speak into text, on this phone.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
