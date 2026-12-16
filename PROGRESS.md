@@ -8,7 +8,7 @@
 - "Save that" keeps text only (your decision of 2026-12-15). The backend's clip storage, the dashboard player and the clip endpoints are removed; an old database has its clips deleted and the column dropped the next time the backend starts.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
-- The newest green iOS build is CI run 49749778339 (137 unit tests, 16 simulator UI tests). It has the Brain and Glance polish, "Forget this", the budget ring and stage 3 on top of run 49740406362 (which Collan checked on the phone and said looks good), and it is the build to sideload. Backend: 351 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
+- The newest green iOS build is CI run 49831579231 (140 unit tests, 16 simulator UI tests). It is run 49749778339 (stage 3, which Collan checked on the phone and said looks good) plus the fixes from the code review of 2026-12-16, and it is the build to sideload. Backend: 369 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
 - Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
 - Phone test of 2026-12-16 (run 49717590521, phone camera, no glasses): every step of the combined test passed: receipt with the new voice, speed, chips, interrupt, timer, call confirm, QR, hand signs (8 of 8), offline queue, and pocket mode with the phone locked for a minute (wake word answered in 1.6 s). One bug, the missing camera-off sound, is fixed in code and waits for a phone check.
 - The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics), the polish from the build 34 screenshots and stage 2 (Brain and Glance tabs) are built; see Done. The Brain and Glance polish, "Forget this", the budget ring and stage 3 (gesture editor, launch animation, app icon) are built too; see "Brain and Glance polish, and stage 3" at the top of Done. The redesign's three stages are all in.
@@ -122,6 +122,41 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Code review fixes (2026-12-16)
+
+Collan asked for a pass over the code for bugs and improvements. Two read-only reviews (backend, app) of the last three rounds of work; every finding was checked against the code before it was fixed.
+
+**Privacy and safety**
+- A location could be stored. The phone attached one to any command with a weather or "near me" word in it ("remind me to bring an umbrella"), and the PC only dropped it for live questions. Now the phone attaches one only to a real live question, and the PC stores none for any command that could have carried one.
+- With the PC switched on but answering with an error, the phone used to go to the weather service itself. It does that only when the PC cannot be reached at all; otherwise it says what the PC's error was.
+- A web page could talk the model into writing a link into the detail of a web answer. Links are now stripped from the detail; the only ones shown are the pages the search itself returned.
+- "Forget this" on the Brain tab now also removes the phone's own copy (the reply on Home with its photo, the queue, the log lines), as the spoken forget commands already did.
+
+**Wrong results**
+- "Forecast for tomorrow", "will it rain in an hour", "a jacket for work" were read as places called tomorrow, an hour and work. A time or an everyday spot is no longer a place, on the PC and on the phone.
+- A due date from the nightly review that is not a date ("Friday") broke the Reminders list and the Now card, and could not be ticked off. Due dates are checked when stored and read safely.
+- Every photo kept with a gesture on one day was folded into one row, so "Forget this" deleted them all. A saved thing with its own photo is never folded.
+- The 300-row limit counted questions, so a busy day could push saved things out of the timeline and the week strip to zero. The limit now counts rows shown.
+- "Remember that ..." facts and rules replied "saved" but were listed as activity. They are saved things now.
+- A command sent while the phone was locked could be sent a second time by the queue while its reply was still on the way (found by a CI test on a slow runner). One send at a time per command.
+- Offline, a reminder with a weather word in it got a forecast and was lost. It waits in the queue like any other.
+
+**Rough edges**
+- A thumbnail that failed once (network blip, a row scrolled away) stayed an icon until relaunch. Only a real "no photo" from the PC is remembered.
+- Forgetting a folded row that failed half-way could not be retried. Already-gone copies count as done, and the list is read again either way.
+- The Glance "now" card reloads after a deck is closed and when the app comes back to the front; a photo card loads its own photo when a new deck arrives; no buzz on closing a deck.
+- The "Done: ... Undo" row appeared even when the tick failed, and never went away. It shows on success, for six seconds, and a failed tick says so.
+- Typing in the Brain search no longer flashes "Offline"; adding a reminder while a command is running no longer loses the words.
+- The first weather question no longer loses its location to the permission prompt's own waiting time.
+- "Try it": a result showing when Stop is tapped can no longer re-arm the camera test.
+- Odd replies from the weather service, a repeated input id from the backend, and a photo that Windows will not delete while it is being read no longer crash anything.
+
+Tests: 18 more backend tests (369), 3 more unit tests on the phone, and the Brain UI test now checks that forgetting one receipt removes that row and no other.
+
+Checked and found fine: search input, stored-row detection, forget leaves no orphan rows, the live caps, coordinates never reaching logs or the dashboard, response decoding, the launch animation, the ring and the chart.
+
+Left as it is, on purpose: the Now card's reminders and "due today" wording use the PC's clock and zone, which is the phone's as long as both are in the same place.
 
 ### Brain and Glance polish, and stage 3 (2026-12-16)
 
@@ -443,6 +478,20 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Code review fixes: phone test (2026-12-16)
+
+```powershell
+gh run download 49831579231 --name Sidekick-unsigned-ipa --dir builds
+```
+
+Sideload it over the old one, and restart `sidekick serve` on the PC first (the backend changed).
+
+1. Say or type "what's the forecast for tomorrow": it answers for where you are, not "I couldn't find a place called tomorrow". The first time, iOS asks for location; take your time answering.
+2. Type "remind me to bring an umbrella": it is saved as a reminder, with no location prompt and no forecast.
+3. Brain: log two receipts with photos, then "Forget this" on one: only that one goes, and its reply is gone from Home too.
+4. Brain > Reminders: tick one: "Done ... Undo" shows for a few seconds, then goes.
+5. Glance: tap an example, then Done: the Now card is fresh (spend and reminders), and nothing buzzes on Done.
+
 ## Brain and Glance polish, and stage 3: phone test (2026-12-16)
 
 ```powershell
@@ -665,6 +714,14 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 - PRIVATE.md still lacks the iPhone model.
 
 ## Decisions
+
+- 2026-12-16, code review fixes, my choices:
+  - A saved thing with its own photo is never folded with another, even with the same title and total. Repeats without photos (notes, spots) still fold.
+  - The PC stores no location for any command the phone could have attached one to, not only for live questions.
+  - "Home", "work" and time words after "in / for / at" mean "where I am" for the weather. A town really called Home needs "weather in Home, Kansas".
+  - When the PC answers a live question with an error, the phone says the error instead of asking the weather service. The weather exception is for the PC being off, as you confirmed.
+  - The location permission prompt gets 30 seconds; a location fix still gets 4.
+  - A photo that cannot be deleted because Windows has it open gives "try again" and deletes nothing, rather than deleting the rows and leaving the photo.
 
 - 2026-12-16, Collan: the weather exception stays (phone asks the weather service directly when the PC is off, city-sized location only). Recorded in SPEC.md.
 - 2026-12-16, Brain and Glance polish and stage 3, my choices:
