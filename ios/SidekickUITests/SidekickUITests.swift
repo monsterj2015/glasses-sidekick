@@ -307,8 +307,11 @@ final class SidekickUITests: XCTestCase {
     let confirm = app.buttons["brain_forget_confirm"].firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 10))
     confirm.tap()
-    var left = before
-    for _ in 0..<40 where left >= before || forget.exists {
+    // The sheet closes once the PC has deleted it and the list has been read again.
+    let closed = NSPredicate(format: "exists == false")
+    await fulfillment(of: [expectation(for: closed, evaluatedWith: forget)], timeout: 20)
+    var left = receipts.count
+    for _ in 0..<20 where left != before - 1 {
       try await Task.sleep(nanoseconds: 500_000_000)
       left = receipts.count
     }
