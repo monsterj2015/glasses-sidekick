@@ -35,6 +35,14 @@ struct CommandReply: Codable, Equatable {
     /// Set by a forget command: the one capture deleted, and "last", "today" or "everything".
     var forgot_id: String?
     var forgot_scope: String?
+    /// Which step answered: no model, the fast model or the smart one.
+    struct Route: Codable, Equatable {
+      var step: String?
+      var label: String?
+    }
+    var route: Route?
+    /// BCP 47 code when the spoken reply is not English.
+    var speech_lang: String?
   }
 
   /// Spoken reply made by the backend. Absent when the backend has no voice set up.
@@ -68,6 +76,12 @@ struct BackendStatus: Codable, Equatable {
   var spend_today_usd: Double
   var spend_month_usd: Double
   var budget_usd: Double
+  /// Optional backend features and whether they are switched on in the PC's .env file.
+  struct Features: Codable, Equatable {
+    var cost_routing: Bool?
+    var translator: Bool?
+  }
+  var features: Features?
 }
 
 struct LogEntry: Codable, Equatable {
@@ -109,6 +123,8 @@ struct PendingCommand: Codable, Equatable, Identifiable {
   var transcript: String
   var time: String
   var hasImage: Bool
+  /// A shop barcode read from the photo on the phone, for a price check.
+  var barcode: String? = nil
 }
 
 struct BackendClient {
@@ -173,6 +189,7 @@ struct BackendClient {
       ("id", command.id), ("transcript", command.transcript), ("time", command.time), ("audio", "true"),
     ]
     if let voice { fields.append(("voice", voice)) }
+    if let barcode = command.barcode { fields.append(("barcode", barcode)) }
     req.httpBody = Self.multipartBody(fields: fields, jpeg: jpeg, boundary: boundary)
     return req
   }
@@ -303,6 +320,12 @@ struct BackendClient {
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try JSONEncoder().encode(["entries": entries])
     _ = try await send(req)
+  }
+
+  /// GET /v1/phone-copy: spots, open reminders and the shopping list, to keep for offline use.
+  func phoneCopy() async throws -> PhoneCopy {
+    let data = try await send(request("v1/phone-copy", method: "GET", timeout: 10))
+    return try JSONDecoder().decode(PhoneCopy.self, from: data)
   }
 
   func status() async throws -> BackendStatus {

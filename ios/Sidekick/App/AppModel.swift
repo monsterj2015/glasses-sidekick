@@ -16,6 +16,8 @@ struct HistoryItem: Identifiable, Equatable {
   var speech = ""
   var display = ""
   var cost: Double?
+  /// What answered: "Haiku 5.5", "No model (free)", "On the phone".
+  var route: String?
   var photo: Data?
 }
 
@@ -31,6 +33,8 @@ struct LaunchOptions {
   var mockSelf = false
   /// Feature flags to switch on for this launch, such as "inputs,headGestures".
   var flags: String?
+  /// New features to switch on for this launch, such as "chips,codes".
+  var extras: String?
 
   static func fromProcess() -> LaunchOptions {
     let info = ProcessInfo.processInfo
@@ -43,7 +47,8 @@ struct LaunchOptions {
       mockPortFile: env["MWDAT_TEST_SERVER_PORT_FILE"],
       command: env["SIDEKICK_COMMAND"],
       mockSelf: env["SIDEKICK_MOCK_SELF"] == "1",
-      flags: env["SIDEKICK_FLAGS"])
+      flags: env["SIDEKICK_FLAGS"],
+      extras: env["SIDEKICK_EXTRAS"])
   }
 }
 
@@ -66,6 +71,30 @@ final class AppModel: ObservableObject {
   }
   /// The mapping and the lists that go with it, from the backend. The copy kept on the phone is
   /// used until the backend answers.
+  /// The December 2026 features. Each is off until switched on in Settings > New features.
+  @Published var extras: ExtraFlags {
+    didSet {
+      guard extras != oldValue else { return }
+      extras.save()
+      if !extras.phoneCopy {
+        phoneCopyStore.clear()
+        phoneCopyNote = ""
+      } else if !oldValue.phoneCopy {
+        Task { await syncPhoneCopy() }
+      }
+    }
+  }
+  @Published var chips = QuickChip.load() {
+    didSet { QuickChip.save(chips) }
+  }
+  /// True while a reply is being spoken.
+  @Published private(set) var speaking = false
+  /// A call, message or map link waiting for a tap on the phone.
+  @Published private(set) var pendingTap: PendingTap?
+  @Published private(set) var phoneCopyNote = ""
+  @Published private(set) var directSpent = DirectMode.spentToday()
+  private lazy var phoneActions = PhoneActionRunner()
+  private let phoneCopyStore = PhoneCopyStore()
   @Published private(set) var controlsBundle = ControlsBundle.load()
   /// Why the last change to the mapping was not saved, if it wasn't.
   @Published private(set) var controlsError: String?
@@ -186,6 +215,7 @@ final class AppModel: ObservableObject {
     glasses = GlassesCamera(wearables: Wearables.shared)
     mockSource = MockGlassesSource(camera: glasses, drivenByTest: options.uiTesting && !options.mockSelf)
     flags = FeatureFlags.load(launch: options.flags)
+    extras = ExtraFlags.load(launch: options.extras)
 
     let saved = UserDefaults.standard.string(forKey: "source").flatMap(SourceKind.init(rawValue:))
     selectedSource = options.source ?? saved ?? .mockGlasses
@@ -199,6 +229,9 @@ final class AppModel: ObservableObject {
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
 
     controls.onInput = { [weak self] input in self?.handle(input) }
+    speaker.onSpeaking = { [weak self] talking in
+      if self?.speaking != talking { self?.speaking = talking }
+    }
     controls.titles = Dictionary(
       uniqueKeysWithValues: (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) })
     glasses.onSessionStarted = { [weak self] session in
@@ -294,6 +327,7 @@ final class AppModel: ObservableObject {
       await loadPhotoRules()
       await loadControls()
       await loadVoices()
+      await syncPhoneCopy()
       await drainQueue()
     }
     await armControls()
@@ -440,10 +474,14 @@ final class AppModel: ObservableObject {
     defer { busy = false }
     lastError = nil
     cancelRequested = false
+    pendingTap = nil
+    // Things the phone does by itself, with no model and no backend: a phone action, or
+    // reading a QR code or barcode. Each only when its switch is on.
+    if await answeredOnPhone(transcript, taken: taken, earcon: timer == nil) { return }
     let plan: PhotoRules.Plan =
       taken != nil ? .photo(maxSide: nil) : photoPlan(transcript, asked: asked, decided: photo != nil)
     let attachPhoto = plan != .none
-    let command = PendingCommand(
+    var command = PendingCommand(
       id: UUID().uuidString, transcript: transcript, time: BackendClient.isoNow(), hasImage: attachPhoto)
     history.insert(HistoryItem(id: command.id, transcript: transcript, state: .working), at: 0)
     // A tick says "heard you" at once. The spoken reply follows so closely that saying
@@ -469,6 +507,10 @@ final class AppModel: ObservableObject {
         let checked = try FaceBlur.process(raw, maxSide: maxSide)
         jpeg = checked.jpeg
         update(command.id) { $0.photo = checked.jpeg }
+        if extras.codes, photoRules?.mode(for: transcript) == "compare" {
+          // A price check: a barcode read here saves the model from guessing the product.
+          command.barcode = CodeReader.read(raw).compactMap(\.productDigits).first
+        }
         clock.mark("photo")
         Log.info("command", "photo", "\(checked.jpeg.count) bytes", ["id": command.id, "faces_blurred": "\(checked.faces)"])
       } catch {
@@ -501,12 +543,12 @@ final class AppModel: ObservableObject {
       // A new reply cuts off whatever was still being said.
       speaker.stop()
     }
-    arriving.append(Speaker.Piece(wav: wav, text: sentence.text))
+    arriving.append(Speaker.Piece(wav: wav, text: sentence.text, lang: sentence.lang))
     let soFar = arriving.map(\.text).joined(separator: " ")
     update(id) { $0.speech = soFar }
     // Silent mode buzzes instead, and after a cancel the reply is shown but not spoken.
     guard speak, !silent, !cancelRequested else { return }
-    speaker.enqueue(wav, text: sentence.text)
+    speaker.enqueue(wav, text: sentence.text, lang: sentence.lang)
     timer?.mark("first_audio")
   }
 
@@ -536,11 +578,13 @@ final class AppModel: ObservableObject {
         $0.speech = reply.speech
         $0.display = reply.display
         $0.cost = reply.data.cost_usd
+        $0.route = reply.data.route?.label
       }
       Log.info(
         "command", "reply", "\(reply.speech.count) characters",
         ["id": command.id, "mode": reply.data.mode ?? ""])
       forgetOnPhone(reply.data, keeping: command.id)
+      if extras.phoneCopy { Task { await syncPhoneCopy() } }
       if lockScreenGlance, reply.data.mode == "glance" {
         let why = await lockScreen.show(title: command.transcript, body: reply.display)
         lockScreenNote = why ?? "Shown on the Lock Screen."
@@ -551,7 +595,8 @@ final class AppModel: ObservableObject {
         }
       }
       // The sentences were said as they arrived. They are kept so "repeat" can say them again.
-      let pieces = arriving.isEmpty ? [Speaker.Piece(wav: nil, text: reply.speech)] : arriving
+      let pieces =
+        arriving.isEmpty ? [Speaker.Piece(wav: nil, text: reply.speech, lang: reply.data.speech_lang)] : arriving
       let unsaid = arriving.isEmpty
       arriving = []
       speaker.remember(pieces)
@@ -562,7 +607,7 @@ final class AppModel: ObservableObject {
       } else if speak && !cancelRequested {
         // After a cancel the reply is still shown, but not spoken.
         if unsaid, !reply.speech.isEmpty {
-          speaker.play(nil, text: reply.speech)
+          speaker.play(nil, text: reply.speech, lang: reply.data.speech_lang)
           timer?.mark("first_audio")
         }
         seconds = speaker.remaining
@@ -571,6 +616,10 @@ final class AppModel: ObservableObject {
       expectAnswer(reply.data.awaiting_reply == true, speechSeconds: seconds)
     } catch let error as BackendError where error.shouldRetry {
       if case .unreachable = error { backendOK = false }
+      // A command that is tried for the first time may be answered by the phone itself.
+      // One already in the queue is left there, so it is not answered again on every retry.
+      let fresh = !queue.pending().contains { $0.id == command.id }
+      if fresh, speak, await answeredOffline(command, jpeg: jpeg) { return }
       keep(command, jpeg: jpeg, why: error.localizedDescription)
     } catch {
       queue.remove(command.id)
@@ -596,6 +645,130 @@ final class AppModel: ObservableObject {
       return
     }
     queued = queue.pending().count
+  }
+
+  // MARK: - Extras: answered by the phone
+
+  /// Puts a reply the phone made by itself on screen and says it.
+  private func showLocal(_ reply: LocalReply, for transcript: String, id known: String? = nil, photo: Data? = nil) {
+    let id = known ?? UUID().uuidString
+    if !history.contains(where: { $0.id == id }) {
+      history.insert(HistoryItem(id: id, transcript: transcript, state: .working), at: 0)
+    }
+    update(id) {
+      $0.state = reply.ok ? .done : .failed
+      $0.speech = reply.speech
+      $0.display = reply.display
+      $0.route = reply.route
+      if let photo { $0.photo = photo }
+    }
+    // The log has the kind of reply, never its words or what a scanned code held.
+    Log.info("extras", "local_reply", reply.route, ["id": id])
+    if silent {
+      buzz(reply.ok ? 1 : 2)
+    } else {
+      speaker.play(nil, text: reply.speech, remember: true, lang: reply.lang)
+    }
+  }
+
+  /// A phone action or a code scan, when its switch is on. True if the command was handled.
+  private func answeredOnPhone(_ transcript: String, taken: Data?, earcon: Bool) async -> Bool {
+    if extras.phoneActions, let action = PhoneActionParser.parse(transcript) {
+      dropWarmUp()
+      if earcon, !silent { playEarcon("release") }
+      let (reply, tap) = await phoneActions.run(action)
+      pendingTap = tap
+      showLocal(reply, for: transcript)
+      return true
+    }
+    guard extras.codes, CodeReader.isScanCommand(transcript) else { return false }
+    if earcon, !silent { playEarcon("release") }
+    let warm = warmUp
+    warmUp = nil
+    if let warm { await warm.value }
+    do {
+      let raw: Data
+      if let taken { raw = taken } else { raw = try await source(for: selectedSource).capturePhoto() }
+      // The code is read here, on the phone. Only the face-blurred copy is shown and kept.
+      let codes = CodeReader.read(raw)
+      let kept = try FaceBlur.process(raw, maxSide: PhotoRules.unsureSide)
+      Log.info("extras", "codes_read", "\(codes.count) found")
+      showLocal(CodeSummary.describe(codes), for: transcript, photo: kept.jpeg)
+    } catch {
+      let why = error.localizedDescription
+      showLocal(LocalReply(speech: why, display: why, ok: false), for: transcript)
+    }
+    return true
+  }
+
+  /// The PC can't be reached. The phone's encrypted copy answers what it can; after that,
+  /// direct mode may answer a plain question. True if the command was answered.
+  private func answeredOffline(_ command: PendingCommand, jpeg: Data?) async -> Bool {
+    if extras.phoneCopy, let copy = phoneCopyStore.load(),
+      let reply = PhoneCopyAnswers.answer(command.transcript, from: copy)
+    {
+      showLocal(reply, for: command.transcript, id: command.id)
+      return true
+    }
+    // Direct mode takes questions only. Anything a keyword rule gives to another mode (a
+    // receipt, a reminder) must be saved by the PC, so it waits in the queue as before.
+    guard extras.directMode, DirectMode.key != nil, let rules = photoRules else { return false }
+    let mode = rules.mode(for: command.transcript)
+    guard mode == nil || mode == "ask" else { return false }
+    do {
+      let answer = try await DirectMode.ask(command.transcript, jpeg: jpeg)
+      var reply = LocalReply(speech: answer.text, display: answer.text)
+      reply.route = String(format: "Direct to Claude, $%.4f, not saved", answer.cost)
+      directSpent = DirectMode.spentToday()
+      showLocal(reply, for: command.transcript, id: command.id)
+      return true
+    } catch {
+      Log.error("extras", "direct_failed", error.localizedDescription, ["id": command.id])
+      return false
+    }
+  }
+
+  /// Fetches the copy of spots, reminders and the shopping list and stores it encrypted.
+  func syncPhoneCopy() async {
+    guard extras.phoneCopy, let client else { return }
+    do {
+      let copy = try await client.phoneCopy()
+      try phoneCopyStore.save(copy)
+      phoneCopyNote =
+        "\(copy.spots.count) spots, \(copy.reminders.count) reminders, \(copy.shopping.count) shopping items. Updated \(Date().formatted(date: .omitted, time: .shortened))."
+    } catch {
+      if phoneCopyNote.isEmpty { phoneCopyNote = "Not updated yet: \(error.localizedDescription)" }
+    }
+  }
+
+  /// The tap that confirms a call, a message or opening Maps.
+  func confirmTap() {
+    guard let tap = pendingTap else { return }
+    pendingTap = nil
+    Log.info("extras", "tap_confirmed", tap.url.scheme ?? "")
+    UIApplication.shared.open(tap.url)
+  }
+
+  func dismissTap() {
+    pendingTap = nil
+  }
+
+  /// Stops whatever is being said at once and listens for the next command.
+  func interrupt() {
+    guard extras.interrupt else { return }
+    speaker.stop()
+    if busy { cancelRequested = true }
+    Log.info("extras", "interrupt", "")
+    Task {
+      try? await Task.sleep(nanoseconds: 300_000_000)
+      // A reply that is still arriving finishes unspoken before the microphone opens.
+      var waited = 0.0
+      while busy, waited < 4 {
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        waited += 0.1
+      }
+      listenOnce()
+    }
   }
 
   /// Puts a command in the offline queue (or leaves it there) and says so once.
@@ -844,6 +1017,13 @@ final class AppModel: ObservableObject {
 
   /// Every recognised input arrives here, whatever it came from.
   private func handle(_ input: String, reading: HandReading? = nil) {
+    // Interrupt: while Sidekick is talking, a capture press or a double tap cuts it off and
+    // listens, whatever those inputs are otherwise assigned to.
+    if extras.interrupt, speaking, input == "capture_short" || input == "touch_double" {
+      controlNote = "Interrupted. Listening."
+      interrupt()
+      return
+    }
     guard let bundle = controlsBundle else {
       controlNote = "The controls mapping hasn't been downloaded from the backend yet."
       return

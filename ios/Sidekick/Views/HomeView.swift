@@ -29,9 +29,36 @@ struct HomeView: View {
               .accessibilityIdentifier("send_button")
           }
           TalkButton(talk: model.talk, busy: model.busy)
+          if model.extras.chips, !model.chips.isEmpty { ChipsRow() }
+          if model.extras.interrupt, model.speaking {
+            Button {
+              model.interrupt()
+            } label: {
+              Label("Stop and listen", systemImage: "hand.raised.fill").frame(maxWidth: .infinity)
+            }
+            .accessibilityIdentifier("interrupt_button")
+          }
         } footer: {
           if let error = model.lastError {
             Text(error).foregroundStyle(.red).accessibilityIdentifier("last_error")
+          }
+        }
+
+        if let tap = model.pendingTap {
+          Section {
+            Button {
+              model.confirmTap()
+            } label: {
+              VStack(alignment: .leading, spacing: 2) {
+                Text(tap.title).bold()
+                Text(tap.detail).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+              }
+            }
+            .accessibilityIdentifier("confirm_tap")
+            Button("Cancel", role: .cancel) { model.dismissTap() }
+              .accessibilityIdentifier("cancel_tap")
+          } header: {
+            Text("Waiting for your tap")
           }
         }
 
@@ -120,8 +147,13 @@ private struct HistoryRow: View {
         case .queued: Image(systemName: "clock").foregroundStyle(.orange)
         case .failed: Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
         case .done:
-          if let cost = item.cost {
-            Text(String(format: "$%.4f", cost)).font(.caption).foregroundStyle(.secondary)
+          VStack(alignment: .trailing) {
+            if let cost = item.cost {
+              Text(String(format: "$%.4f", cost)).font(.caption).foregroundStyle(.secondary)
+            }
+            if let route = item.route {
+              Text(route).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("reply_route")
+            }
           }
         }
       }

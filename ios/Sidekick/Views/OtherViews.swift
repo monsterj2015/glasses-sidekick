@@ -134,6 +134,12 @@ struct SettingsView: View {
           Text("Control Sidekick without speaking: hand signs, the capture button, the touchpad, a nod or a head shake. Choose what each one does. Experimental, and off until you turn it on.")
         }
         Section {
+          NavigationLink("New features") { ExtrasSettingsView() }
+            .accessibilityIdentifier("extras_link")
+        } footer: {
+          Text("Quick-mode chips, QR and barcode reading, phone actions, interrupt, an offline copy and direct mode. Each has its own switch and is off until you turn it on.")
+        }
+        Section {
           Toggle("Show glances on the Lock Screen", isOn: $model.lockScreenGlance)
             .accessibilityIdentifier("lock_screen_glance")
           if !model.lockScreenNote.isEmpty {

@@ -29,17 +29,21 @@ final class Speaker {
   struct Piece {
     var wav: Data?
     var text: String
+    /// BCP 47 code when the words are not English, so the phone picks a voice for them.
+    var lang: String? = nil
   }
 
   private let synth = AVSpeechSynthesizer()
   private var player: AVAudioPlayer?
   private let ends = PlaybackEnds()
   /// Pieces waiting for the one that is playing to end. A reply arrives a sentence at a time.
-  private var waiting: [(player: AVAudioPlayer?, text: String)] = []
+  private var waiting: [(player: AVAudioPlayer?, text: String, lang: String?)] = []
   /// The piece that is playing now.
   private var current: ObjectIdentifier?
   private var currentText = ""
   private var whenQuiet: (() -> Void)?
+  /// Told whenever speech starts or stops, so the screen can offer "interrupt".
+  var onSpeaking: ((Bool) -> Void)?
 
   init() {
     synth.delegate = ends
@@ -75,6 +79,13 @@ final class Speaker {
     return best ?? AVSpeechSynthesisVoice(language: "en-US")
   }
 
+  /// A voice on this phone for another language: the exact region, else any region of it.
+  static func voice(for lang: String) -> AVSpeechSynthesisVoice? {
+    if let exact = AVSpeechSynthesisVoice(language: lang) { return exact }
+    let family = lang.split(separator: "-").first.map(String.init) ?? lang
+    return AVSpeechSynthesisVoice.speechVoices().first { $0.language.hasPrefix(family + "-") }
+  }
+
   static var builtInVoiceName: String {
     guard let voice = bestBuiltInVoice() else { return "none" }
     switch voice.quality {
@@ -97,6 +108,7 @@ final class Speaker {
     player?.stop()
     player = nil
     if synth.isSpeaking { synth.stopSpeaking(at: .immediate) }
+    onSpeaking?(false)
   }
 
   var isQuiet: Bool { current == nil && waiting.isEmpty }
@@ -119,28 +131,29 @@ final class Speaker {
   /// Plays the backend's audio, or speaks the text with the phone's voice when there is none.
   /// Anything being said is cut off. Returns roughly how long it will take, in seconds.
   @discardableResult
-  func play(_ wav: Data?, text: String, remember: Bool = false) -> TimeInterval {
+  func play(_ wav: Data?, text: String, remember: Bool = false, lang: String? = nil) -> TimeInterval {
     stop()
-    if remember { lastReply = [Piece(wav: wav, text: text)] }
-    return enqueue(wav, text: text)
+    if remember { lastReply = [Piece(wav: wav, text: text, lang: lang)] }
+    return enqueue(wav, text: text, lang: lang)
   }
 
   /// Says this after whatever is being said now, or at once if nothing is. A streamed reply
   /// is played this way, one sentence after another with no gap for the next to be made.
   /// Returns roughly how long this piece lasts, in seconds.
   @discardableResult
-  func enqueue(_ wav: Data?, text: String) -> TimeInterval {
+  func enqueue(_ wav: Data?, text: String, lang: String? = nil) -> TimeInterval {
     let made = wav.flatMap { try? AVAudioPlayer(data: $0) }
     made?.prepareToPlay()
     if isQuiet {
       activate()
-      return start(made, text)
+      return start(made, text, lang)
     }
-    waiting.append((made, text))
+    waiting.append((made, text, lang))
     return made?.duration ?? Self.guess(text)
   }
 
-  private func start(_ made: AVAudioPlayer?, _ text: String) -> TimeInterval {
+  private func start(_ made: AVAudioPlayer?, _ text: String, _ lang: String? = nil) -> TimeInterval {
+    onSpeaking?(true)
     if let made {
       made.volume = volume
       made.delegate = ends
@@ -158,7 +171,7 @@ final class Speaker {
       return 0
     }
     let utterance = AVSpeechUtterance(string: text)
-    utterance.voice = Self.bestBuiltInVoice()
+    utterance.voice = lang.flatMap(Self.voice(for:)) ?? Self.bestBuiltInVoice()
     utterance.volume = volume
     current = ObjectIdentifier(utterance)
     currentText = text
@@ -178,11 +191,12 @@ final class Speaker {
     if waiting.isEmpty {
       let done = whenQuiet
       whenQuiet = nil
+      onSpeaking?(false)
       done?()
       return
     }
     let piece = waiting.removeFirst()
-    _ = start(piece.player, piece.text)
+    _ = start(piece.player, piece.text, piece.lang)
   }
 
   /// Runs `done` once everything queued has been said, or now if nothing is being said.
@@ -200,7 +214,7 @@ final class Speaker {
   func repeatLast() -> Bool {
     guard !lastReply.isEmpty else { return false }
     stop()
-    for piece in lastReply { enqueue(piece.wav, text: piece.text) }
+    for piece in lastReply { enqueue(piece.wav, text: piece.text, lang: piece.lang) }
     return true
   }
 

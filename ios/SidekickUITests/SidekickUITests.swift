@@ -76,6 +76,23 @@ final class SidekickUITests: XCTestCase {
     assertReceiptSaved(timeout: 30)
   }
 
+  /// Quick-mode chips: with the switch on, one tap on "Log receipt" sends the command.
+  func testAQuickModeChipSendsItsCommand() async throws {
+    app.launchEnvironment["SIDEKICK_EXTRAS"] = "chips"
+    await launch(source: "testImage")
+    let chip = app.buttons["chip_Log receipt"]
+    XCTAssertTrue(chip.waitForExistence(timeout: 15), "The chips row should be on the main screen")
+    chip.tap()
+    assertReceiptSaved(timeout: 30)
+  }
+
+  /// With every new switch off, as on a fresh install, there are no chips.
+  func testChipsAreHiddenUntilSwitchedOn() async throws {
+    await launch(source: "testImage")
+    XCTAssertTrue(app.buttons["send_button"].waitForExistence(timeout: 15))
+    XCTAssertFalse(app.buttons["chip_Log receipt"].exists)
+  }
+
   func testReceiptFromMockGlassesIsLogged() async throws {
     await launch(source: "mockGlasses")
     glasses = try await mockClient.kit.pairGlasses()

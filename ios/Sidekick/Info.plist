@@ -78,6 +78,16 @@
 	<string>Hears your command while you hold the talk button. Nothing else is recorded.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Turns the command you speak into text, on this phone.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Answers "where am I" when you ask. Your location is looked up on this phone and is not sent to the backend.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Adds a reminder to the Reminders app when you say "remind me" with a time.</string>
+	<key>NSRemindersUsageDescription</key>
+	<string>Adds a reminder to the Reminders app when you say "remind me" with a time.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Adds an event to your calendar when you ask. Sidekick cannot read your calendar.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Finds the phone number for a name when you say "call" or "text". Contacts stay on this phone.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- The backend is reached over HTTPS on the tailnet. Plain HTTP is allowed only for

@@ -65,6 +65,8 @@ enum StreamEvent: Equatable {
     var index: Int
     var text: String
     var audio: CommandReply.Audio?
+    /// Set when the sentence is not English (a translation).
+    var lang: String? = nil
   }
 
   case sentence(Sentence)
@@ -76,6 +78,7 @@ enum StreamEvent: Equatable {
     var index: Int?
     var text: String?
     var audio: CommandReply.Audio?
+    var lang: String?
     var reply: CommandReply?
     var detail: String?
   }
@@ -87,7 +90,7 @@ enum StreamEvent: Equatable {
     switch parsed.event {
     case "sentence":
       guard let text = parsed.text else { return nil }
-      return .sentence(Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio))
+      return .sentence(Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio, lang: parsed.lang))
     case "done":
       guard let reply = parsed.reply else { return nil }
       return .done(reply)
