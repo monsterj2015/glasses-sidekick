@@ -160,6 +160,8 @@ A question that needs current information goes to a new mode, `live`, which uses
 5. Silent controls: themed, grouped as Glasses, Hands, Phone, one helper line per switch, and a Diagnostics section at the bottom.
 6. Every tab: a bottom inset and a fade, so nothing shows through the floating tab bar.
 
+Found by CI on the way: a button press that arrived before the controls mapping had been downloaded (just after launch) was dropped. The app now fetches the mapping and acts on that press once.
+
 ### Redesign, stage 1 (2026-12-16)
 
 The design itself is in `data/review/design/` (not in the repo). What stage 1 builds:

@@ -1208,7 +1208,7 @@ final class AppModel: ObservableObject {
   // MARK: Inputs and actions
 
   /// Every recognised input arrives here, whatever it came from.
-  private func handle(_ input: String, reading: HandReading? = nil) {
+  private func handle(_ input: String, reading: HandReading? = nil, retried: Bool = false) {
     // Interrupt: while Sidekick is talking, a capture press or a double tap cuts it off and
     // listens, whatever those inputs are otherwise assigned to.
     if extras.interrupt, speaking, input == "capture_short" || input == "touch_double" {
@@ -1218,6 +1218,14 @@ final class AppModel: ObservableObject {
     }
     guard let bundle = controlsBundle else {
       controlNote = "The controls mapping hasn't been downloaded from the backend yet."
+      // Right after launch the mapping may not be here yet. Fetch it now and act on this
+      // input once, instead of dropping a press the wearer made on purpose.
+      if !retried {
+        Task {
+          await loadControls()
+          if controlsBundle != nil { handle(input, reading: reading, retried: true) }
+        }
+      }
       return
     }
     let context = self.context
