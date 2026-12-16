@@ -287,13 +287,17 @@ final class SidekickUITests: XCTestCase {
     send()
     assertReceiptSaved(timeout: 60)
     app.tabBars.buttons["Brain"].tap()
-    let saved = app.buttons["brain_item_receipt"]
+    // Other tests log the same receipt on the same backend, and each saved photo is its own
+    // row, so there may be several. This test works on the newest.
+    let receipts = app.buttons.matching(identifier: "brain_item_receipt")
+    let saved = receipts.firstMatch
     if !saved.waitForExistence(timeout: 20) {
       let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
       XCTFail("The Brain tab should list the receipt. On screen: \(shown)")
     }
     XCTAssertTrue(app.buttons["brain_all_activity"].exists, "The Saved / All activity filter should be there")
-    // "Forget this" on that one row: it goes, after a confirmation.
+    // "Forget this" on that one row: it goes, after a confirmation, and only it.
+    let before = receipts.count
     saved.tap()
     let forget = app.buttons["brain_forget"]
     XCTAssertTrue(forget.waitForExistence(timeout: 10), "The detail sheet should offer Forget this")
@@ -303,8 +307,12 @@ final class SidekickUITests: XCTestCase {
     let confirm = app.buttons["brain_forget_confirm"].firstMatch
     XCTAssertTrue(confirm.waitForExistence(timeout: 10))
     confirm.tap()
-    let gone = NSPredicate(format: "exists == false")
-    await fulfillment(of: [expectation(for: gone, evaluatedWith: saved)], timeout: 20)
+    var left = before
+    for _ in 0..<40 where left >= before || forget.exists {
+      try await Task.sleep(nanoseconds: 500_000_000)
+      left = receipts.count
+    }
+    XCTAssertEqual(left, before - 1, "Forgetting one receipt should remove that row and no other")
 
     app.tabBars.buttons["Glance"].tap()
     let example = app.buttons["glance_example_my reminders"]

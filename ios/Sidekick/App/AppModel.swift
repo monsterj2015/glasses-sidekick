@@ -652,7 +652,15 @@ final class AppModel: ObservableObject {
     timer?.mark("first_audio")
   }
 
+  /// Commands being sent right now. A command sent while the phone is locked sits in the
+  /// queue until its reply is in, and the queue must not send it a second time meanwhile:
+  /// the reply would be spoken twice.
+  private var delivering: Set<String> = []
+
   private func deliver(_ command: PendingCommand, jpeg: Data?, speak: Bool, timer: CommandTimer? = nil) async {
+    guard !delivering.contains(command.id) else { return }
+    delivering.insert(command.id)
+    defer { delivering.remove(command.id) }
     guard let client else {
       keep(command, jpeg: jpeg, why: "The backend isn't set up yet.")
       return
