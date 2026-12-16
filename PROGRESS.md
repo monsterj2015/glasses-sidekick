@@ -8,6 +8,7 @@
 - "Save that" audio is **on hold until you decide** (see "Decisions for you"). The backend can store a clip; the phone does not record or send one, and I am not building that. Transcripts keep working: "save that" stores the text the phone heard.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
+- The newest green iOS build is CI run 49677609075 (52 unit tests, 10 simulator UI tests, three .ipa files including `Sidekick-entitled.ipa`). Its log shows the mock glasses pausing on a tap, the app leaving them paused for 46 seconds, and resuming only when Resume was pressed.
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
 
@@ -142,7 +143,7 @@ Still open from the review (not fixed, with why):
 
 Not verified, and it matters:
 
-- The new Swift (face blur passes, pause handling, backgrounding, controls rework) compiles and passes the simulator tests only if the CI run for it is green; see "Current state" for the run. None of it has run on a real iPhone.
+- The new Swift (face blur passes, pause handling, backgrounding, controls rework) compiles and passes the simulator tests in CI run 49677609075. None of it has run on a real iPhone.
 - Whether the mock glasses pause a session on a tap the way real ones do is exactly what the new UI test checks; real glasses may differ.
 - Swipes may never arrive. Hand-sign reading during a one-second photo stream may be too short to catch a sign held for half a second.
 
