@@ -23,7 +23,7 @@ def test_the_copy_holds_spots_open_reminders_and_the_shopping_list(deps, fake):
     # Only the newest place for a thing is kept.
     assert spots == {"key": "in the blue bowl", "passport": "in the desk drawer"}
     assert copy["shopping"] == ["oat milk"]
-    assert [r["text"] for r in copy["reminders"]] == ["call the dentist"]
+    assert [r["text"] for r in copy["reminders"]] == ["Call the dentist"]
     assert copy["made_at"].endswith("+00:00")
     assert fake.calls == []
 
