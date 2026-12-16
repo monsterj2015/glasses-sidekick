@@ -169,6 +169,7 @@ final class AppModel: ObservableObject {
   private var undo = UndoTracker()
   private var watcher: HandSignWatcher?
   private let earcons = EarconPlayer()
+  private let cityLocation = CityLocation()
   private var arming = false
   private var lastArmError = ""
   private var watchers = Set<AnyCancellable>()
@@ -537,6 +538,12 @@ final class AppModel: ObservableObject {
     var command = PendingCommand(
       id: UUID().uuidString, transcript: transcript, time: BackendClient.isoNow(), hasImage: attachPhoto)
     history.insert(HistoryItem(id: command.id, transcript: transcript, state: .working), at: 0)
+    // A location goes with a question that cannot be answered without one ("what's the
+    // weather", "near me") and with nothing else. It is city-sized and is not kept.
+    if LiveRules.needsLocation(transcript), let spot = await cityLocation.find() {
+      command.lat = spot.lat
+      command.lon = spot.lon
+    }
     // A tick says "heard you" at once. The spoken reply follows so closely that saying
     // "On it" first would only delay it. The talk button has already made its own sound.
     if timer == nil, !silent { playEarcon("release") }
@@ -772,6 +779,16 @@ final class AppModel: ObservableObject {
       showLocal(reply, for: transcript)
       return true
     }
+    // The time and date here come from the phone's own clock: no network and no model.
+    if LiveRules.kind(transcript) == .time, LiveRules.place(in: transcript) == nil {
+      dropWarmUp()
+      if earcon, !silent { playEarcon("release") }
+      let said = LiveRules.localTime()
+      var reply = LocalReply(speech: said, display: said)
+      reply.route = "The phone's clock"
+      showLocal(reply, for: transcript)
+      return true
+    }
     guard extras.codes, CodeReader.isScanCommand(transcript) else { return false }
     if earcon, !silent { playEarcon("release") }
     let warm = warmUp
@@ -795,6 +812,12 @@ final class AppModel: ObservableObject {
   /// The PC can't be reached. The phone's encrypted copy answers what it can; after that,
   /// direct mode may answer a plain question. True if the command was answered.
   private func answeredOffline(_ command: PendingCommand, jpeg: Data?) async -> Bool {
+    // A live question is not worth queueing: by the time the PC is back the answer is old.
+    // Weather and the time are asked for by the phone itself; anything else says so plainly.
+    if let live = LiveRules.kind(command.transcript) {
+      showLocal(await liveWithoutPC(live, command), for: command.transcript, id: command.id)
+      return true
+    }
     if extras.phoneCopy, let copy = phoneCopyStore.load(),
       let reply = PhoneCopyAnswers.answer(command.transcript, from: copy)
     {
@@ -816,6 +839,43 @@ final class AppModel: ObservableObject {
     } catch {
       Log.error("extras", "direct_failed", error.localizedDescription, ["id": command.id])
       return false
+    }
+  }
+
+  private func liveWithoutPC(_ kind: LiveRules.Kind, _ command: PendingCommand) async -> LocalReply {
+    let text = command.transcript
+    let failed = LocalReply(
+      speech: "I can't reach your PC or the weather service right now.",
+      display: "Neither your PC nor the weather service could be reached.", ok: false)
+    switch kind {
+    case .web:
+      return LocalReply(speech: LiveRules.pcNeeded, display: LiveRules.pcNeeded, ok: false)
+    case .time:
+      guard let name = LiveRules.place(in: text) else {
+        let said = LiveRules.localTime()
+        return LocalReply(speech: said, display: said)
+      }
+      guard let spot = try? await PhoneWeather.find(name),
+        let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
+        let reply = forecast.time(in: spot.name)
+      else { return failed }
+      return reply
+    case .weather:
+      var where_: (name: String?, lat: Double, lon: Double)?
+      if let name = LiveRules.place(in: text) {
+        if let spot = try? await PhoneWeather.find(name) { where_ = (spot.name, spot.lat, spot.lon) }
+      } else if let lat = command.lat, let lon = command.lon {
+        where_ = (nil, lat, lon)
+      } else if let spot = await cityLocation.find() {
+        where_ = (nil, spot.lat, spot.lon)
+      } else {
+        let said = "Tell me the place, or allow location for Sidekick in the iPhone's Settings."
+        return LocalReply(speech: said, display: said, ok: false)
+      }
+      guard let spot = where_, let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
+        let reply = forecast.reply(for: text, place: spot.name)
+      else { return failed }
+      return reply
     }
   }
 

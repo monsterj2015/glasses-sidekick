@@ -497,6 +497,7 @@ struct ModeTag: View {
     case "note": return "note.text"
     case "forget": return "trash"
     case "translate": return "character.bubble"
+    case "live": return "dot.radiowaves.left.and.right"
     default: return "questionmark.bubble"
     }
   }
@@ -559,7 +560,9 @@ struct ReplyCard: View {
               Text("Working on it\u{2026}").font(.subheadline).foregroundStyle(Theme.Palette.text3)
             }
             if !compact, !item.display.isEmpty, item.display != item.speech {
-              Text(item.display).font(.subheadline).foregroundStyle(Theme.Palette.text2).lineLimit(6)
+              // Web addresses in the reply can be tapped. Nothing opens without a tap.
+              Text(Linkified.text(item.display)).font(.subheadline).foregroundStyle(Theme.Palette.text2)
+                .tint(Theme.Palette.accent)
                 .accessibilityIdentifier("reply_display")
             }
             HStack(alignment: .firstTextBaseline, spacing: 4) {

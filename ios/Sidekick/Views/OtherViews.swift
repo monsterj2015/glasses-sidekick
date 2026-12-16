@@ -156,6 +156,9 @@ struct StatusView: View {
                 StatRow(label: "Glasses nearby", value: glasses.hasActiveDevice ? "Yes" : "No")
                 StatRow(label: "Meta AI app", value: StatusWords.registration(glasses.registrationText))
                 StatRow(label: "Last error", value: model.lastError ?? glasses.lastError ?? "None")
+                if let status = model.backendStatus, let spent = status.live_today_usd, let cap = status.live_cap_usd {
+                  StatRow(label: "Live lookups today", value: String(format: "$%.2f of $%.2f", spent, cap), mono: true)
+                }
                 StatRow(label: "Backend version", value: model.backendStatus?.version ?? "Unknown")
               }
             }

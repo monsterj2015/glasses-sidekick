@@ -76,6 +76,9 @@ struct BackendStatus: Codable, Equatable {
   var spend_today_usd: Double
   var spend_month_usd: Double
   var budget_usd: Double
+  /// Web searches for live answers today, and their daily limit.
+  var live_today_usd: Double?
+  var live_cap_usd: Double?
   /// Optional backend features and whether they are switched on in the PC's .env file.
   struct Features: Codable, Equatable {
     var cost_routing: Bool?
@@ -125,6 +128,13 @@ struct PendingCommand: Codable, Equatable, Identifiable {
   var hasImage: Bool
   /// A shop barcode read from the photo on the phone, for a price check.
   var barcode: String? = nil
+  /// Where the wearer roughly is, to a tenth of a degree, and only for a question that needs
+  /// it ("what's the weather", "near me"). Left out of `CodingKeys` on purpose: the offline
+  /// queue is written to disk, and a location must never be.
+  var lat: Double? = nil
+  var lon: Double? = nil
+
+  enum CodingKeys: String, CodingKey { case id, transcript, time, hasImage, barcode }
 }
 
 struct BackendClient {
@@ -190,6 +200,10 @@ struct BackendClient {
     ]
     if let voice { fields.append(("voice", voice)) }
     if let barcode = command.barcode { fields.append(("barcode", barcode)) }
+    if let lat = command.lat, let lon = command.lon {
+      fields.append(("lat", String(lat)))
+      fields.append(("lon", String(lon)))
+    }
     req.httpBody = Self.multipartBody(fields: fields, jpeg: jpeg, boundary: boundary)
     return req
   }

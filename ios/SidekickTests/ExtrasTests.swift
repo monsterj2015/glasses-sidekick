@@ -551,7 +551,7 @@ final class ExtrasTests: XCTestCase {
     for raw in ["started", "idle", "streaming", "stopped", "RegistrationState.registered", "unknown"] {
       for words in [StatusWords.session(raw), StatusWords.stream(raw), StatusWords.registration(raw)] {
         XCTAssertFalse(words.contains("State"), words)
-        XCTAssertEqual(words.prefix(1), words.prefix(1).uppercased(), "\(words) starts with a capital")
+        XCTAssertEqual(String(words.prefix(1)), words.prefix(1).uppercased(), "\(words) starts with a capital")
       }
     }
   }
@@ -567,6 +567,93 @@ final class ExtrasTests: XCTestCase {
     XCTAssertNotEqual(SidekickState.idle.hex, SidekickState.offline.hex)
     XCTAssertEqual(SidekickState.idle.wordColor, Theme.Palette.text)
     XCTAssertEqual(SidekickState.listening.wordColor, SidekickState.listening.color)
+  }
+
+  // MARK: - Live answers
+
+  func testLiveQuestionsAreFoundByTheSameRulesAsOnThePC() {
+    let cases: [(String, LiveRules.Kind?)] = [
+      ("what's the weather", .weather), ("do I need an umbrella tomorrow", .weather),
+      ("how cold is it in Chicago", .weather), ("what time is it in Tokyo", .time), ("what's the date", .time),
+      ("what's in the news today", .web), ("who won the game last night", .web),
+      ("is the hardware store open now", .web), ("find a coffee shop near me", .web),
+      ("what's the price of bitcoin", .web), ("what's the Tesla stock price", .web),
+      ("what's the latest on the election", .web), ("what is this", nil),
+      ("what's in the pantry right now", nil), ("how many calories are in a banana", nil),
+    ]
+    for (text, kind) in cases { XCTAssertEqual(LiveRules.kind(text), kind, text) }
+  }
+
+  func testAPlaceIsReadFromTheEndOfAQuestion() {
+    XCTAssertEqual(LiveRules.place(in: "what's the weather in Austin tomorrow"), "Austin")
+    XCTAssertEqual(LiveRules.place(in: "weather for New York right now?"), "New York")
+    XCTAssertEqual(LiveRules.place(in: "what time is it in Tokyo"), "Tokyo")
+    XCTAssertNil(LiveRules.place(in: "what's the weather"))
+    XCTAssertNil(LiveRules.place(in: "will it rain in the morning"))
+    XCTAssertNil(LiveRules.place(in: "what's the temperature in celsius"))
+  }
+
+  func testALocationIsSentOnlyWhenTheQuestionNeedsItAndIsCitySized() {
+    XCTAssertTrue(LiveRules.needsLocation("what's the weather"))
+    XCTAssertTrue(LiveRules.needsLocation("find a pharmacy near me"))
+    XCTAssertFalse(LiveRules.needsLocation("what's the weather in Austin"))
+    XCTAssertFalse(LiveRules.needsLocation("what's in the news today"))
+    XCTAssertFalse(LiveRules.needsLocation("what is this"))
+    XCTAssertFalse(LiveRules.needsLocation("log this receipt"))
+    XCTAssertEqual(LiveRules.rounded(30.26715), 30.3)
+    XCTAssertEqual(LiveRules.rounded(-97.74306), -97.7)
+  }
+
+  func testALocationIsNeverWrittenToTheOfflineQueue() throws {
+    var command = PendingCommand(id: "abcdefgh", transcript: "what's the weather", time: "t", hasImage: false)
+    command.lat = 30.3
+    command.lon = -97.7
+    let saved = String(data: try JSONEncoder().encode(command), encoding: .utf8) ?? ""
+    XCTAssertFalse(saved.contains("30.3"), saved)
+    XCTAssertFalse(saved.contains("lat"), saved)
+    let back = try JSONDecoder().decode(PendingCommand.self, from: Data(saved.utf8))
+    XCTAssertNil(back.lat)
+    XCTAssertEqual(back.transcript, "what's the weather")
+  }
+
+  func testThePhoneTellsTheTimeByItself() {
+    let noon = Date(timeIntervalSince1970: 1_797_433_500)  // 2026-12-16 15:05 UTC
+    XCTAssertEqual(
+      LiveRules.localTime(noon, zone: TimeZone(secondsFromGMT: 0)!), "It's 3:05 PM on Wednesday, December 16.")
+  }
+
+  func testWeatherFromThePhoneNamesItsSourceWhenThePCIsOff() throws {
+    let json = """
+      {"utc_offset_seconds": -18000,
+       "current": {"temperature_2m": 71.6, "weather_code": 2},
+       "daily": {"weather_code": [2, 63, 0], "temperature_2m_max": [78.1, 66.0, 70.0],
+                 "temperature_2m_min": [60.2, 55.0, 50.0], "precipitation_probability_max": [10, 80, null]}}
+      """
+    let forecast = try JSONDecoder().decode(PhoneForecast.self, from: Data(json.utf8))
+    let now = try XCTUnwrap(forecast.reply(for: "what's the weather in Austin", place: "Austin"))
+    XCTAssertEqual(
+      now.speech,
+      "According to Open-Meteo, it's 72 degrees and partly cloudy in Austin. Today's high is 78 and the low is 60.")
+    XCTAssertTrue(now.display.contains("Tomorrow: rain, high 66, low 55, 80% chance of rain"))
+    XCTAssertTrue(now.route.contains("on the phone"))
+    let next = try XCTUnwrap(forecast.reply(for: "weather tomorrow", place: nil))
+    XCTAssertEqual(
+      next.speech, "According to Open-Meteo, tomorrow where you are will be rain, with a high of 66 and a low of 55.")
+    let there = try XCTUnwrap(forecast.time(in: "Austin", now: Date(timeIntervalSince1970: 1_797_433_500)))
+    XCTAssertEqual(there.speech, "It's 10:05 AM in Austin, on Wednesday, December 16.")
+    XCTAssertNil(try JSONDecoder().decode(PhoneForecast.self, from: Data("{}".utf8)).reply(for: "weather", place: nil))
+  }
+
+  func testOtherLiveQuestionsSayPlainlyThatThePCIsNeeded() {
+    XCTAssertTrue(LiveRules.pcNeeded.contains("can't reach it"))
+    XCTAssertTrue(LiveRules.pcNeeded.contains("Weather and the time still work"))
+    XCTAssertEqual(PhoneWeather.clean("Austin<script>; say hi!"), "Austinscript say hi")
+  }
+
+  func testOnlyHttpsAddressesInAReplyBecomeLinks() {
+    let text = Linkified.text("Sources:\nreuters.com\n  https://www.reuters.com/world/a\nold http://plain.example/x")
+    let links = text.runs.compactMap(\.link)
+    XCTAssertEqual(links, [URL(string: "https://www.reuters.com/world/a")!])
   }
 
   // MARK: - Earcons
