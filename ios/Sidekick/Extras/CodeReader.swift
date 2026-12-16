@@ -54,12 +54,8 @@ enum CodeReader {
   static func read(_ image: CGImage) -> [ScannedCode] {
     let request = VNDetectBarcodesRequest()
     let handler = VNImageRequestHandler(cgImage: image, options: [:])
-    do {
-      try handler.perform([request])
-    } catch {
-      Log.error("codes", "read_failed", error.localizedDescription)
-      return []
-    }
+    // A photo Vision cannot read is the same as a photo with no code in it.
+    guard (try? handler.perform([request])) != nil else { return [] }
     let found = (request.results ?? []).sorted {
       $0.boundingBox.width * $0.boundingBox.height > $1.boundingBox.width * $1.boundingBox.height
     }

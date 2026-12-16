@@ -11,7 +11,7 @@
 - The newest green iOS build is CI run 49677609075 (52 unit tests, 10 simulator UI tests, three .ipa files including `Sidekick-entitled.ipa`). Its log shows the mock glasses pausing on a tap, the app leaving them paused for 46 seconds, and resuming only when Resume was pressed.
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
-- The features borrowed from VisionClaude and RayBanClaude are built, each behind its own switch and off by default. See "New features" under Done. Real-model spend for that work: $0 (limit 25 cents).
+- The features borrowed from VisionClaude and RayBanClaude are built, each behind its own switch and off by default. See "New features" under Done. Real-model spend for that work: $0.00001 (limit 25 cents).
 
 ## Decisions for you
 
@@ -124,7 +124,7 @@ Not verified, and said plainly:
 
 - None of the phone features has run on a real iPhone. The simulator covers the chips end to end and the pure logic of the rest.
 - Phone actions: whether iOS shows each permission prompt as expected under free signing is unproven. None of them needs a paid capability according to Apple's table, but only the phone can confirm.
-- Direct mode's request was written from the Claude API reference and checked by unit tests of its shape; it has never been sent. The first real question will cost well under a cent.
+- Direct mode's request shape was checked once against the real API from the PC (a one-sentence question to Haiku, $0.00001, answered). The phone itself has never sent one.
 - Translations spoken in another language use whatever voice the iPhone has for it. If none is installed, the English voice reads it badly; voices are a free download in the iPhone's Settings.
 - Timers and alarms are notifications. They do not ring through Silent mode or a Focus, and the app says so in the reply.
 
@@ -292,6 +292,34 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 4. Collan: the Lock Screen Live Activity sideload trial (under "Waiting on Collan").
 5. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
+
+## One build to sideload: combined phone test (2026-12-15, evening)
+
+Get the build (PowerShell, repo root). Delete the old files first so the new ones are not mixed with them:
+
+```powershell
+Remove-Item builds\*.ipa -ErrorAction SilentlyContinue
+gh run download RUN_ID --name Sidekick-unsigned-ipa --dir builds
+```
+
+Sideload **`builds\Sidekick-unsigned.ipa`** with Sideloadly, bundle ID exactly `com.collan.sidekick`. (`Sidekick-entitled.ipa` in the same folder is only for the Sideloadly log trial under "Waiting on Collan"; `Sidekick-with-widget.ipa` is only for the Lock Screen trial.)
+
+On the PC, before starting: add `SIDEKICK_TRANSLATOR=1` and `SIDEKICK_COST_ROUTING=1` to `.env` if you want to try those two, then run `.venv\Scripts\python -m sidekick serve` and, in a second window, `tailscale serve --bg 8787`. On the phone, open Settings > New features and turn on **Quick-mode chips**, **Read QR codes and barcodes**, **Phone actions** and **Interrupt**. The whole test costs about two cents.
+
+1. **Sample receipt on mock glasses, and the new voice.** Photo from: Mock glasses. Type `log this receipt`, Send. Expect the sample receipt as the photo, the reply spoken in the Kokoro voice, and under the cost a small line saying which model answered.
+2. **Spoken words on the dashboard.** Hold the talk button, say "what is the tallest mountain", let go. On the PC open http://127.0.0.1:8787, sign in: the timeline row shows your words and its route.
+3. **Latency timings.** Hold the button, say "what is this", let go. Expect the answer to start within about 2 seconds. On the dashboard open **Speed**: the row for that command shows each stage in milliseconds.
+4. **Controls editor.** Settings > Controls: turn on "Capture button and touchpad", change what Double press does, and under the inputs to try on mock glasses tap it. Expect the new action. On the dashboard's Controls page the same change shows.
+5. **Quick-mode chips.** On the main screen tap the **Log receipt** chip: expect "Already logged". Tap **What is this**. In Settings > New features > Edit the chips, rename one and add one; both show on the main screen.
+6. **QR reading.** Settings > Mock glasses: turn on "See through the phone's camera". Point the phone at any QR code (a product box will do), type `scan this code`, Send. Expect "A link to (site). I haven't opened it." spoken, the full link on screen, the route "On the phone", no cost, and nothing opened.
+7. **Interrupt.** Type `tell me about the history of the bicycle`, Send. While it is talking tap **Stop and listen**: speech stops at once, the listening tick plays, and what you say next is sent.
+8. **A phone action.** Type `set a timer for 1 minute`, Send. Allow notifications. Expect "Timer set for 1 minute." with route "On the phone", and a notification a minute later. Then type `call 555 0100`: expect a "Waiting for your tap" row and no call until you tap it (tap Cancel).
+9. **Offline queue (still open from Phase 2).** Stop `serve` on the PC. Type `log this receipt`, Send: it says it can't reach the backend and shows "1 waiting to send". Start `serve` again: within 30 seconds it goes through.
+10. **Optional, if you turned them on.** Translator: type `how do you say thank you in Spanish`. Offline copy: turn on "Offline copy on this phone", run `remember my keys are in the blue bowl`, wait for the note under the switch to say "Updated", stop `serve`, ask `where are my keys`: the answer comes from the phone and says so.
+
+Tell me which steps failed and what the screen said. `.venv\Scripts\python -m sidekick logs --follow` on the PC shows what the app did.
+
+**The five real photos for the accuracy check.** Put them in `data\eval_photos\` (the folder is gitignored and never leaves the PC), named `fridge.jpg`, `shelf.jpg`, `keys.jpg`, `plant.jpg` and `pet.jpg`. Then run `.venv\Scripts\python -m sidekick eval photos`. It sends each through the real model and prints what came back for you to judge; a few cents in total.
 
 ## Review fixes manual test (PC only, about five minutes, free)
 
