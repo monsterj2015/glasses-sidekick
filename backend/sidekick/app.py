@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, budget, controls, forget
+from . import __version__, budget, controls, forget, phone_copy
 from .db import now_iso, parse_time
 from .modes import active
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
@@ -339,7 +339,19 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             "spend_month_usd": round(month.spent_usd, 4),
             "budget_usd": month.cap_usd,
             "daily_budget_usd": month.daily_cap_usd,
+            # Which optional backend features are switched on, so the app can say so.
+            "features": {
+                "cost_routing": deps.settings.cost_routing,
+                "translator": deps.settings.translator,
+            },
         }
+
+    @app.get("/v1/phone-copy", dependencies=auth)
+    def phone_copy_snapshot() -> dict:
+        """Spots, open reminders and the shopping list, for the phone to keep (encrypted)
+        and answer from when this PC is unreachable."""
+        with deps.lock:
+            return phone_copy.snapshot(deps.conn)
 
     from .dashboard import create_dashboard
 
