@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, budget, controls, forget, phone_copy
+from . import __version__, budget, controls, forget, phone_copy, phone_views
 from .db import now_iso, parse_time
 from .modes import active
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
@@ -349,6 +349,34 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 "translator": deps.settings.translator,
             },
         }
+
+    # The phone's Brain and Glance tabs. All of these read saved data and call no model.
+    @app.get("/v1/brain/timeline", dependencies=auth)
+    def brain_timeline(days: int = 14, q: str = "") -> dict:
+        with deps.lock:
+            return phone_views.timeline(deps.conn, days, q.strip()[:80] or None)
+
+    @app.get("/v1/brain/reminders", dependencies=auth)
+    def brain_reminders() -> dict:
+        with deps.lock:
+            return phone_views.reminders(deps.conn)
+
+    @app.post("/v1/brain/reminders/{reminder_id}", dependencies=auth)
+    def brain_reminder_done(reminder_id: int, done: Annotated[bool, Form()] = True) -> dict:
+        with deps.lock:
+            if not phone_views.set_done(deps.conn, reminder_id, done):
+                raise HTTPException(404, "No such reminder")
+            return phone_views.reminders(deps.conn)
+
+    @app.get("/v1/stats/days", dependencies=auth)
+    def stats_days(days: int = 14) -> dict:
+        with deps.lock:
+            return {"days": phone_views.days(deps.conn, days)}
+
+    @app.get("/v1/glance/now", dependencies=auth)
+    def glance_now() -> dict:
+        with deps.lock:
+            return phone_views.now_card(deps.conn, deps.settings)
 
     @app.get("/v1/phone-copy", dependencies=auth)
     def phone_copy_snapshot() -> dict:
