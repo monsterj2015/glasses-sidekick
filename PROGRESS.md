@@ -8,7 +8,8 @@
 - "Save that" keeps text only (your decision of 2026-12-15). The backend's clip storage, the dashboard player and the clip endpoints are removed; an old database has its clips deleted and the column dropped the next time the backend starts.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
-- The newest green iOS build is CI run 49677609075 (52 unit tests, 10 simulator UI tests, three .ipa files including `Sidekick-entitled.ipa`). Its log shows the mock glasses pausing on a tap, the app leaving them paused for 46 seconds, and resuming only when Resume was pressed.
+- The newest green iOS build is CI run 49717590521 (99 unit tests, 15 simulator UI tests). It has the borrowed features, camera on and pocket mode, and it is the build to sideload. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
+- Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
 - The features borrowed from VisionClaude and RayBanClaude are built, each behind its own switch and off by default. See "New features" under Done. Real-model spend for that work: $0.00001 (limit 25 cents).
@@ -342,10 +343,10 @@ Get the build (PowerShell, repo root). Delete the old files first so the new one
 
 ```powershell
 Remove-Item builds\*.ipa -ErrorAction SilentlyContinue
-gh run download RUN_ID --name Sidekick-unsigned-ipa --dir builds
+gh run download 49717590521 --name Sidekick-unsigned-ipa --dir builds
 ```
 
-Sideload **`builds\Sidekick-unsigned.ipa`** with Sideloadly, bundle ID exactly `com.collan.sidekick`. (`Sidekick-entitled.ipa` in the same folder is only for the Sideloadly log trial under "Waiting on Collan"; `Sidekick-with-widget.ipa` is only for the Lock Screen trial.)
+Sideload **`builds\Sidekick-unsigned.ipa`** with Sideloadly, bundle ID exactly `com.collan.sidekick`. (`Sidekick-entitled.ipa` in the same folder is the Wi-Fi variant, only of use with a paid Apple team; `Sidekick-with-widget.ipa` is only for the Lock Screen trial.)
 
 On the PC, before starting: add `SIDEKICK_TRANSLATOR=1` and `SIDEKICK_COST_ROUTING=1` to `.env` if you want to try those two, then run `.venv\Scripts\python -m sidekick serve` and, in a second window, `tailscale serve --bg 8787`. On the phone, open Settings > New features and turn on **Quick-mode chips**, **Read QR codes and barcodes**, **Phone actions** and **Interrupt**. The whole test costs about two cents.
 
@@ -359,7 +360,8 @@ On the PC, before starting: add `SIDEKICK_TRANSLATOR=1` and `SIDEKICK_COST_ROUTI
 8. **A phone action.** Type `set a timer for 1 minute`, Send. Allow notifications. Expect "Timer set for 1 minute." with route "On the phone", and a notification a minute later. Then type `call 555 0100`: expect a "Waiting for your tap" row and no call until you tap it (tap Cancel).
 9. **Offline queue (still open from Phase 2).** Stop `serve` on the PC. Type `log this receipt`, Send: it says it can't reach the backend and shows "1 waiting to send". Start `serve` again: within 30 seconds it goes through.
 10. **Camera on.** Settings > Controls: turn on "Camera on (for hand signs)". Set Photo from to **Phone camera**. On the main screen tap the **Camera on** chip: expect a rising two-note sound and a red "Camera on for hand signs" row counting down from 30. Hold a thumbs up in front of the phone's back camera for a second: expect its sound, "speech volume" going up in Settings > Controls, and the countdown starting again. Show an open palm: a falling two-note sound and the row goes. Tap the chip again and wait 30 seconds without a sign: it turns itself off. Then type `camera on` and `camera off`. With **Mock glasses** as the source the chip also works, but there is no hand in the mock's video to read.
-11. **Optional, if you turned them on.** Translator: type `how do you say thank you in Spanish`. Offline copy: turn on "Offline copy on this phone", run `remember my keys are in the blue bowl`, wait for the note under the switch to say "Updated", stop `serve`, ask `where are my keys`: the answer comes from the phone and says so.
+11. **Pocket mode, phone only (no glasses needed).** Settings > Controls: turn on "Pocket mode (phone locked)" and allow the microphone and speech recognition. The row under it should say **Listening**. Say "Sidekick, what is the tallest mountain": expect a tone after "Sidekick" and a spoken answer. Lock the phone, wait two minutes, say it again. Unlock and open the Status tab: "Finished while locked" should be 1 or more. Leave it locked and unplugged for twenty minutes if you can; "Phone battery use" then shows a figure. Turn the switch off afterwards if you do not want the microphone on.
+12. **Optional, if you turned them on.** Translator: type `how do you say thank you in Spanish`. Offline copy: turn on "Offline copy on this phone", run `remember my keys are in the blue bowl`, wait for the note under the switch to say "Updated", stop `serve`, ask `where are my keys`: the answer comes from the phone and says so.
 
 Tell me which steps failed and what the screen said. `.venv\Scripts\python -m sidekick logs --follow` on the PC shows what the app did.
 
