@@ -13,6 +13,7 @@ size of a city, before they are used in a request.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.parse
@@ -66,6 +67,25 @@ PLACE = re.compile(
     re.IGNORECASE,
 )
 NOT_PLACES = {"celsius", "fahrenheit", "degrees", "here", "my area", "my city", "town"}
+# "the forecast for tomorrow", "will it rain in an hour", "a jacket for work": what follows
+# "in", "for" or "at" is often a time or an everyday spot, not somewhere to look up.
+LEADING_WORDS = {"the", "this", "a", "an", "next", "later", "my"}
+NOT_PLACE_WORDS = {
+    "today", "tomorrow", "tonight", "now", "later", "morning", "afternoon", "evening", "night",
+    "weekend", "week", "month", "hour", "hours", "minute", "minutes", "day", "days", "bit",
+    "while", "moment", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday",
+    "sunday", "work", "home", "school", "lunch", "dinner", "breakfast", "few", "couple", "rest",
+    "sure", "real", "me", "us",
+}  # fmt: skip
+
+
+def is_place(words: str) -> bool:
+    """False for a time or an everyday spot standing where a place name could ("tomorrow",
+    "an hour", "the weekend", "work"). The phone has the same rule."""
+    rest = [w for w in re.findall(r"[a-z']+", words.lower())]
+    while rest and rest[0] in LEADING_WORDS:
+        rest.pop(0)
+    return bool(rest) and rest[0] not in NOT_PLACE_WORDS
 
 
 def kind(transcript: str) -> str | None:
@@ -89,7 +109,7 @@ def place_in(transcript: str) -> str | None:
     if not found:
         return None
     place = found.group("place").strip(" .,'-")
-    return None if place.lower() in NOT_PLACES or not place else place
+    return place if place and place.lower() not in NOT_PLACES and is_place(place) else None
 
 
 def needs_location(transcript: str) -> bool:
@@ -111,7 +131,14 @@ def fetch_json(url: str, params: dict) -> dict:
     full = url + "?" + urllib.parse.urlencode(params)
     request = urllib.request.Request(full, headers={"User-Agent": "sidekick-backend"})
     with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_SECONDS) as response:  # noqa: S310
-        return json.loads(response.read().decode("utf-8"))
+        data = json.loads(response.read().decode("utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("The service did not send a JSON object")
+    return data
+
+
+# What can go wrong fetching: no network, a cut-off reply, or a reply that is not what we asked for.
+FETCH_ERRORS = (OSError, ValueError, http.client.HTTPException)
 
 
 REAL_FETCH = fetch_json
@@ -133,7 +160,7 @@ def find_place(name: str) -> Spot:
         data = fetch_json(
             GEOCODE_URL, {"name": name, "count": 1, "language": "en", "format": "json"}
         )
-    except (OSError, ValueError) as e:
+    except FETCH_ERRORS as e:
         raise LiveError("I couldn't reach the weather service.") from e
     results = data.get("results") or []
     if not results:
@@ -143,7 +170,10 @@ def find_place(name: str) -> Spot:
     parts = [str(top.get("name") or name), str(top.get("admin1") or top.get("country") or "")]
     # "Tokyo, Tokyo" is said once.
     label = ", ".join(dict.fromkeys(clean(p) for p in parts if clean(p)))
-    return Spot(label or name, float(top["latitude"]), float(top["longitude"]))
+    try:
+        return Spot(label or name, float(top["latitude"]), float(top["longitude"]))
+    except (KeyError, TypeError, ValueError) as e:
+        raise LiveError(f"I couldn't find a place called {name}.") from e
 
 
 def clean(text: str) -> str:
@@ -191,7 +221,7 @@ def forecast(spot: Spot, metric: bool = False) -> dict:
         params |= {"temperature_unit": "fahrenheit", "wind_speed_unit": "mph"}
     try:
         return fetch_json(FORECAST_URL, params)
-    except (OSError, ValueError) as e:
+    except FETCH_ERRORS as e:
         raise LiveError("I couldn't reach the weather service.") from e
 
 
@@ -296,7 +326,7 @@ def time_at(spot: Spot, now: datetime | None = None) -> tuple[str, str]:
             },
         )
         offset = int(data["utc_offset_seconds"])
-    except (OSError, ValueError, KeyError, TypeError) as e:
+    except (*FETCH_ERRORS, KeyError, TypeError) as e:
         raise LiveError("I couldn't look up the time there.") from e
     if abs(offset) > 16 * 3600:
         raise LiveError("I couldn't look up the time there.")

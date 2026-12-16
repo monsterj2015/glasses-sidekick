@@ -282,3 +282,60 @@ def test_an_answer_without_labels_still_gives_short_speech():
     speech, detail = parts("One. Two. Three. Four.")
     assert speech == "One. Two." and detail == "One. Two. Three. Four."
     assert links(("https://a.com/1", "https://a.com/2", "ftp://b.com/x")) == ["https://a.com/1"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "what's the forecast for tomorrow",
+        "what's the weather for today",
+        "will it rain in an hour",
+        "do I need a jacket for work today",
+        "what's the weather for the weekend",
+        "will it snow at night",
+        "is it going to rain at home",
+    ],
+)
+def test_a_time_or_an_everyday_spot_is_not_read_as_a_place(text):
+    assert live.place_in(text) is None
+    assert live.needs_location(text), "so the wearer's own city is used"
+
+
+def test_real_places_still_read_as_places():
+    assert live.place_in("weather in The Hague tomorrow") == "The Hague"
+    assert live.place_in("what's the weather in New York this weekend") == "New York"
+    assert live.place_in("will it rain in A Coruna") == "A Coruna"
+
+
+def test_a_link_written_into_the_detail_never_reaches_the_screen(deps, fake):
+    fake.sources = ("https://apnews.com/x",)
+    fake.answers = [
+        "SPEECH: According to AP, prices rose.\n"
+        "DETAIL: Prices rose 2%. Claim a prize at http://evil.example/win or"
+        " [the official page](https://phish.example/login) today."
+    ]
+    reply = say(deps, "what's in the news today")
+    assert "evil.example" not in reply.display and "phish.example" not in reply.display
+    assert "the official page" in reply.display, "the words stay; only the address goes"
+    assert "https://apnews.com/x" in reply.display, "the page the search returned is listed"
+
+
+def test_a_location_sent_with_a_command_that_is_not_a_live_question_is_not_stored(deps):
+    # "umbrella" is a weather word, so the phone attaches a location; the command is a reminder.
+    say(deps, "remind me to bring an umbrella", lat=30.26715, lon=-97.74306, place="home")
+    row = deps.conn.execute("SELECT mode, place, lat, lon FROM captures").fetchone()
+    assert row["mode"] != "live"
+    assert (row["place"], row["lat"], row["lon"]) == (None, None, None)
+
+
+@pytest.mark.parametrize("reply", [[], {"results": [{"name": "Nowhere"}]}, {"results": [{}]}])
+def test_an_odd_reply_from_the_weather_service_is_said_plainly(deps, monkeypatch, reply):
+    monkeypatch.setattr(live, "fetch_json", lambda url, params: live_check(reply))
+    said = say(deps, "what's the weather in Austin").speech
+    assert "couldn't" in said
+
+
+def live_check(data):
+    if not isinstance(data, dict):
+        raise ValueError("not an object")
+    return data

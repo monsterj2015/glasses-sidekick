@@ -66,6 +66,14 @@ def plain(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def no_links(text: str) -> str:
+    """The detail without any web address in it. A page can talk the model into writing one,
+    so the only links shown are the ones listed from the search itself (see `links`)."""
+    text = re.sub(r"\[([^\]]*)\]\(\s*https?://[^)\s]*\s*\)", r"\1", text)
+    text = re.sub(r"<?https?://[^\s>)\]]+>?", "", text)
+    return re.sub(r"[ \t]+\n", "\n", re.sub(r"[ \t]{2,}", " ", text)).strip()
+
+
 def links(sources: tuple[str, ...]) -> list[str]:
     """Up to a few of the pages the search really returned: https only, one per site. Links
     the model wrote itself are never shown, so a page cannot plant one."""
@@ -176,7 +184,7 @@ class LiveMode(Mode):
             return Reply(said, said, {"live": live.WEB, "found": False})
         pages = links(found.sources)
         market = live.is_market(ctx.transcript)
-        display = detail
+        display = no_links(detail)
         if market:
             display += f"\n\n{INFO_ONLY}"
         if pages:

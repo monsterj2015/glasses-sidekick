@@ -192,3 +192,60 @@ def test_the_now_card_lists_the_next_three_reminders(deps):
         "Thing 0, due on Friday",
         "Thing 3, due on Dec 30",
     ]
+
+
+def test_a_reminder_with_a_due_date_that_is_not_a_date_does_not_break_the_tabs(client, deps):
+    remind(deps, "Renew the lease", due="next Friday", source="brain")
+    remind(deps, "Pay rent", due="2026-12-20T00:00:00")
+    body = client.get("/v1/brain/reminders", headers=AUTH)
+    assert body.status_code == 200
+    by_text = {r["text"]: r for r in body.json()["open"]}
+    assert (
+        by_text["Renew the lease"]["due"] is None
+        and by_text["Renew the lease"]["days_left"] is None
+    )
+    assert by_text["Pay rent"]["due"] == "2026-12-20"
+    assert client.get("/v1/glance/now", headers=AUTH).status_code == 200
+    lease = by_text["Renew the lease"]["id"]
+    assert client.post(f"/v1/brain/reminders/{lease}", headers=AUTH).status_code == 200
+
+
+def test_the_nightly_review_stores_a_due_date_only_if_it_is_one():
+    from sidekick.brain_job import clean_due
+
+    assert clean_due("2026-12-20") == "2026-12-20"
+    assert clean_due(" 2026-12-20T09:00:00 ") == "2026-12-20"
+    assert (
+        clean_due("Friday") is None and clean_due("12/20/2026") is None and clean_due(None) is None
+    )
+
+
+def test_two_saved_photos_are_two_rows_so_forgetting_one_keeps_the_other(client, deps, fake, photo):
+    fake.answers = [receipt(), receipt(date="2026-12-01")]
+    handle_command(deps, "log this receipt", [photo])
+    handle_command(deps, "log this receipt", [photo])
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    receipts = [i for i in today["items"] if i["mode"] == "receipt" and i["saved"]]
+    assert len(receipts) == 2 and all(len(i["ids"]) == 1 for i in receipts)
+    client.delete(f"/v1/captures/{receipts[0]['id']}", headers=AUTH)
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    assert [i["id"] for i in today["items"]] == [receipts[1]["id"]]
+
+
+def test_a_busy_day_of_questions_does_not_push_saved_things_out(client, deps, monkeypatch):
+    handle_command(deps, "remember my keys are on the desk", [])
+    for n in range(12):
+        handle_command(deps, f"where is my gadget{n}", [])  # nothing saved under it
+    monkeypatch.setattr(phone_views, "MAX_ITEMS", 5)
+    body = client.get("/v1/brain/timeline", headers=AUTH).json()
+    assert [i["headline"] for d in body["days"] for i in d["items"]] == ["Keys: on the desk"]
+    assert body["week"][-1]["count"] == 1
+    everything = client.get("/v1/brain/timeline", headers=AUTH, params={"all": "true"}).json()
+    assert sum(len(d["items"]) for d in everything["days"]) == 5
+
+
+def test_a_fact_i_asked_it_to_remember_is_a_saved_thing(client, deps):
+    handle_command(deps, "remember that the wifi password is on the fridge", [])
+    (today,) = client.get("/v1/brain/timeline", headers=AUTH).json()["days"]
+    (item,) = today["items"]
+    assert item["saved"] and "wifi password" in item["headline"].lower()

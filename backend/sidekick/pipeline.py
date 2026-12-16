@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
-from . import brain_job, budget, forget, routes
+from . import brain_job, budget, forget, live, routes
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
@@ -233,6 +233,9 @@ def _handle(
     else:
         if images:
             image_path = store_image(images[0], settings.images_dir, capture_id, created)
+        # The phone attaches a location only to a question that needs one. Whatever mode ends
+        # up handling it (a translate session, a game), that location is not kept.
+        unplaced = mode_name == "live" or live.needs_location(transcript)
         # The capture row goes in first so rows a mode writes can point at it.
         conn.execute(
             # OR IGNORE: a retry of a command that was cut off part-way reuses its row.
@@ -246,11 +249,17 @@ def _handle(
                 image_path.as_posix() if image_path else None,
                 # A live question uses the location to answer and then lets it go: it is
                 # never written down.
-                None if mode_name == "live" else place,
-                None if mode_name == "live" else lat,
-                None if mode_name == "live" else lon,
+                None if unplaced else place,
+                None if unplaced else lat,
+                None if unplaced else lon,
             ),
         )
+        if unplaced:
+            # A retry reuses the row from the first try, which may have been stored with one.
+            conn.execute(
+                "UPDATE captures SET place = NULL, lat = NULL, lon = NULL WHERE id = ?",
+                (capture_id,),
+            )
         conn.commit()
         ctx = CommandContext(
             capture_id=capture_id,

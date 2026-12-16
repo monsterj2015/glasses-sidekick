@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from . import budget
 from .config import Settings
@@ -73,8 +73,9 @@ def _is_saved(row: sqlite3.Row, data: dict) -> bool:
     if row["mode"] == "memory":
         # Only a photo kept on purpose with a gesture, not the passive memory frames.
         return "gesture" in (data.get("labels") or [])
-    if row["mode"] == "note":
-        return data.get("saved") is True
+    # A note, a fact ("remember that...") or a rule: kept as words in the capture itself.
+    if data.get("saved") is True and data.get("note"):
+        return True
     return bool(row["stored"])
 
 
@@ -96,7 +97,7 @@ def _title(conn: sqlite3.Connection, row: sqlite3.Row, data: dict) -> str:
         ).fetchone()
         if r is not None:
             return f"{tidy(r['name']).capitalize()}: {_short(r['place'], 80)}"
-    if mode == "note" and data.get("note"):
+    if data.get("note"):
         return _short(str(data["note"]), 90)
     if mode == "inventory":
         r = conn.execute(
@@ -152,11 +153,20 @@ def _match(q: str) -> str | None:
 
 
 def _items(
-    conn: sqlite3.Connection, since: datetime | None = None, match: str | None = None
+    conn: sqlite3.Connection,
+    since: datetime | None = None,
+    match: str | None = None,
+    saved_only: bool = False,
+    limit: int | None = None,
 ) -> list[dict]:
     """Every command in the period (or matching the search), newest first, each marked as
-    saved or not. Repeats of the same thing on one day are folded into one row."""
-    sql = f"SELECT c.*, (c.id IN ({_STORED})) AS stored FROM captures c WHERE c.mode != 'forget'"
+    saved or not. Repeats of the same thing on one day are folded into one row. `limit` is
+    on the rows returned, so a busy day of questions cannot push saved things out."""
+    # Memory-mode frames arrive every few seconds; only a photo kept with a gesture is read.
+    sql = (
+        f"SELECT c.*, (c.id IN ({_STORED})) AS stored FROM captures c"
+        " WHERE c.mode != 'forget' AND (c.mode != 'memory' OR c.data_json LIKE '%\"gesture\"%')"
+    )
     args: list = []
     if match:
         sql += " AND c.id IN (SELECT capture_id FROM search WHERE search MATCH ?)"
@@ -172,7 +182,7 @@ def _items(
         saved = _is_saved(row, data)
         if row["mode"] == "memory" and not saved:
             continue
-        if not saved and not row["speech"]:
+        if not saved and (saved_only or not row["speech"]):
             continue
         when = local(row["created_at"])
         day = when.date().isoformat()
@@ -182,7 +192,10 @@ def _items(
             kind = "Reminder"
         elif row["mode"] == "brain":
             kind = "Review"
-        key = (day, row["mode"], title.lower(), saved)
+        # A saved thing with its own photo is never folded: two photos are two things, and
+        # "Forget this" on a folded row removes every copy.
+        own = row["id"] if saved and row["image_path"] else None
+        key = (day, row["mode"], title.lower(), saved, own)
         if key in seen:
             seen[key]["repeats"] += 1
             seen[key]["ids"].append(row["id"])
@@ -205,7 +218,7 @@ def _items(
         }
         seen[key] = item
         out.append(item)
-        if len(out) >= MAX_ITEMS:
+        if limit is not None and len(out) >= limit:
             break
     return out
 
@@ -223,11 +236,11 @@ def timeline(
     match = _match(q) if q else None
     if q and match is None:
         return {"days": [], "week": week(conn, now), "query": q}
-    items = _items(conn, match=match) if match else _items(conn, _midnight(now, days))
+    since = None if match else _midnight(now, days)
+    items = _items(conn, since, match, saved_only=not everything, limit=MAX_ITEMS)
     groups: dict[str, list[dict]] = {}
     for item in items:
-        if everything or item["saved"]:
-            groups.setdefault(item["date"], []).append(item)
+        groups.setdefault(item["date"], []).append(item)
     return {
         "days": [
             {
@@ -255,9 +268,8 @@ def day_label(iso_date: str, now: datetime) -> str:
 
 def _saved_by_day(conn: sqlite3.Connection, since: datetime) -> dict[str, int]:
     counts: dict[str, int] = {}
-    for item in _items(conn, since):
-        if item["saved"]:
-            counts[item["date"]] = counts.get(item["date"], 0) + 1
+    for item in _items(conn, since, saved_only=True):
+        counts[item["date"]] = counts.get(item["date"], 0) + 1
     return counts
 
 
@@ -266,7 +278,10 @@ def _utc(moment: datetime) -> str:
 
 
 def _midnight(now: datetime, days_ago: int) -> datetime:
-    return (now - timedelta(days=days_ago)).replace(hour=0, minute=0, second=0, microsecond=0)
+    """The start of the local day `days_ago` days back. Built from the date, so the offset is
+    the one in force on that day (it differs across a clock change)."""
+    day = now.date() - timedelta(days=days_ago)
+    return datetime.combine(day, time.min).astimezone()
 
 
 def week(conn: sqlite3.Connection, now: datetime | None = None) -> list[dict]:
@@ -307,9 +322,18 @@ def days(conn: sqlite3.Connection, n: int = 14, now: datetime | None = None) -> 
     return out
 
 
+def _due(value: str | None) -> str | None:
+    """A stored due date as YYYY-MM-DD, or None if it is missing or is not a date. Findings
+    stored before due dates were checked may hold anything the model wrote."""
+    try:
+        return date.fromisoformat((value or "").strip()[:10]).isoformat()
+    except ValueError:
+        return None
+
+
 def _reminder(row: sqlite3.Row, now: datetime) -> dict:
-    due = row["due"]
-    left = (datetime.fromisoformat(due).date() - now.date()).days if due else None
+    due = _due(row["due"])
+    left = (date.fromisoformat(due) - now.date()).days if due else None
     return {
         "id": row["id"],
         "text": row["text"],
@@ -378,7 +402,9 @@ def now_card(conn: sqlite3.Connection, settings: Settings, now: datetime | None 
         "reminder_due": reminder["due_words"] if reminder else None,
         # The next three, so the card has no empty half.
         "items": [
-            f"{r['text']}, due {day_words(r['due'], now.date())}" if r["due"] else r["text"]
+            f"{r['text']}, due {day_words(_due(r['due']), now.date())}"
+            if _due(r["due"])
+            else r["text"]
             for r in upcoming
         ],
         "spend_today_usd": round(state.today_usd, 4),

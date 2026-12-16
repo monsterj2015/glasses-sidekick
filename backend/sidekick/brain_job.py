@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel
@@ -126,6 +126,15 @@ def build_digest(conn: sqlite3.Connection, days: int = DIGEST_DAYS) -> str:
     )
 
 
+def clean_due(due: str | None) -> str | None:
+    """A due date as YYYY-MM-DD, or None. The model writes this field, and everything that
+    reads it later expects a plain date."""
+    try:
+        return date.fromisoformat((due or "").strip()[:10]).isoformat()
+    except ValueError:
+        return None
+
+
 def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
     """Save new findings as reminders. Ones that repeat an open reminder are skipped."""
     have = {key(r["text"]) for r in open_reminders(conn)}
@@ -144,7 +153,7 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
                 sources[0] if sources else None,
                 item.kind,
                 item.text.strip(),
-                item.due,
+                clean_due(item.due),
                 now_iso(),
                 json.dumps(sources),
             ),

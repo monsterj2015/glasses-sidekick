@@ -298,7 +298,13 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         """ "Forget this" on one row of the Brain tab: the photo, everything read from it,
         its search entry and the app's log lines about it."""
         with deps.lock:
-            if not forget.delete_capture(deps.conn, deps.settings, capture_id):
+            try:
+                found = forget.delete_capture(deps.conn, deps.settings, capture_id)
+            except OSError as e:
+                # Windows will not delete a photo that is open, for instance while it is
+                # being sent to the phone. Nothing has been removed yet, so it can be retried.
+                raise HTTPException(503, "The photo is in use. Try again in a moment.") from e
+            if not found:
                 raise HTTPException(404, "No such capture")
             forget.tidy(deps.conn)
         return {"forgotten": capture_id}
