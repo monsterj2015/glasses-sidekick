@@ -426,7 +426,7 @@ struct BrainDetail: View {
         .padding(20)
       }
       .background(Theme.Palette.void.ignoresSafeArea())
-      .navigationTitle(item.mode.prefix(1).uppercased() + item.mode.dropFirst())
+      .navigationTitle(item.mode.capitalized)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

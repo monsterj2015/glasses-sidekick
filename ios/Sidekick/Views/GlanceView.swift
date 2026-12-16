@@ -116,7 +116,7 @@ struct GlanceView: View {
     }
   }
 
-  static func mapsURL(_ place: String) -> URL? {
+  nonisolated static func mapsURL(_ place: String) -> URL? {
     var parts = URLComponents(string: "https://maps.apple.com/")
     parts?.queryItems = [URLQueryItem(name: "q", value: place)]
     return parts?.url

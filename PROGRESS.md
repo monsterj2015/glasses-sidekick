@@ -1,6 +1,6 @@
 # Progress
 
-## Current state (2026-12-15)
+## Current state (2026-12-16)
 
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
@@ -11,7 +11,8 @@
 - The newest green iOS build is CI run 49729443064 (112 unit tests, 15 simulator UI tests). It has the redesign's stage 1 and the camera-off sound fix on top of everything in run 49717590521, and it is the build to sideload. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
 - Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
 - Phone test of 2026-12-16 (run 49717590521, phone camera, no glasses): every step of the combined test passed: receipt with the new voice, speed, chips, interrupt, timer, call confirm, QR, hand signs (8 of 8), offline queue, and pocket mode with the phone locked for a minute (wake word answered in 1.6 s). One bug, the missing camera-off sound, is fixed in code and waits for a phone check.
-- The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics) is built; see "Redesign, stage 1" under Done. Stages 2 and 3 are not started.
+- The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics), the polish from the build 34 screenshots and stage 2 (Brain and Glance tabs) are built; see the three sections at the top of Done. Stage 3 is not started.
+- Live answers are built on both sides: weather and the time anywhere for free, web search for the rest, with a 25-cent daily cap. See "Live answers" under Done. Real-model spend on its check: 2.2 cents (limit 5).
 - An outside review of the repo was worked through on 2026-12-15: see "Review fixes" under Done for what was fixed, what I disagreed with and what is still open.
 - Real-model spend on checks: about 8 cents before the review work, plus 1.5 cents during it (limit for the review work: 25 cents).
 - The features borrowed from VisionClaude and RayBanClaude are built, each behind its own switch and off by default. See "New features" under Done. Real-model spend for that work: $0.00001 (limit 25 cents).
@@ -121,6 +122,43 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Redesign, stage 2: Brain and Glance tabs (2026-12-16)
+
+The app now has five tabs: Sidekick, Brain, Glance, Status, Settings.
+
+- **Brain**: a search field ("Search what you saved"), then Timeline or Reminders.
+  - Timeline: a "You might have missed" card with up to three things the nightly review found (tick them off there), a strip of the last seven days with how much was saved on each, then the saved things by day ("Today", "Yesterday", "Mon, Dec 14"). Only things saved on purpose are listed: receipts, spots, notes, pantry, plants, pets, price checks. Questions and live lookups are not. Tap a row for the full text and its photo.
+  - Reminders: grouped as Due soon (within a week), Later, No date; Done is folded away. Tick to finish, "Undo" to put it back. "Remind me about..." adds one by sending the ordinary command.
+  - Search uses the same full-text index as "ask your receipts"; what is typed is quoted, so it cannot be read as search syntax.
+  - When the PC cannot be reached, the last loaded copy stays with an "Offline" line, and ticking is disabled.
+- **Glance**: a "show me ..." reply now opens here by itself as full cards (text, list, timer with a live countdown ring, saved photo, map with an "Open in Maps" link that opens only on a tap), with "Say it again" and "Done". "Done" returns to the tab you were on. With nothing asked for, the tab shows a "now" card (time, the day as 24 segments, next open reminder, today's spend) and three examples to tap.
+- **Status**: the spend card has a line of the last 14 days' spending. Straight segments between real values, nothing smoothed.
+- **Backend**: five endpoints for these tabs, all read from the database with no model call: `GET /v1/brain/timeline` (optionally `?q=`), `GET /v1/brain/reminders`, `POST /v1/brain/reminders/{id}` (done or not), `GET /v1/stats/days`, `GET /v1/glance/now`. All need the bearer token.
+- Tests: 6 backend tests, 5 unit tests on the phone, 1 simulator UI test (log a receipt, find it on Brain, open a deck on Glance, close it).
+
+Not built, on purpose: "Forget this" on a Brain row (the backend's forget commands work on the newest capture or a whole day, not on one chosen item; the sheet says how to delete instead), the lyrics card's own layout (it shows as a text card), and the budget ring from the design's second round.
+
+### Live answers (2026-12-16)
+
+A question that needs current information goes to a new mode, `live`, which uses the cheapest source that can answer.
+
+- **Finding them**: keyword rules first (weather and forecasts, "what time is it in ...", news, scores, opening hours, "near me", prices, market quotes, "latest"). Anything the rules miss goes through the fast model's routing as before, which now knows the live mode from its examples. The rules are kept narrow on purpose: "what's in the pantry right now" is still a pantry question.
+- **Sources**: the clock for time and date (free); Open-Meteo for weather, forecasts and the time in another place (free, no key); Claude's web search tool for everything else (about 2 cents a question on the fast model).
+- **Replies**: one or two spoken sentences naming the source, with the detail and up to four links on the phone. Links are only pages the search returned, https only; they open on a tap, never by themselves. Market and price answers give the figure, its time and its source, and end with "Information only, not trade advice."
+- **Location**: the phone asks iOS for a city-sized fix only when the question needs one, rounds it to a tenth of a degree, and sends it with that one command. It is never stored: not in the database (place, lat and lon are saved empty for live questions), not in the offline queue, not in a log. The first such question shows the iOS location prompt; if you say no, weather asks you to name a place.
+- **Safety and cost**: the search prompt tells the model that pages are untrusted text. Two searches at most per question (`SIDEKICK_LIVE_SEARCHES`). The reply shows the route ("Web search, Haiku 5.5") and the cost. Web searches for live answers stop at 25 cents a day (`SIDEKICK_LIVE_DAILY_CAP_USD`), counted in the ordinary budget too. Status > Details shows "Live lookups today".
+- **PC off**: the phone answers the time and date itself and asks Open-Meteo directly for weather. Other live questions say that they need the PC and are not queued, because an old answer to "what's the news" is worth nothing.
+- Checks: 22 backend tests with a fake search client. Real services: weather in Chicago tomorrow and the time in Tokyo came from Open-Meteo at $0; "what's in the news today" cost $0.0219 and named its sources with three links.
+
+### Design polish from the build 34 screenshots (2026-12-16)
+
+1. Home: one chip above the lens for the source and "Photo on" (tap for a sheet with both). The quick chips sit just above the command bar and fade at the edges. No grey slab behind the command bar: page background with a soft fade. The newest reply scrolls into view above the bar.
+2. Lens: Ready has a faint aqua breathing glow and brighter ticks; the state word is in the ordinary text colour.
+3. Status: title at the same height as the other tabs. Plain words ("Glasses: Ready / Not connected / Mock glasses"). The PC shows by its short name, taken from the address at run time; tap for the full address. Waiting to send, Session, Stream, Device and Last error are in a folded "Details" section.
+4. Settings: one title. A "standard" offline voice gets a line on how to download a Premium one.
+5. Silent controls: themed, grouped as Glasses, Hands, Phone, one helper line per switch, and a Diagnostics section at the bottom.
+6. Every tab: a bottom inset and a fade, so nothing shows through the floating tab bar.
 
 ### Redesign, stage 1 (2026-12-16)
 
@@ -361,8 +399,22 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 2. Collan: the "Waiting on Collan" list above.
 3. Collan: the latency check on the phone (in "Latency manual test" below), so the phone's share is measured.
 4. Collan: the Lock Screen Live Activity sideload trial (under "Waiting on Collan").
-5. App work that needs no glasses and is not built yet: a Glance screen that draws the cards, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
+5. App work that needs no glasses and is not built yet: redesign stage 3 (gesture editor look, launch animation, app icon), the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
+
+## Polish, live answers and stage 2: phone test (2026-12-16)
+
+```powershell
+gh run download RUN_ID --name Sidekick-unsigned-ipa --dir builds
+```
+
+Sideload it over the old one, with `sidekick serve` running on the PC.
+
+1. Look at each tab against your screenshots: one chip above the lens, chips above the command bar, no grey slab, Ready glowing faintly, Status in plain words with a folded "Details", one "Settings" title, Silent controls in three groups. Scroll each tab to the end: nothing should show through the tab bar.
+2. Ask "what's the weather tomorrow". iOS asks for location once: allow it. You should hear a forecast and see "Open-Meteo (free)" and $0.0000 on the card. Then "what time is it in Tokyo".
+3. Ask "what's in the news today". The spoken reply names its source; the card has links you can tap, a cost of about 2 cents and "Web search". Then ask for a share price: the reply ends with "Information only, not trade advice."
+4. Stop `sidekick serve`. Ask for the weather again (it still answers, from the phone) and for the news (it says it needs the PC). Start the backend again.
+5. Log a receipt, then open Brain: it is under "Today". Search for the shop's name. On Reminders, type one in "Remind me about...", tick it, tap "Undo". Then say "show me my reminders": the Glance tab opens with a card; "Done" takes you back. Open Glance by hand: the "now" card.
 
 ## Redesign stage 1: phone test (2026-12-16)
 
@@ -559,6 +611,16 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-16, polish, live answers and stage 2, my choices:
+  - With the PC unreachable, the phone asks Open-Meteo for weather itself. This is the one exception to "the phone talks only to the PC"; it sends a place name or city-sized coordinates and nothing about you. You asked for weather to work with the PC off, and there is no other way.
+  - Live questions are not put in the offline queue.
+  - Fahrenheit and mph by default; `SIDEKICK_LIVE_METRIC=1` in `.env` switches to Celsius and km/h.
+  - Two web searches per live question, not the three other modes may use.
+  - "Show me the weather" still goes to glance (a card), because "show me" means the screen.
+  - Idle lens colour is a pale aqua. All tabs use the same pinned title row. Home keeps the "Silent controls: ..." line when a switch is on.
+  - The system tab bar stays (UI tests find tabs through it); a fade over the content does the job of the design's custom bar.
+  - The Brain timeline lists only things saved on purpose. Five tabs is the most iOS shows without a "More" tab, so nothing else gets a tab.
+  - The "now" card is spoken only on request; opening the Glance tab shows it silently.
 - 2026-12-16, redesign stage 1, my choices:
   - Three tabs stay (Sidekick, Status, Settings) until stage 2 adds Brain and Glance. The system tab bar is kept, because the UI tests find tabs through it; the floating bar waits for a later stage.
   - The Controls and New features screens keep the system look for now (dark, aqua tint). They are restyled in stage 3 with the gesture editor.

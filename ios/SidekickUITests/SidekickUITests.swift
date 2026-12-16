@@ -287,7 +287,7 @@ final class SidekickUITests: XCTestCase {
     send()
     assertReceiptSaved(timeout: 60)
     app.tabBars.buttons["Brain"].tap()
-    let saved = anyElement(containing: "Corner Brew Cafe")
+    let saved = app.buttons["brain_item_receipt"]
     if !saved.waitForExistence(timeout: 20) {
       let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
       XCTFail("The Brain tab should list the receipt. On screen: \(shown)")
