@@ -43,6 +43,9 @@ jobs:
 
       - name: Generate the Xcode project
         run: |
+          # The app icon is drawn by a script, so no image is committed.
+          python3 -m venv "$RUNNER_TEMP/icon" && "$RUNNER_TEMP/icon/bin/pip" install -q pillow
+          "$RUNNER_TEMP/icon/bin/python" scripts/make_icon.py ios/Sidekick/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           which xcodegen || brew install xcodegen
           cd ios && xcodegen generate
 
@@ -149,6 +152,9 @@ jobs:
           sudo xcode-select -s "$XCODE_APP"
           # The mock stream needs an HEVC clip. Meta's is copied in at build time, not committed.
           cp dat/samples/CameraAccess/CameraAccess/TestResources/plant.mp4 ios/Sidekick/Resources/
+          # The app icon is drawn by a script, so no image is committed.
+          python3 -m venv "$RUNNER_TEMP/icon" && "$RUNNER_TEMP/icon/bin/pip" install -q pillow
+          "$RUNNER_TEMP/icon/bin/python" scripts/make_icon.py ios/Sidekick/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           which xcodegen || brew install xcodegen
           cd ios && xcodegen generate
 

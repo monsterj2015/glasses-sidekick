@@ -65,8 +65,19 @@ struct SidekickApp: App {
 
 struct RootView: View {
   @EnvironmentObject private var model: AppModel
+  /// The launch moment plays once per cold start, never when the app only comes back.
+  @State private var launching = true
 
   var body: some View {
+    ZStack {
+      screens
+      if launching, model.showsLaunch {
+        LaunchView { launching = false }.zIndex(1)
+      }
+    }
+  }
+
+  @ViewBuilder private var screens: some View {
     if model.config == nil {
       SetupView()
     } else {

@@ -228,6 +228,8 @@ final class AppModel: ObservableObject {
 
   /// Text to put in the command field at launch. Only UI tests set it.
   var prefill: String { options.command ?? "" }
+  /// The launch animation is skipped in UI tests, where it would swallow the first tap.
+  var showsLaunch: Bool { !options.uiTesting }
 
   var sources: [SourceKind] { [.mockGlasses, .phoneCamera, .testImage, .glasses] }
 

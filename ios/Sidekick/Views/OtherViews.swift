@@ -206,17 +206,20 @@ struct StatusView: View {
         let day = calendar.component(.day, from: Date())
         let days = calendar.range(of: .day, in: .month, for: Date())?.count ?? 30
         VStack(alignment: .leading, spacing: 10) {
-          Text(fraction >= 1 ? "Budget reached" : (fraction >= 0.8 ? "Close to your budget" : "Spent this month"))
-            .font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
-          HStack(alignment: .firstTextBaseline) {
-            Text(String(format: "$%.2f", status.spend_month_usd))
-              .font(.system(.largeTitle, weight: .semibold)).monospacedDigit()
-              .foregroundStyle(Theme.Palette.text)
-            Text(String(format: "of $%.2f", status.budget_usd)).foregroundStyle(Theme.Palette.text2)
-            Spacer()
-            Text("\(Int((fraction * 100).rounded()))%").font(.headline).monospacedDigit().foregroundStyle(color)
+          HStack(alignment: .center, spacing: 16) {
+            RingGauge(fraction: fraction)
+            VStack(alignment: .leading, spacing: 4) {
+              Text(fraction >= 1 ? "Budget reached" : (fraction >= 0.8 ? "Close to your budget" : "Spent this month"))
+                .font(Theme.Font.label).foregroundStyle(fraction >= 0.8 ? color : Theme.Palette.text3)
+              Text(String(format: "$%.2f", status.spend_month_usd))
+                .font(.system(.largeTitle, weight: .semibold)).monospacedDigit()
+                .foregroundStyle(Theme.Palette.text)
+                .lineLimit(1).minimumScaleFactor(0.6)
+              Text(String(format: "of $%.2f, warns at $%.0f", status.budget_usd, status.budget_usd * 0.8))
+                .font(.footnote).foregroundStyle(Theme.Palette.text2)
+            }
+            Spacer(minLength: 0)
           }
-          BudgetBar(spent: status.spend_month_usd, cap: status.budget_usd)
           Divider().overlay(Theme.Palette.hairline)
           HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {

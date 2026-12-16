@@ -788,6 +788,97 @@ final class ExtrasTests: XCTestCase {
     XCTAssertNil(ThumbCache.downsample(Data("not a photo".utf8), side: 192))
   }
 
+  // MARK: - Budget ring, launch, gesture editor
+
+  func testTheBudgetRingsWarningTickSitsAtEightyPercent() {
+    let tick = RingGauge.tick(radius: 47, length: 14)
+    // 80% of the way round from 12 o'clock is in the upper left quarter.
+    XCTAssertLessThan(tick.from.x, 0)
+    XCTAssertLessThan(tick.from.y, 0)
+    XCTAssertEqual(hypot(tick.from.x, tick.from.y), 40, accuracy: 0.001)
+    XCTAssertEqual(hypot(tick.to.x, tick.to.y), 54, accuracy: 0.001)
+    XCTAssertEqual(RingGauge.warnAt, 0.8)
+  }
+
+  func testTheLaunchStagesRunInOrderAndEndFinished() {
+    XCTAssertEqual(LaunchMark.tick(0, progress: 0), 0)
+    XCTAssertEqual(LaunchMark.tick(71, progress: 0.1), 0, "the last tick has not started yet")
+    XCTAssertEqual(LaunchMark.tick(71, progress: 1), 1)
+    XCTAssertEqual(LaunchMark.stage(0.2, from: 0.75, to: 1.55), 0, "the ring waits for the ticks")
+    XCTAssertEqual(LaunchMark.stage(1, from: 0.75, to: 1.55), 1)
+    XCTAssertEqual(LaunchMark.dot(0.5), 0)
+    XCTAssertEqual(LaunchMark.dot(1.625 / LaunchTiming.length), 1.5, accuracy: 0.001, "the dot overshoots")
+    XCTAssertEqual(LaunchMark.dot(1), 1, accuracy: 0.001, "and settles at its size")
+    XCTAssertEqual(LaunchMark.stage(1, from: 1.55, to: 2.25), 1, "the name is fully there at the end")
+  }
+
+  private func mapping(_ bindings: [String: [String: ControlBinding]]) -> ControlsMapping {
+    ControlsMapping(hold_seconds: 1, brief_hours: 4, silent_mode: false, bindings: bindings)
+  }
+
+  func testOneSwitchTurnsAnInputOffAndBringsItsActionsBack() {
+    var map = mapping([
+      "open_palm": [
+        "idle": ControlBinding(on: true, action: "mode:ask", text: "", photo: false),
+        "answering": ControlBinding(on: true, action: "stop", text: "", photo: false),
+      ],
+      "thumbs_up": [
+        "idle": ControlBinding(on: false, action: "say", text: "", photo: false),
+        "answering": ControlBinding(on: false, action: "yes", text: "", photo: false),
+      ],
+    ])
+    XCTAssertTrue(GestureLook.isOn(map, "open_palm"))
+    GestureLook.set(on: false, input: "open_palm", in: &map)
+    XCTAssertFalse(GestureLook.isOn(map, "open_palm"))
+    XCTAssertEqual(map.binding("open_palm", .answering).action, "stop", "off keeps what it did")
+    XCTAssertEqual(GestureLook.chosen(map.binding("open_palm", .idle)), "none")
+    GestureLook.set(on: true, input: "open_palm", in: &map)
+    XCTAssertEqual(GestureLook.chosen(map.binding("open_palm", .idle)), "mode:ask")
+
+    GestureLook.set(on: true, input: "thumbs_up", in: &map)
+    XCTAssertFalse(map.binding("thumbs_up", .idle).on, "a custom command with no words stays off")
+    XCTAssertTrue(map.binding("thumbs_up", .answering).on)
+    XCTAssertFalse(GestureLook.isOn(map, "never_heard_of"))
+  }
+
+  func testPickingAnActionSwitchesThatContextOnAndNothingSwitchesItOff() {
+    var binding = ControlBinding.nothing
+    GestureLook.choose("stop", for: &binding)
+    XCTAssertEqual(binding, ControlBinding(on: true, action: "stop", text: "", photo: false))
+    GestureLook.choose("none", for: &binding)
+    XCTAssertFalse(binding.on)
+    XCTAssertEqual(binding.action, "stop", "the choice is remembered")
+    GestureLook.choose("say", for: &binding)
+    XCTAssertFalse(binding.on, "it needs its words first")
+  }
+
+  func testEveryInputHasASymbolAndTryItSaysWhatASignWouldDo() {
+    XCTAssertEqual(GestureLook.symbol("open_palm"), "hand.raised")
+    XCTAssertEqual(GestureLook.symbol("capture_double"), "button.programmable")
+    XCTAssertEqual(GestureLook.symbol("swipe_left"), "hand.draw")
+    XCTAssertEqual(GestureLook.symbol("something_new"), "hand.tap")
+    let bundle = ControlsBundle(
+      inputs: [], actions: [ControlAction(id: "stop", title: "Stop talking", say: nil, photo: nil)],
+      mapping: mapping([
+        "open_palm": ["idle": ControlBinding(on: true, action: "stop", text: "", photo: false)],
+        "point": ["idle": ControlBinding(on: true, action: "say", text: "what is this", photo: true)],
+        "frame": ["idle": ControlBinding(on: false, action: "stop", text: "", photo: false)],
+      ]), conflicts: [])
+    XCTAssertEqual(GestureLook.wouldDo("open_palm", bundle: bundle), "Right now this would: stop talking.")
+    XCTAssertEqual(GestureLook.wouldDo("point", bundle: bundle), "Right now this would send \u{201C}what is this\u{201D}.")
+    XCTAssertTrue(GestureLook.wouldDo("frame", bundle: bundle).contains("switched off"))
+    XCTAssertTrue(GestureLook.wouldDo(nil, bundle: bundle).hasPrefix("Hold a sign"))
+  }
+
+  func testTheHoldRingFillsWhileTheSameSignIsHeldAndEmptiesWhenItChanges() {
+    var meter = HoldMeter(seconds: 1)
+    XCTAssertEqual(meter.add("open_palm", at: 10), 0)
+    XCTAssertEqual(meter.add("open_palm", at: 10.5), 0.5, accuracy: 0.001)
+    XCTAssertEqual(meter.add("open_palm", at: 12), 1)
+    XCTAssertEqual(meter.add("thumbs_up", at: 12.1), 0, "a different sign starts again")
+    XCTAssertEqual(meter.add(nil, at: 12.2), 0)
+  }
+
   // MARK: - Earcons
 
   func testCameraOffIsAFallingPairAndCameraOnARisingOne() {

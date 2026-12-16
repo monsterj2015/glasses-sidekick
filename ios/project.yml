@@ -35,6 +35,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.collan.sidekick
         INFOPLIST_FILE: Sidekick/Info.plist
         GENERATE_INFOPLIST_FILE: NO
+        # The icon's image is drawn in CI by scripts/make_icon.py.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Used by any build that is really signed. CI builds unsigned, and its "entitled"
         # .ipa gets this file through an ad-hoc signature (see ios.yml).
         CODE_SIGN_ENTITLEMENTS: Sidekick.entitlements

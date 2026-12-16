@@ -23,6 +23,8 @@ venv/
 dist/
 
 # Xcode / Swift
+# Drawn in CI by scripts/make_icon.py
+ios/Sidekick/Assets.xcassets/AppIcon.appiconset/*.png
 DerivedData/
 xcuserdata/
 *.xcuserstate

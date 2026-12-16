@@ -395,6 +395,74 @@ struct StatTile: View {
 }
 
 /// How much of the monthly budget is spent. Aqua, amber from 80%, red at 100%.
+/// The month's spending as a ring: aqua, amber from 80% of the budget, red when it is used
+/// up. A short amber tick marks 80%. The percent is written in the middle, so the colour is
+/// never the only sign.
+struct RingGauge: View {
+  let fraction: Double
+  var side: CGFloat = 112
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @State private var shown: Double = 0
+
+  nonisolated static var warnAt: Double { 0.8 }
+
+  /// Where the 80% tick starts and ends, as offsets from the centre of a ring of this radius.
+  nonisolated static func tick(radius: Double, length: Double = 15) -> (from: CGPoint, to: CGPoint) {
+    let angle = (warnAt * 360 - 90) * Double.pi / 180
+    let near = radius - length / 2
+    let far = radius + length / 2
+    return (
+      CGPoint(x: cos(angle) * near, y: sin(angle) * near), CGPoint(x: cos(angle) * far, y: sin(angle) * far)
+    )
+  }
+
+  var body: some View {
+    let color = BudgetBar.color(fraction: fraction)
+    let radius = Double(side) / 2 - 9
+    ZStack {
+      // Forty fine marks around the outside.
+      ForEach(0..<40, id: \.self) { index in
+        Rectangle().fill(Theme.Palette.hairline).frame(width: 1, height: 4)
+          .offset(y: -side / 2 + 2)
+          .rotationEffect(.degrees(Double(index) * 9))
+      }
+      Circle().stroke(Theme.Palette.raised, lineWidth: 9).padding(9)
+      Circle().trim(from: 0, to: max(shown, shown > 0 ? 0.012 : 0))
+        .stroke(color, style: StrokeStyle(lineWidth: 9, lineCap: .round))
+        .rotationEffect(.degrees(-90))
+        .padding(9)
+        .shadow(color: color.opacity(0.5), radius: 6)
+      Path { path in
+        let mark = Self.tick(radius: radius)
+        let middle = Double(side) / 2
+        path.move(to: CGPoint(x: middle + mark.from.x, y: middle + mark.from.y))
+        path.addLine(to: CGPoint(x: middle + mark.to.x, y: middle + mark.to.y))
+      }
+      .stroke(Theme.Palette.warn, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+      VStack(spacing: 0) {
+        Text("\(Int((fraction * 100).rounded()))%")
+          .font(.system(size: 26, weight: .bold).width(.expanded)).monospacedDigit()
+          .foregroundStyle(fraction >= Self.warnAt ? color : Theme.Palette.text)
+          .contentTransition(.numericText())
+        Text("of budget").font(.caption2).foregroundStyle(Theme.Palette.text3)
+      }
+    }
+    .frame(width: side, height: side)
+    .onAppear { sweep() }
+    .onChange(of: fraction) { _, _ in sweep() }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("\(Int((fraction * 100).rounded())) percent of budget used")
+  }
+
+  private func sweep() {
+    if reduceMotion {
+      shown = fraction
+    } else {
+      withAnimation(.easeOut(duration: 1.2)) { shown = fraction }
+    }
+  }
+}
+
 struct BudgetBar: View {
   let spent: Double
   let cap: Double

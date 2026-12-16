@@ -7,6 +7,8 @@ struct ControlsView: View {
   @EnvironmentObject private var model: AppModel
   @ObservedObject var controls: GlassesControls
   @State private var learning: String?
+  /// Which group of inputs is listed. "All" lists every group.
+  @State private var group = "All"
 
   var body: some View {
     Form {
@@ -67,9 +69,37 @@ struct ControlsView: View {
           }
         }
 
-        ForEach(bundle.groups, id: \.self) { group in
-          Section(group) {
-            ForEach(bundle.inputs.filter { $0.group == group }) { input in
+        Section {
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+              ForEach(["All"] + bundle.groups, id: \.self) { name in
+                Button {
+                  group = name
+                } label: {
+                  Text(name)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(group == name ? Theme.Palette.accentInk : Theme.Palette.text2)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 36)
+                    .background(group == name ? Theme.Palette.accent : Theme.Palette.surface, in: Capsule())
+                    .overlay { Capsule().strokeBorder(group == name ? Color.clear : Theme.Palette.hairline) }
+                }
+                .buttonStyle(.borderless)
+                .accessibilityAddTraits(group == name ? [.isSelected] : [])
+                .accessibilityIdentifier("group_\(name)")
+              }
+            }
+          }
+          .listRowInsets(EdgeInsets())
+          .listRowBackground(Color.clear)
+        } header: {
+          Text("What each input does")
+        }
+
+        ForEach(bundle.groups.filter { group == "All" || $0 == group }, id: \.self) { name in
+          Section(name) {
+            if name == "Hand signs" { TryItCard(bundle: bundle) }
+            ForEach(bundle.inputs.filter { $0.group == name }) { input in
               InputRow(input: input, bundle: bundle)
             }
           }
@@ -204,55 +234,100 @@ struct ControlsView: View {
   }
 }
 
-/// One input: a switch and an action for each of the two contexts. Each part is its own row
-/// of the list, so a tap on one control never sets off another.
+/// One input: its symbol and name with one switch, then what it does when Sidekick is idle
+/// and while it is answering, side by side. The switch and the two menus are separate rows
+/// of the list, so a tap on one never sets off another.
 private struct InputRow: View {
   @EnvironmentObject private var model: AppModel
   let input: ControlInput
   let bundle: ControlsBundle
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text(input.title).font(.headline).accessibilityIdentifier("input_\(input.id)")
-      if input.via == "unverified" {
-        Text("Not yet seen arriving from real glasses.")
-          .font(.footnote).foregroundStyle(Theme.Palette.warn)
-      }
-      if let note = input.note {
-        Text(note).font(.footnote).foregroundStyle(.secondary)
+    let on = GestureLook.isOn(bundle.mapping, input.id)
+    // The name is its own element (not the switch's label), so it can be found by its id.
+    HStack(spacing: 12) {
+        Image(systemName: GestureLook.symbol(input.id))
+          .font(.system(size: 18, weight: .medium))
+          .foregroundStyle(on ? Theme.Palette.accent : Theme.Palette.text3)
+          .frame(width: 40, height: 40)
+          .background(Theme.Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        VStack(alignment: .leading, spacing: 2) {
+          Text(input.title).font(.headline).foregroundStyle(Theme.Palette.text)
+            .accessibilityIdentifier("input_\(input.id)")
+          if input.via == "unverified" {
+            Text("Not yet seen arriving from real glasses.").font(.footnote).foregroundStyle(Theme.Palette.warn)
+          }
+          if let note = input.note {
+            Text(note).font(.footnote).foregroundStyle(Theme.Palette.text3)
+          }
+        }
+      Spacer(minLength: 8)
+      Toggle(
+        input.title,
+        isOn: Binding(
+          get: { on },
+          set: { value in model.editControls { GestureLook.set(on: value, input: input.id, in: &$0) } })
+      )
+      .labelsHidden()
+      .accessibilityIdentifier("on_\(input.id)")
+    }
+    .listRowSeparator(.hidden, edges: .bottom)
+
+    HStack(spacing: 8) {
+      ForEach(ControlContext.allCases) { context in
+        ActionPicker(input: input, context: context, bundle: bundle)
       }
     }
+    .listRowSeparator(.hidden, edges: .top)
+
     ForEach(ControlContext.allCases) { context in
       let binding = bundle.mapping.binding(input.id, context)
-      Toggle(
-        "\(context.title): on",
-        isOn: Binding(
-          get: { binding.on },
-          set: { on in model.editBinding(input.id, context) { $0.on = on } })
-      )
-      .accessibilityIdentifier("on_\(input.id)_\(context.rawValue)")
-      Picker(
-        "\(context.title): does",
-        selection: Binding(
-          get: { binding.action },
-          set: { action in
-            model.editBinding(input.id, context) {
-              $0.action = action
-              // A custom command needs its words before it can be switched on.
-              if action == "say", $0.text.isEmpty { $0.on = false }
-            }
-          })
-      ) {
-        ForEach(bundle.actions) { Text($0.title).tag($0.id) }
-      }
-      .accessibilityIdentifier("action_\(input.id)_\(context.rawValue)")
       if binding.action == "say" {
         CustomCommandField(input: input.id, context: context, binding: binding)
       }
     }
-    if input.group == "Hand signs" {
-      NavigationLink("Try \"\(input.title)\" with the phone camera") { TryItView(input: input) }
+  }
+}
+
+/// What an input does in one context: a menu on a raised block, with the context's name
+/// over the current choice.
+private struct ActionPicker: View {
+  @EnvironmentObject private var model: AppModel
+  let input: ControlInput
+  let context: ControlContext
+  let bundle: ControlsBundle
+
+  var body: some View {
+    let binding = bundle.mapping.binding(input.id, context)
+    let chosen = GestureLook.chosen(binding)
+    Menu {
+      Picker(
+        context.title,
+        selection: Binding(
+          get: { chosen },
+          set: { action in model.editBinding(input.id, context) { GestureLook.choose(action, for: &$0) } })
+      ) {
+        ForEach(bundle.actions) { Text($0.title).tag($0.id) }
+      }
+    } label: {
+      HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
+          Text(context.title).font(.caption).foregroundStyle(Theme.Palette.text3)
+          Text(bundle.action(chosen)?.title ?? "Nothing")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(chosen == "none" ? Theme.Palette.text3 : Theme.Palette.text)
+            .lineLimit(2)
+            .multilineTextAlignment(.leading)
+        }
+        Spacer(minLength: 0)
+        Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(Theme.Palette.text3)
+      }
+      .padding(.horizontal, 10)
+      .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+      .background(Theme.Palette.raised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
+    .buttonStyle(.borderless)
+    .accessibilityIdentifier("action_\(input.id)_\(context.rawValue)")
   }
 }
 
@@ -281,89 +356,211 @@ private struct CustomCommandField: View {
   }
 }
 
-/// A live test of one hand sign with the phone's own camera: what was recognised, and how sure
-/// Apple Vision was. Nothing is recorded or sent.
-private struct TryItView: View {
+/// A live test of the hand signs with the phone's own camera: what Sidekick sees, how sure
+/// Apple Vision is, how long the sign has been held, and what it would do right now.
+/// Nothing is recorded or sent. It stops by itself after 30 seconds or when the screen is left.
+private struct TryItCard: View {
   @EnvironmentObject private var model: AppModel
-  let input: ControlInput
+  let bundle: ControlsBundle
   @StateObject private var tester = SignTester()
   @State private var front = true
 
+  static let seconds = 30.0
+
   var body: some View {
-    Form {
-      Section {
-        CameraPreview(session: tester.feed.session)
-          .frame(height: 360)
-          .listRowInsets(EdgeInsets())
-        Toggle("Use the front camera", isOn: $front)
-      } footer: {
-        Text("The front camera lets you watch the screen while you make the sign. The glasses see your hand from behind, like the back camera does.")
+    VStack(alignment: .leading, spacing: 10) {
+      HStack(alignment: .top, spacing: 14) {
+        preview
+        if tester.running { reading } else { intro }
       }
-      Section {
-        LabeledContent("Looking for", value: input.title)
-        LabeledContent("Seeing now", value: tester.seen)
-        LabeledContent("Confidence", value: "\(Int(tester.confidence * 100))%")
-        LabeledContent("Held long enough", value: tester.held)
-        if let error = tester.error { Text(error).foregroundStyle(Theme.Palette.bad) }
-        if tester.held == input.title {
-          Label("Recognised", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Palette.ok)
-        }
+      if tester.running {
+        Toggle("Use the front camera", isOn: $front).font(.footnote)
+      }
+      if let error = tester.error {
+        Text(error).font(.footnote).foregroundStyle(Theme.Palette.bad)
       }
     }
-    .themedList()
-    .navigationTitle("Try: \(input.title)")
-    .onAppear { start() }
-    .onChange(of: front) { _, _ in start() }
+    .padding(.vertical, 4)
+    .onChange(of: front) { _, _ in if tester.running { start() } }
     .onDisappear { tester.stop() }
+    .sensoryFeedback(.success, trigger: tester.recognised)
+    .accessibilityIdentifier("try_it_card")
+  }
+
+  private var preview: some View {
+    ZStack(alignment: .topLeading) {
+      RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Palette.raised)
+      if tester.running {
+        CameraPreview(session: tester.feed.session)
+        HStack(spacing: 5) {
+          Circle().fill(Theme.Palette.bad).frame(width: 7, height: 7)
+          Text("Try it").font(.caption2.weight(.semibold)).foregroundStyle(.white)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(.black.opacity(0.55), in: Capsule())
+        .padding(6)
+      } else {
+        Image(systemName: "hand.raised").font(.system(size: 30)).foregroundStyle(Theme.Palette.text3)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+      }
+    }
+    .frame(width: 132, height: 176)
+    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    .overlay {
+      RoundedRectangle(cornerRadius: 14, style: .continuous)
+        .strokeBorder(tester.recognised != nil ? Theme.Palette.ok : Theme.Palette.hairline, lineWidth: tester.recognised != nil ? 2 : 1)
+    }
+    .accessibilityHidden(true)
+  }
+
+  private var intro: some View {
+    VStack(alignment: .leading, spacing: 8) {
+      Text("Try your hand signs").font(.headline).foregroundStyle(Theme.Palette.text)
+      Text("Uses the phone camera. Nothing is stored.").font(.footnote).foregroundStyle(Theme.Palette.text3)
+      Button {
+        start()
+      } label: {
+        Text("Start the camera test")
+          .font(.subheadline.weight(.semibold))
+          .foregroundStyle(Theme.Palette.accentInk)
+          .padding(.horizontal, 14)
+          .frame(minHeight: 44)
+          .background(Theme.Palette.accent, in: Capsule())
+      }
+      .buttonStyle(.borderless)
+      .accessibilityIdentifier("try_it_start")
+    }
+  }
+
+  private var reading: some View {
+    let sign = tester.recognised ?? tester.seen
+    let name = sign.map { bundle.title($0) } ?? "No hand yet"
+    return VStack(alignment: .leading, spacing: 8) {
+      Text("Sidekick sees").font(.caption).foregroundStyle(Theme.Palette.text3)
+      Text(name).font(.title3.weight(.bold))
+        .foregroundStyle(sign == nil ? Theme.Palette.text3 : Theme.Palette.text)
+        .lineLimit(2).minimumScaleFactor(0.8)
+      HStack(spacing: 12) {
+        HoldRing(progress: tester.recognised != nil ? 1 : tester.progress, done: tester.recognised != nil)
+        VStack(alignment: .leading, spacing: 2) {
+          Text("\(Int((tester.confidence * 100).rounded()))% sure").font(.subheadline.weight(.semibold))
+            .monospacedDigit().foregroundStyle(Theme.Palette.text)
+          Text("needs 30%").font(.caption).foregroundStyle(Theme.Palette.text3)
+        }
+      }
+      Text(GestureLook.wouldDo(sign, bundle: bundle)).font(.footnote).foregroundStyle(Theme.Palette.text2)
+        .fixedSize(horizontal: false, vertical: true)
+      Button("Stop") { tester.stop() }
+        .font(.footnote.weight(.semibold))
+        .buttonStyle(.borderless)
+        .frame(minHeight: 32)
+    }
   }
 
   private func start() {
-    let bundle = model.controlsBundle
-    tester.start(front: front, holdSeconds: bundle?.mapping.hold_seconds ?? 0.5) { bundle?.title($0) ?? $0 }
+    tester.start(front: front, holdSeconds: bundle.mapping.hold_seconds, limit: Self.seconds)
+  }
+}
+
+/// The ring that fills while a sign is held, and turns green with a check when it is recognised.
+struct HoldRing: View {
+  let progress: Double
+  let done: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    ZStack {
+      Circle().stroke(Theme.Palette.raised, lineWidth: 5)
+      Circle().trim(from: 0, to: progress)
+        .stroke(done ? Theme.Palette.ok : Theme.Palette.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+        .rotationEffect(.degrees(-90))
+        .animation(reduceMotion ? nil : .linear(duration: 0.25), value: progress)
+      if done {
+        Image(systemName: "checkmark").font(.system(size: 20, weight: .bold)).foregroundStyle(Theme.Palette.ok)
+          .transition(.scale.combined(with: .opacity))
+      } else {
+        Text("hold").font(.caption2).foregroundStyle(Theme.Palette.text3)
+      }
+    }
+    .frame(width: 60, height: 60)
+    .animation(reduceMotion ? nil : .spring(duration: 0.3), value: done)
+    .accessibilityElement()
+    .accessibilityLabel(done ? "Recognised" : "Held \(Int(progress * 100)) percent")
   }
 }
 
 @MainActor
 private final class SignTester: ObservableObject {
-  @Published var seen = "nothing yet"
+  /// The sign in the newest frame, as an input id.
+  @Published var seen: String?
   @Published var confidence: Float = 0
-  @Published var held = "not yet"
+  /// How far the hold has come, 0 to 1.
+  @Published var progress = 0.0
+  /// The sign that was just held long enough. Cleared after a moment.
+  @Published var recognised: String?
+  @Published var running = false
   @Published var error: String?
   let feed = PhoneFrameFeed()
   private var watcher: HandSignWatcher?
+  private var meter = HoldMeter(seconds: 0.5)
+  private var timeout: Task<Void, Never>?
 
-  func start(front: Bool, holdSeconds: Double, title: @escaping (String) -> String) {
+  func start(front: Bool, holdSeconds: Double, limit: Double) {
     feed.stop()
-    held = "not yet"
+    meter = HoldMeter(seconds: holdSeconds)
+    seen = nil
+    progress = 0
+    recognised = nil
     let made = HandSignWatcher(
       onReading: { [weak self] reading in
         Task { @MainActor in
-          self?.seen = reading.sign.map { title($0.rawValue) } ?? "no sign"
-          self?.confidence = reading.confidence
+          guard let self else { return }
+          self.seen = reading.sign?.rawValue
+          self.confidence = reading.confidence
+          self.progress = self.meter.add(reading.sign?.rawValue, at: Date().timeIntervalSinceReferenceDate)
         }
       },
       onSign: { [weak self] sign, _ in
         Task { @MainActor in
-          self?.held = title(sign.rawValue)
-          // Keep watching, so several tries can be made in a row.
-          self?.watcher?.arm(holdSeconds: holdSeconds)
+          guard let self else { return }
+          self.recognised = sign.rawValue
+          // Show the result for a moment, then watch again so several tries can be made.
+          try? await Task.sleep(nanoseconds: 1_300_000_000)
+          self.recognised = nil
+          self.meter = HoldMeter(seconds: holdSeconds)
+          self.progress = 0
+          self.watcher?.arm(holdSeconds: holdSeconds)
         }
       })
     watcher = made
     made.arm(holdSeconds: holdSeconds)
+    running = true
+    timeout?.cancel()
+    timeout = Task { [weak self] in
+      try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+      guard !Task.isCancelled else { return }
+      self?.stop()
+    }
     Task {
       do {
         try await feed.start(front: front, watcher: made)
         error = nil
       } catch {
         self.error = error.localizedDescription
+        running = false
       }
     }
   }
 
   func stop() {
+    timeout?.cancel()
     watcher?.disarm()
     feed.stop()
+    running = false
+    seen = nil
+    progress = 0
+    recognised = nil
   }
 }
 
