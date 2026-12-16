@@ -73,16 +73,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             return None
         return {"format": "wav", "base64": base64.b64encode(wav).decode("ascii")}
 
-    def read_uploads(transcript, images, clip, buffer) -> tuple[list[bytes], bytes | None]:
-        # `clip` is the audio behind "save that". It is stored for that command only, and is
-        # never sent on to Claude. (The `audio` field is a different thing: "send reply audio".)
-        sound = None
-        if clip is not None:
-            sound = clip.file.read(forget.MAX_CLIP_BYTES + 1)
-            if len(sound) > forget.MAX_CLIP_BYTES:
-                raise HTTPException(413, "Audio clip is larger than 8 MB")
-            if forget.audio_kind(sound) is None:
-                raise HTTPException(415, "The audio clip must be an m4a, wav or caf file")
+    def read_uploads(transcript, images, buffer) -> list[bytes]:
         uploads = images or []
         if len(uploads) > MAX_IMAGES:
             raise HTTPException(413, f"At most {MAX_IMAGES} images per command")
@@ -96,7 +87,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             raise HTTPException(422, "Send a transcript, an image or both")
         if len(buffer or "") > 20000:
             raise HTTPException(413, "The transcript of the buffer is too long")
-        return blobs, sound
+        return blobs
 
     def save_timings(reply, spans: Spans) -> None:
         """Adds the speech stages to the stored command, for the dashboard's Speed page."""
@@ -127,10 +118,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         barcode: Annotated[str | None, Form()] = None,
         buffer: Annotated[str | None, Form(max_length=20000)] = None,
         images: Annotated[list[UploadFile] | None, File()] = None,
-        clip: Annotated[UploadFile | None, File()] = None,
     ) -> dict:
         spans = Spans()
-        blobs, sound = read_uploads(transcript, images, clip, buffer)
+        blobs = read_uploads(transcript, images, buffer)
         try:
             reply = handle_command(
                 deps,
@@ -143,7 +133,6 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 command_id=id,
                 barcode=barcode,
                 buffer=buffer,
-                clip=sound,
                 spans=spans,
             )
         except ValueError as e:
@@ -170,7 +159,6 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         barcode: Annotated[str | None, Form()] = None,
         buffer: Annotated[str | None, Form(max_length=20000)] = None,
         images: Annotated[list[UploadFile] | None, File()] = None,
-        clip: Annotated[UploadFile | None, File()] = None,
     ) -> StreamingResponse:
         """The same command, answered as lines of JSON as the reply takes shape.
 
@@ -179,7 +167,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         The last line is `done` with the whole reply, or `error`.
         """
         spans = Spans()
-        blobs, sound = read_uploads(transcript, images, clip, buffer)
+        blobs = read_uploads(transcript, images, buffer)
         if id is not None and not ID_PATTERN.fullmatch(id):
             raise HTTPException(422, "command_id must be 8 to 64 letters, digits or dashes")
         try:
@@ -202,7 +190,6 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     command_id=id,
                     barcode=barcode,
                     buffer=buffer,
-                    clip=sound,
                     on_speech=lambda sentence: events.put(("sentence", sentence)),
                     spans=spans,
                 )
@@ -294,15 +281,6 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         if path is None:
             raise HTTPException(404, "No photo is stored for that capture")
         return FileResponse(path, media_type="image/jpeg")
-
-    @app.get("/v1/captures/{capture_id}/audio", dependencies=auth)
-    def capture_audio(capture_id: str) -> FileResponse:
-        """The clip kept by "save that", for the phone to play back."""
-        with deps.lock:
-            path = forget.audio_file(deps.conn, deps.settings, capture_id)
-        if path is None:
-            raise HTTPException(404, "No audio is stored for that capture")
-        return FileResponse(path, media_type=forget.AUDIO_TYPES[path.suffix.lstrip(".")])
 
     # Silent controls: the mapping lives here so the phone and the dashboard edit the same one.
     @app.get("/v1/controls", dependencies=auth)

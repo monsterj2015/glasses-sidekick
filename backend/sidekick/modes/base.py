@@ -30,8 +30,6 @@ class CommandContext:
     barcode: str | None = None  # read on the phone (Apple Vision), if any
     # "Save that": the phone's on-device transcript of its 2-minute buffer.
     buffer: str | None = None
-    # True when the phone also sent the clip. Modes never get the audio itself.
-    has_clip: bool = False
     # Streaming: call with each sentence of the spoken answer as soon as it is known, so its
     # audio can be made while the rest is still being written. None when nobody is listening.
     on_speech: Callable[[str], None] | None = None

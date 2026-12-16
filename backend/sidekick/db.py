@@ -15,7 +15,6 @@ CREATE TABLE IF NOT EXISTS captures (
     mode        TEXT NOT NULL,
     transcript  TEXT NOT NULL,
     image_path  TEXT,                   -- relative to the data dir; NULL once deleted
-    audio_path  TEXT,                   -- a "save that" clip; NULL once deleted
     place       TEXT,
     lat         REAL,
     lon         REAL,
@@ -270,7 +269,6 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     # they were, so add what is missing.
     added = [
         ("shopping_list", "capture_id", "TEXT"),
-        ("captures", "audio_path", "TEXT"),
         # Every capture a nightly-review finding was based on, so forgetting any one removes it.
         ("reminders", "sources_json", "TEXT"),
     ]
@@ -279,4 +277,30 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
         if column not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
     conn.commit()
+    _drop_saved_audio(conn, db_path)
     return conn
+
+
+def _drop_saved_audio(conn: sqlite3.Connection, db_path: Path | str) -> None:
+    """ "Save that" kept an audio clip for a short while in December 2026. It keeps text only
+    now, so a database from then has its clips deleted and the column that pointed at them
+    removed. A database made since has no such column and nothing happens."""
+    have = {row["name"] for row in conn.execute("PRAGMA table_info(captures)")}
+    if "audio_path" not in have:
+        return
+    if str(db_path) != ":memory:":
+        folder = (Path(db_path).parent / "audio").resolve()
+        rows = conn.execute("SELECT audio_path FROM captures WHERE audio_path IS NOT NULL")
+        for row in rows.fetchall():
+            clip = (Path(db_path).parent / row["audio_path"]).resolve()
+            if folder in clip.parents and clip.is_file():
+                clip.unlink()
+        # Folders are removed only once empty, deepest first.
+        if folder.is_dir():
+            for sub in sorted((p for p in folder.rglob("*") if p.is_dir()), reverse=True):
+                if not any(sub.iterdir()):
+                    sub.rmdir()
+            if not any(folder.iterdir()):
+                folder.rmdir()
+    conn.execute("ALTER TABLE captures DROP COLUMN audio_path")
+    conn.commit()

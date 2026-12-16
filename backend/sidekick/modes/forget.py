@@ -41,10 +41,7 @@ def describe(row) -> str:
     forgotten capture must not live on in the forget command's own record."""
     kind = KINDS.get(row["mode"], "capture")
     clock = local(row["created_at"]).strftime("%I:%M %p").lstrip("0")
-    extras = [
-        name for name, has in (("photo", row["image_path"]), ("audio", row["audio_path"])) if has
-    ]
-    tail = f" and its {' and '.join(extras)}" if extras else ""
+    tail = " and its photo" if row["image_path"] else ""
     return f"the {kind} from {clock}{tail}"
 
 
@@ -72,7 +69,7 @@ class ForgetMode(Mode):
         if EVERYTHING.search(ctx.transcript):
             n = forget.ask_to_confirm_everything(ctx.conn)
             said = (
-                f"That deletes all {plural(n, 'capture')}, with every photo, clip, list and "
+                f"That deletes all {plural(n, 'capture')}, with every photo, list and "
                 "reminder. Say yes within a minute to do it."
             )
             return Reply(said, said, {"forgot": 0, "confirm": "forget_everything"})

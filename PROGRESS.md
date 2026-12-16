@@ -5,7 +5,7 @@
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
 - Silent controls are built behind feature flags (all off by default) and were reworked after the outside review: no hand-over-the-lens sign, nothing on a single tap or tap-and-hold, swipes added as "may not arrive", and no gesture window. See "Review fixes" under Done.
-- "Save that" audio is **on hold until you decide** (see "Decisions for you"). The backend can store a clip; the phone does not record or send one, and I am not building that. Transcripts keep working: "save that" stores the text the phone heard.
+- "Save that" keeps text only (your decision of 2026-12-15). The backend's clip storage, the dashboard player and the clip endpoints are removed; an old database has its clips deleted and the column dropped the next time the backend starts.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
 - The newest green iOS build is CI run 49677609075 (52 unit tests, 10 simulator UI tests, three .ipa files including `Sidekick-entitled.ipa`). Its log shows the mock glasses pausing on a tap, the app leaving them paused for 46 seconds, and resuming only when Resume was pressed.
@@ -14,13 +14,15 @@
 
 ## Decisions for you
 
-**0. New features borrowed from VisionClaude and RayBanClaude (asked 2026-12-15): plan shown, nothing built, waiting for your OK.**
+**0. New features borrowed from VisionClaude and RayBanClaude: approved by you on 2026-12-15 (evening), being built in the order below.**
 
 - **The subscription route is not being built.** You said to stop if it was not clearly allowed, and it is not. Claude Code channels are a research preview, and a self-written channel loads only with `--dangerously-load-development-channels` in a window left open on the PC. Anthropic's Consumer Terms forbid access "through automated or non-human means, whether through a bot, script, or otherwise" unless an API key is used or Anthropic explicitly permits it. The Claude Code legal page allows signing in to "the unmodified Claude Code binary" with your own subscription, which covers typing into it, not a phone relay driving it. Both projects also need the Read tool for photos, against your "no file tools" rule. Pages read on 2026-12-15: https://code.claude.com/docs/en/channels, https://code.claude.com/docs/en/legal-and-compliance, https://www.anthropic.com/legal/consumer-terms. To revisit it, ask Anthropic for a ruling.
 - Planned, each behind its own flag, off by default, in this order: cost-ordered routing (free, then Haiku, then Sonnet) with the route and cost on every reply and the dashboard; QR and barcode reading on the phone; quick-mode chips; phone actions by keyword rule; interrupt; translator; an encrypted phone copy of spots, reminders and the shopping list; an optional direct mode with its own low-limit key; notes on their audio handling in DAT_NOTES.
 - Ideas only would be reused, not code; the README would credit both projects.
 
 **1. Signing: free signing cannot carry the entitlement Meta's guide requires for camera streaming.**
+
+**Decided 2026-12-15 (evening): option A.** Stay on the free Apple ID. On Dec 25 you run the real-glasses photo test with the ordinary build; the $99 programme is discussed only if no photo arrives. Everything that does not depend on camera streaming keeps being built, and CI keeps producing `Sidekick-entitled.ipa` for the Sideloadly log trial.
 
 - Meta's iOS guide says camera streaming runs over a Wi-Fi network the glasses host, and that the app needs Apple's Hotspot Configuration capability to join it. The entitlements file is now in the repo (`ios/Sidekick.entitlements`).
 - Apple's own table of capabilities lists "Hotspot" for the paid programmes only. The column for a free Apple ID is empty for it. I read this from Apple's page on 2026-12-15: https://developer.apple.com/help/account/reference/supported-capabilities-ios/
@@ -37,7 +39,7 @@ Your options:
 
 My suggestion: A first, because it costs nothing and takes five minutes on Dec 25, then B if the photo does not arrive. I have stopped glasses work that depends on streaming until you choose. The controls clean-up you asked for in the same message (item 7) is done, since it removes things rather than adding them.
 
-**2. Saved audio.** Phone-side clip recording and upload is paused, as you asked. Say "keep audio" or "text only" when you have decided; "text only" would also let me delete the backend's clip storage.
+**2. Saved audio: decided, text only.** Done: see "Current state".
 
 **3. Hand signs after the gesture window.** With the window gone, a sign can only be seen during the second or two the camera is on for a photo. That leaves them useful for "stop" and volume and little else. If that is too little, the honest alternatives are to drop hand signs, or to bring back a deliberate "camera on" action (capture LED on) that you start yourself.
 
@@ -130,8 +132,7 @@ Where I disagreed with the review:
 
 Still open from the review (not fixed, with why):
 
-- **Saved audio of people nearby** against Meta's rules: on hold for your decision, not solved.
-- **Upload size limits** on photos and clips: not added. The only client is your own phone, behind the token.
+- **Upload size limits** on photos: 15 MB a photo and 4 photos a command are enforced; nothing stricter was added. The only client is your own phone, behind the token.
 - **The app accepts a plain `http://` backend address for any host**, not only for this PC. Tailscale encrypts the traffic anyway, but the app should insist on https or a Tailscale address. Not done.
 - **The Kokoro voice model is downloaded without a checksum.**
 - **The offline queue** sends one command at a time and only while the app is open.
@@ -195,7 +196,7 @@ Built:
 - Hand signs: ten of them through Apple Vision, read during a gesture window, with a hold time, an earcon per sign, a crop for pointing and a dark-frame check for a covered lens. "Try it" shows live what is recognised and how confident Vision is, using the phone camera.
 - Capture button with the double-press workaround, touchpad, nod/shake with learnable axes, the put-on brief (once per 4 hours), an App Intent for the Action Button, haptic replies in silent mode, and Sidekick's own speech volume.
 - False triggers: the phone logs every input and every one stopped within 5 seconds; the dashboard shows the rate.
-- "Save that": the backend stores the clip under `data/audio/` (gitignored), plays it on the dashboard, deletes it with "forget that", "forget today" and after 30 days. The clip is never passed to a mode or to Claude; a test checks that no model is called at all.
+- "Save that": kept the audio clip for a few hours on 2026-12-15; removed the same day. It stores the phone's transcript only.
 - `eval photos`: the real-photo check described above.
 
 Tested: 163 backend tests; on the simulator, unit tests for every piece of gesture logic and UI tests where mock glasses double-press ("save that" is sent) and short-press.
@@ -383,7 +384,7 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 - **Silent controls have only been run on a simulator.** The capture-button path is proven end to end with mock glasses. Hand signs, head gestures, the put-on brief, the Action Button and haptics compile and their logic is unit tested, but none has been seen working on a phone or on glasses.
 - **Hand-sign rules are simple geometry and will misfire.** One finger up against pointing is the weak spot: from the glasses' point of view a finger pointing at something often also points up. Pointing is decided by direction and by how short the finger looks. Expect to tune this after "Try it".
-- **Saved audio is on hold.** No audio is recorded on the phone, by your decision of 2026-12-15, until you choose between keeping clips and text only. The 2-minute buffer and the on-device transcript are still to build; they need the phone.
+- **"Save that" has no words to save yet on the phone.** The 2-minute buffer and the on-device transcript are still to build; they need the phone. No audio will ever be stored.
 - **Hand signs are nearly unused after the review.** They are read only while the camera is already on for a photo, which is a second or two. Whether a sign held for half a second is ever caught in that time is untested.
 - **Photo to memory uses the stream's photo**, not the standalone high-quality capture, which arrives with Phase 3.
 - **Silent mode's two buzzes mean "error or nothing saved".** A reply has no general yes/no flag, so a spoken "no" answer still gets one buzz.
@@ -423,7 +424,7 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
   - When no keyword rule matches, the phone sends a 1600 px photo: small enough to upload quickly, large enough that a receipt still reads if the backend routes there.
   - The streamed command runs to the end on the backend even if the phone hangs up, so a retry with the same ID gets the stored reply and nothing runs twice.
 
-- 2026-12-15, from Collan: "save that" keeps the audio clip too (this reverses the text-only decision below). Clips go under `data/audio/`, follow the 30-day retention, are playable on the dashboard and are covered by the forget commands. Audio is never sent to Claude; a rich on-device transcript is.
+- 2026-12-15 (evening), from Collan: "save that" is text only. This reverses the decision made earlier the same day to keep the clip. Clip storage, playback and their tests are removed.
 - 2026-12-15, silent controls, my choices:
   - The mapping uses the backend's input and action names end to end, and the app has no built-in copy of the defaults. Until the phone has reached the backend once, gestures do nothing and Settings says why.
   - Hand signs are only read during a gesture window, never continuously, so the camera is not left running and the LED is not left on.

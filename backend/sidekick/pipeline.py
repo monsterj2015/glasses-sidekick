@@ -97,7 +97,6 @@ def handle_command(
     command_id: str | None = None,
     barcode: str | None = None,
     buffer: str | None = None,
-    clip: bytes | None = None,
     on_speech: Callable[[str], None] | None = None,
     spans: Spans | None = None,
 ) -> Reply:
@@ -106,9 +105,6 @@ def handle_command(
     `on_speech`, if given, is called with each sentence of the spoken reply as soon as it is
     known, which for a quick question is before the reply is complete. `spans` collects how
     long each stage took.
-
-    `clip` is the audio that goes with "save that". It is stored only for that command and is
-    dropped for any other. It is never passed to a mode or to Claude.
 
     `command_id` is chosen by the phone. If a command with that ID already ran, its
     stored reply comes back and nothing runs twice, so the offline queue can retry safely.
@@ -152,7 +148,6 @@ def handle_command(
                 command_id,
                 barcode,
                 buffer,
-                clip,
                 on_speech,
                 spans or Spans(),
             )
@@ -178,7 +173,6 @@ def _handle(
     command_id=None,
     barcode=None,
     buffer=None,
-    clip=None,
     on_speech=None,
     spans=None,
 ) -> Reply:
@@ -254,7 +248,6 @@ def _handle(
             settings=settings,
             barcode=barcode,
             buffer=buffer,
-            has_clip=bool(clip) and mode_name == "note",
             on_speech=on_speech,
             spans=spans,
         )
@@ -271,13 +264,6 @@ def _handle(
         except ClaudeError as e:
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
         else:
-            if clip and mode_name == "note" and reply.data.get("saved"):
-                # Kept only because the wearer said "save that" (SPEC section 6).
-                stored = forget.store_clip(settings, capture_id, created, clip)
-                conn.execute(
-                    "UPDATE captures SET audio_path = ? WHERE id = ?",
-                    (stored.as_posix(), capture_id),
-                )
             if mode_name not in NO_HEADS_UP:
                 # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
                 if on_speech is None:

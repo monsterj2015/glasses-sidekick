@@ -60,11 +60,6 @@ class Settings:
         return self.data_dir / "images"
 
     @property
-    def audio_dir(self) -> Path:
-        """Clips kept by "save that". Never sent to Claude."""
-        return self.data_dir / "audio"
-
-    @property
     def voice_dir(self) -> Path:
         return self.data_dir / "voice"
 

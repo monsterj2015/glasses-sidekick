@@ -1,4 +1,4 @@
-"""Silent controls mapping, and the audio clip kept by "save that"."""
+"""Silent controls mapping, and "save that", which keeps words and never audio."""
 
 from __future__ import annotations
 
@@ -8,10 +8,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 
-from sidekick import controls, forget
+from sidekick import controls
 from sidekick.app import create_app
 from sidekick.modes import MODES
-from sidekick.pipeline import handle_command
 
 AUTH = {"Authorization": "Bearer test-token"}
 # Just enough bytes to be recognised as each container. Never played.
@@ -221,100 +220,80 @@ def test_dashboard_edits_the_same_mapping(deps):
     assert web.get("/v1/controls", headers=AUTH).json()["mapping"] == controls.defaults()
 
 
-# --- "save that" keeps the clip ------------------------------------------------------------
+# --- "save that" keeps the words and never the audio --------------------------------------
 
 HEARD = "[0:05] Speaker 1: the dentist moved to Thursday\n[0:09] (sound: door)"
+M4A = b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00" + b"\x01" * 64
 
 
-def save_that(api, **files):
-    return api.post(
-        "/v1/command",
-        headers=AUTH,
-        data={"transcript": "save that", "buffer": HEARD, "id": "clip-0001"},
-        files=files or None,
-    )
-
-
-def test_save_that_stores_the_clip_and_plays_it_back(api, deps, fake):
-    reply = save_that(api, clip=("clip.m4a", M4A, "audio/mp4")).json()
-    assert reply["speech"] == "Saved."
-    assert reply["data"]["audio"] is True and reply["data"]["note"] == HEARD
-    row = deps.conn.execute("SELECT audio_path FROM captures WHERE id = 'clip-0001'").fetchone()
-    assert row["audio_path"].startswith("audio/") and row["audio_path"].endswith(".m4a")
-    assert (deps.settings.data_dir / row["audio_path"]).read_bytes() == M4A
-    # Nothing was sent to a model: not the audio, and not even the text.
-    assert fake.calls == []
-
-    got = api.get("/v1/captures/clip-0001/audio", headers=AUTH)
-    assert got.status_code == 200 and got.content == M4A
-    assert api.get("/v1/captures/clip-0001/audio").status_code == 401
-
-    web = TestClient(create_app(deps))
-    assert web.get("/media/audio/clip-0001", follow_redirects=False).status_code != 200
-    web.post("/login", data={"token": "test-token"})
-    assert web.get("/media/audio/clip-0001").content == M4A
-    assert "/media/audio/clip-0001" in web.get("/").text
-
-
-def test_a_clip_with_no_words_is_still_kept(api, deps):
+def test_save_that_keeps_the_transcript_and_calls_no_model(api, deps, fake):
     reply = api.post(
         "/v1/command",
         headers=AUTH,
-        data={"transcript": "save that", "id": "clip-0002"},
-        files={"clip": ("clip.wav", WAV, "audio/wav")},
+        data={"transcript": "save that", "buffer": HEARD, "id": "note-0001"},
     ).json()
-    assert reply["data"] == {**reply["data"], "saved": True, "audio": True, "note": ""}
-    assert forget.audio_file(deps.conn, deps.settings, "clip-0002").suffix == ".wav"
+    assert reply["speech"] == "Saved." and "dentist" in reply["display"]
+    assert "audio" not in reply["data"]
+    assert fake.calls == []
 
 
-def test_audio_is_only_kept_for_save_that(api, deps):
-    r = api.post(
+def test_an_audio_file_sent_with_save_that_is_not_kept_anywhere(api, deps):
+    """An old build of the app, or anything else, may still attach a clip. It is ignored."""
+    sent = api.post(
         "/v1/command",
         headers=AUTH,
-        data={"transcript": "add milk to my shopping list", "id": "clip-0003"},
+        data={"transcript": "save that", "buffer": HEARD, "id": "note-0002"},
         files={"clip": ("clip.m4a", M4A, "audio/mp4")},
     )
-    assert r.status_code == 200
-    assert forget.audio_file(deps.conn, deps.settings, "clip-0003") is None
-    assert not deps.settings.audio_dir.exists()
+    assert sent.status_code == 200 and sent.json()["speech"] == "Saved."
+    kept = [f for f in deps.settings.data_dir.rglob("*") if f.is_file() and M4A in f.read_bytes()]
+    assert kept == []
+    assert not (deps.settings.data_dir / "audio").exists()
+    columns = {r["name"] for r in deps.conn.execute("PRAGMA table_info(captures)")}
+    assert "audio_path" not in columns
 
 
-def test_things_that_are_not_audio_are_refused(api, deps):
-    r = api.post(
+def test_a_clip_with_no_words_saves_nothing(api, deps):
+    sent = api.post(
         "/v1/command",
         headers=AUTH,
-        data={"transcript": "save that", "buffer": HEARD},
-        files={"clip": ("clip.m4a", b"MZ this is a program", "audio/mp4")},
+        data={"transcript": "save that", "id": "note-0003"},
+        files={"clip": ("clip.m4a", M4A, "audio/mp4")},
+    ).json()
+    assert sent["data"]["saved"] is False and sent["speech"] == "I had nothing to save."
+
+
+def test_there_is_no_way_to_fetch_audio(api, deps):
+    web = api
+    assert web.get("/v1/captures/note-0001/audio", headers=AUTH).status_code == 404
+    assert web.get("/media/audio/note-0001", follow_redirects=False).status_code == 404
+
+
+def test_a_database_from_the_clip_days_loses_its_clips_and_the_column(tmp_path):
+    import sqlite3
+
+    from sidekick import db
+
+    path = tmp_path / "sidekick.db"
+    db.connect(path).close()
+    old = sqlite3.connect(path)
+    old.execute("ALTER TABLE captures ADD COLUMN audio_path TEXT")
+    old.execute(
+        "INSERT INTO captures"
+        " (id, created_at, mode, transcript, speech, display, data_json, audio_path)"
+        " VALUES ('c1', '2026-12-15T10:00:00+00:00', 'note', 'save that', 'Saved.', 'x', '{}',"
+        " 'audio/2026/12/c1.m4a')"
     )
-    assert r.status_code == 415
-    assert deps.conn.execute("SELECT COUNT(*) FROM captures").fetchone()[0] == 0
+    old.commit()
+    old.close()
+    clip = tmp_path / "audio" / "2026" / "12" / "c1.m4a"
+    clip.parent.mkdir(parents=True)
+    clip.write_bytes(M4A)
+    stranger = tmp_path / "keep.txt"
+    stranger.write_text("not a clip")
 
-
-def test_forget_that_deletes_the_clip(api, deps):
-    save_that(api, clip=("clip.m4a", M4A, "audio/mp4"))
-    path = forget.audio_file(deps.conn, deps.settings, "clip-0001")
-    assert path.is_file()
-    handle_command(deps, "forget that")
-    assert not path.exists()
-    assert deps.conn.execute("SELECT 1 FROM captures WHERE id = 'clip-0001'").fetchone() is None
-
-
-def test_forget_today_deletes_the_clip(api, deps):
-    save_that(api, clip=("clip.m4a", M4A, "audio/mp4"))
-    path = forget.audio_file(deps.conn, deps.settings, "clip-0001")
-    handle_command(deps, "forget today")
-    assert not path.exists()
-
-
-def test_clips_expire_with_the_photos_but_the_words_stay(api, deps):
-    save_that(api, clip=("clip.m4a", M4A, "audio/mp4"))
-    path = forget.audio_file(deps.conn, deps.settings, "clip-0001")
-    assert forget.run_retention(deps.conn, deps.settings) == 0
-    old = (datetime.now(UTC) - timedelta(days=31)).isoformat(timespec="seconds")
-    deps.conn.execute("UPDATE captures SET created_at = ? WHERE id = 'clip-0001'", (old,))
-    assert forget.run_retention(deps.conn, deps.settings, dry_run=True) == 1
-    assert path.is_file()
-    assert forget.run_retention(deps.conn, deps.settings) == 1
-    assert not path.exists()
-    row = deps.conn.execute("SELECT audio_path, display FROM captures").fetchone()
-    assert row["audio_path"] is None and "dentist" in row["display"]
+    conn = db.connect(path)
+    assert "audio_path" not in {r["name"] for r in conn.execute("PRAGMA table_info(captures)")}
+    assert conn.execute("SELECT id FROM captures").fetchone()["id"] == "c1"
+    assert not clip.exists() and not (tmp_path / "audio").exists()
+    assert stranger.exists()

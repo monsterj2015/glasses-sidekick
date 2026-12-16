@@ -310,14 +310,6 @@ def create_dashboard(deps: Deps) -> APIRouter:
             raise HTTPException(404)
         return FileResponse(path, media_type="image/jpeg")
 
-    @router.get("/media/audio/{capture_id}", dependencies=auth)
-    def media_audio(capture_id: str):
-        with deps.lock:
-            path = forget.audio_file(conn, deps.settings, capture_id)
-        if path is None:
-            raise HTTPException(404)
-        return FileResponse(path, media_type=forget.AUDIO_TYPES[path.suffix.lstrip(".")])
-
     @router.get("/controls", response_class=HTMLResponse, dependencies=auth)
     def controls_page(request: Request, saved: str = ""):
         with deps.lock:

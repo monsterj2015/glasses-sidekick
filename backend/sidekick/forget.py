@@ -32,7 +32,7 @@ def _inside(settings: Settings, stored: str | None, root: Path) -> Path | None:
 
 
 def _remove_file(settings: Settings, stored: str | None, root: Path | None = None) -> bool:
-    # Only ever delete inside the images folder (or the audio folder, for a clip).
+    # Only ever delete inside the images folder.
     path = _inside(settings, stored, root or settings.images_dir)
     if path is None:
         return False
@@ -42,13 +42,10 @@ def _remove_file(settings: Settings, stored: str | None, root: Path | None = Non
 
 def delete_capture(conn: sqlite3.Connection, settings: Settings, capture_id: str) -> bool:
     """Remove one capture: its photo, everything extracted from it, and its search entry."""
-    row = conn.execute(
-        "SELECT image_path, audio_path FROM captures WHERE id = ?", (capture_id,)
-    ).fetchone()
+    row = conn.execute("SELECT image_path FROM captures WHERE id = ?", (capture_id,)).fetchone()
     if row is None:
         return False
     _remove_file(settings, row["image_path"])
-    _remove_file(settings, row["audio_path"], settings.audio_dir)
     with transaction(conn):
         _delete_rows(conn, capture_id)
     return True
@@ -122,7 +119,7 @@ def forget_last(conn: sqlite3.Connection, settings: Settings, skip: str) -> sqli
     seconds, the newest row would almost always be a frame, not what "that" meant."""
     marks = ",".join("?" for _ in NOT_ON_PURPOSE)
     row = conn.execute(
-        "SELECT id, mode, created_at, image_path, audio_path FROM captures"
+        "SELECT id, mode, created_at, image_path FROM captures"
         f" WHERE id != ? AND mode NOT IN ({marks}) ORDER BY created_at DESC, rowid DESC LIMIT 1",
         (skip, *NOT_ON_PURPOSE),
     ).fetchone()
@@ -214,25 +211,21 @@ def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
 
 
 def run_retention(conn: sqlite3.Connection, settings: Settings, dry_run: bool = False) -> int:
-    """Delete photos and audio clips older than the retention period. Extracted text stays.
+    """Delete photos older than the retention period. Extracted text stays.
 
     Returns how many files were (or would be) deleted.
     """
     cutoff = datetime.now(UTC) - timedelta(days=settings.image_retention_days)
     rows = conn.execute(
-        "SELECT id, image_path, audio_path FROM captures"
-        " WHERE (image_path IS NOT NULL OR audio_path IS NOT NULL) AND created_at < ?",
+        "SELECT id, image_path FROM captures WHERE image_path IS NOT NULL AND created_at < ?",
         (cutoff.isoformat(timespec="seconds"),),
     ).fetchall()
-    count = sum((r["image_path"] is not None) + (r["audio_path"] is not None) for r in rows)
+    count = len(rows)
     if dry_run:
         return count
     for row in rows:
         _remove_file(settings, row["image_path"])
-        _remove_file(settings, row["audio_path"], settings.audio_dir)
-        conn.execute(
-            "UPDATE captures SET image_path = NULL, audio_path = NULL WHERE id = ?", (row["id"],)
-        )
+        conn.execute("UPDATE captures SET image_path = NULL WHERE id = ?", (row["id"],))
     conn.commit()
     prune_logs(conn)
     return count
@@ -242,37 +235,3 @@ def image_file(conn: sqlite3.Connection, settings: Settings, capture_id: str) ->
     """The stored photo for a capture, if it still exists."""
     row = conn.execute("SELECT image_path FROM captures WHERE id = ?", (capture_id,)).fetchone()
     return _inside(settings, row["image_path"], settings.images_dir) if row else None
-
-
-# Audio containers the phone may send, by their first bytes.
-AUDIO_TYPES = {"m4a": "audio/mp4", "wav": "audio/wav", "caf": "audio/x-caf"}
-MAX_CLIP_BYTES = 8 * 1024 * 1024
-
-
-def audio_kind(blob: bytes) -> str | None:
-    """ "m4a", "wav" or "caf" from the file's own header, or None for anything else."""
-    if blob[4:8] == b"ftyp":
-        return "m4a"
-    if blob[:4] == b"RIFF" and blob[8:12] == b"WAVE":
-        return "wav"
-    if blob[:4] == b"caff":
-        return "caf"
-    return None
-
-
-def store_clip(settings: Settings, capture_id: str, when_iso: str, blob: bytes) -> Path:
-    """Save a "save that" clip under audio/YYYY/MM/ and return its path relative to the data dir."""
-    kind = audio_kind(blob)
-    if kind is None:
-        raise ValueError("The audio clip must be an m4a, wav or caf file")
-    folder = settings.audio_dir / when_iso[:4] / when_iso[5:7]
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"{capture_id}.{kind}"
-    path.write_bytes(blob)
-    return path.relative_to(settings.data_dir)
-
-
-def audio_file(conn: sqlite3.Connection, settings: Settings, capture_id: str) -> Path | None:
-    """The stored clip for a capture, if it still exists."""
-    row = conn.execute("SELECT audio_path FROM captures WHERE id = ?", (capture_id,)).fetchone()
-    return _inside(settings, row["audio_path"], settings.audio_dir) if row else None

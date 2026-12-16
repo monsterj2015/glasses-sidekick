@@ -1,9 +1,7 @@
-"""note: "Sidekick, save that" keeps the last two minutes (SPEC sections 3 and 6).
+"""note: "Sidekick, save that" keeps the words of the last two minutes (SPEC sections 3 and 6).
 
-The phone sends two things: the clip itself, which is stored under data/audio/ and can be played
-back from the dashboard, and a transcript it made on-device (who spoke, when, and what sounds it
-heard). Only the transcript is text Claude may ever see, through the nightly review. The audio
-is never sent to Claude: the Claude API takes text and images, not audio.
+The phone sends the transcript it made on-device: who spoke ("Speaker 1"), when, and what
+sounds it heard. That text is all that is kept. No audio is uploaded, stored or sent to Claude.
 """
 
 from __future__ import annotations
@@ -33,23 +31,16 @@ class NoteMode(Mode):
 
     def handle(self, ctx: CommandContext) -> Reply:
         text = (ctx.buffer or "").strip()[:MAX_NOTE_CHARS]
-        if not text and not ctx.has_clip:
+        if not text:
             return Reply(
                 "I had nothing to save.",
                 "No speech was in the buffer, so no note was saved.",
                 {"saved": False},
             )
-        if not text:
-            return Reply(
-                "Saved the audio.",
-                "Audio saved. No words were recognised in it.",
-                {"saved": True, "note": "", "audio": True},
-            )
         words = len(text.split())
-        kept = "Note and audio saved" if ctx.has_clip else "Note saved"
         return Reply(
             "Saved.",
-            f"{kept} ({words} words):\n\n{text}",
-            {"saved": True, "note": text, "audio": ctx.has_clip},
+            f"Note saved ({words} words):\n\n{text}",
+            {"saved": True, "note": text},
             search_text=text,
         )
