@@ -116,6 +116,8 @@ struct BackendFields: View {
 struct StatusView: View {
   @EnvironmentObject private var model: AppModel
   @ObservedObject var glasses: GlassesCamera
+  @State private var showDetails = false
+  @State private var showAddress = false
 
   /// Where the month's spending ends up if every day costs what the days so far did.
   nonisolated static func onPace(spent: Double, day: Int, daysInMonth: Int) -> Double {
@@ -133,21 +135,6 @@ struct StatusView: View {
     NavigationStack {
       ScrollView {
         VStack(spacing: 10) {
-          HStack {
-            ScreenTitle("Status")
-            Spacer()
-            Button {
-              Task { await model.refresh() }
-            } label: {
-              Image(systemName: "arrow.clockwise")
-                .foregroundStyle(Theme.Palette.text2)
-                .frame(width: 44, height: 44)
-                .background(Theme.Palette.surface, in: Circle())
-                .overlay { Circle().strokeBorder(Theme.Palette.hairline) }
-            }
-            .accessibilityLabel("Refresh")
-          }
-          .frame(minHeight: 52)
           spendCard
           tiles
           if glasses.pausedOnGlasses {
@@ -159,23 +146,43 @@ struct StatusView: View {
               .accessibilityIdentifier("resume_glasses")
           }
           signingCard
-          GlassCard {
-            VStack(spacing: 0) {
-              StatRow(label: "Waiting to send", value: "\(model.queued)")
-              StatRow(label: "Session", value: glasses.sessionText, id: "status_session")
-              StatRow(label: "Stream", value: glasses.streamText)
-              StatRow(label: "Device", value: glasses.hasActiveDevice ? "active" : "none")
-              StatRow(label: "Last error", value: model.lastError ?? glasses.lastError ?? "none")
-            }
-          }
           if model.flags.pocketMode { pocketCard }
+          GlassCard {
+            DisclosureGroup("Details", isExpanded: $showDetails) {
+              VStack(spacing: 0) {
+                StatRow(label: "Waiting to send", value: "\(model.queued)")
+                StatRow(label: "Session", value: StatusWords.session(glasses.sessionText), id: "status_session")
+                StatRow(label: "Camera", value: StatusWords.stream(glasses.streamText))
+                StatRow(label: "Glasses nearby", value: glasses.hasActiveDevice ? "Yes" : "No")
+                StatRow(label: "Meta AI app", value: StatusWords.registration(glasses.registrationText))
+                StatRow(label: "Last error", value: model.lastError ?? glasses.lastError ?? "None")
+                StatRow(label: "Backend version", value: model.backendStatus?.version ?? "Unknown")
+              }
+            }
+            .font(.headline)
+            .foregroundStyle(Theme.Palette.text)
+            .accessibilityIdentifier("status_details")
+          }
         }
         .padding(.horizontal, 16)
-        .padding(.bottom, 16)
+        .padding(.top, 4)
+        .padding(.bottom, 40)
       }
       .background(Theme.Palette.void.ignoresSafeArea())
-      .toolbar(.hidden, for: .navigationBar)
       .refreshable { await model.refresh() }
+      .screenHeader("Status") {
+        Button {
+          Task { await model.refresh() }
+        } label: {
+          Image(systemName: "arrow.clockwise")
+            .foregroundStyle(Theme.Palette.text2)
+            .frame(width: 44, height: 44)
+            .background(Theme.Palette.surface, in: Circle())
+            .overlay { Circle().strokeBorder(Theme.Palette.hairline) }
+        }
+        .accessibilityLabel("Refresh")
+      }
+      .tabBarFade()
     }
   }
 
@@ -230,16 +237,25 @@ struct StatusView: View {
       model.backendOK == nil
       ? ("Not checked", Theme.Palette.text3)
       : (model.backendOK == true ? ("Connected", Theme.Palette.ok) : ("Unreachable", Theme.Palette.bad))
-    let host = model.config?.baseURL.host ?? "not set"
-    let version = model.backendStatus.map { ", version \($0.version)" } ?? ""
+    // The PC is shown by its short name; a tap shows the full address, and another hides it.
+    let host = model.config?.baseURL.host
+    let place = showAddress ? (host ?? "Not set") : StatusWords.pcName(host: host)
     return Grid(horizontalSpacing: 10, verticalSpacing: 10) {
       GridRow {
+        Button {
+          showAddress.toggle()
+        } label: {
+          StatTile(
+            title: "Backend", symbol: "server.rack", value: backend.0, detail: place, dot: backend.1,
+            id: "status_backend")
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Shows the full address")
         StatTile(
-          title: "Backend", symbol: "server.rack", value: backend.0, detail: host + version, dot: backend.1,
-          id: "status_backend")
-        StatTile(
-          title: "Glasses", symbol: "eyeglasses", value: glasses.sessionText,
-          detail: "\(model.selectedSource.title), \(glasses.registrationText)")
+          title: "Glasses", symbol: "eyeglasses",
+          value: StatusWords.glasses(source: model.selectedSource, deviceActive: glasses.hasActiveDevice),
+          detail: model.selectedSource == .glasses
+            ? StatusWords.registration(glasses.registrationText) : "Standing in for real glasses")
       }
       GridRow {
         // Battery and heat come from real hardware and are wired up in Phase 3.
@@ -324,6 +340,10 @@ struct SettingsView: View {
             }
           }
           LabeledContent("Offline voice", value: model.builtInVoiceName)
+          if let hint = StatusWords.voiceHint(for: model.builtInVoiceName) {
+            Text(hint).font(.footnote).foregroundStyle(Theme.Palette.text2)
+              .accessibilityIdentifier("voice_hint")
+          }
         } header: {
           Text("Voice")
         } footer: {
@@ -376,7 +396,10 @@ struct SettingsView: View {
         }
       }
       .themedList()
-      .navigationTitle("Settings")
+      .contentMargins(.bottom, 40, for: .scrollContent)
+      // The app draws the title itself, as on the other tabs; the system's is not used.
+      .screenHeader("Settings") {}
+      .tabBarFade()
     }
   }
 }

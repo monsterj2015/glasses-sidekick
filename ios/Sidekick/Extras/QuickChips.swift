@@ -54,11 +54,14 @@ struct ChipsRow: View {
             model.toggleCamera()
           } label: {
             Label(model.cameraOn ? "Camera off" : "Camera on", systemImage: model.cameraOn ? "video.slash" : "video")
-              .font(.subheadline)
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(model.cameraOn ? Theme.Palette.bad : Theme.Palette.accent)
               .padding(.horizontal, 14)
-              .padding(.vertical, 9)
-              .background(model.cameraOn ? Color.red.opacity(0.2) : Color.accentColor.opacity(0.15))
-              .clipShape(Capsule())
+              .frame(minHeight: 36)
+              .background(Theme.Palette.surface, in: Capsule())
+              .overlay {
+                Capsule().strokeBorder(model.cameraOn ? Theme.Palette.bad.opacity(0.6) : Theme.Palette.hairline)
+              }
           }
           .buttonStyle(.plain)
           .accessibilityIdentifier("chip_camera")
@@ -68,11 +71,12 @@ struct ChipsRow: View {
             Task { await model.send(chip.say, photo: chip.photo) }
           } label: {
             Text(chip.title)
-              .font(.subheadline)
+              .font(.subheadline.weight(.medium))
+              .foregroundStyle(Theme.Palette.text)
               .padding(.horizontal, 14)
-              .padding(.vertical, 9)
-              .background(Color.accentColor.opacity(0.15))
-              .clipShape(Capsule())
+              .frame(minHeight: 36)
+              .background(Theme.Palette.surface, in: Capsule())
+              .overlay { Capsule().strokeBorder(Theme.Palette.hairline) }
           }
           .buttonStyle(.plain)
           .disabled(model.busy)
@@ -80,7 +84,10 @@ struct ChipsRow: View {
         }
       }
       .padding(.vertical, 2)
+      // Room at both ends, so the first and last chip rest clear of the fade.
+      .padding(.horizontal, 16)
     }
+    .fadedEdges()
     .accessibilityIdentifier("chips_row")
   }
 }

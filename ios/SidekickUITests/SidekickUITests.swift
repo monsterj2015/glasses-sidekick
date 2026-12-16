@@ -240,7 +240,7 @@ final class SidekickUITests: XCTestCase {
     app.tabBars.buttons["Settings"].tap()
     app.buttons["silent_controls_link"].tap()
     let tap = app.buttons["try_pause_tap"]
-    for _ in 0..<15 where !(tap.exists && tap.isHittable) { app.swipeUp() }
+    for _ in 0..<30 where !(tap.exists && tap.isHittable) { app.swipeUp() }
     XCTAssertTrue(tap.exists, "The mock single tap should be listed under \"Try it on the mock glasses\"")
     tap.tap()
 
@@ -260,13 +260,17 @@ final class SidekickUITests: XCTestCase {
     app.tabBars.buttons["Settings"].tap()
     app.buttons["silent_controls_link"].tap()
     XCTAssertTrue(anyElement(containing: "Experimental features").waitForExistence(timeout: 10))
-    for flag in ["flag_inputs", "flag_head", "flag_hands", "flag_wear", "flag_action"] {
-      XCTAssertEqual(app.switches[flag].value as? String, "0", "\(flag) should start off")
+    // The switches are in three groups, in this order down the screen.
+    for flag in ["flag_inputs", "flag_head", "flag_wear", "flag_camera", "flag_hands", "flag_pocket", "flag_action"] {
+      let toggle = app.switches[flag]
+      for _ in 0..<4 where !toggle.exists { app.swipeUp() }
+      XCTAssertEqual(toggle.value as? String, "0", "\(flag) should start off")
     }
     // The rows come from the backend's list of inputs.
     let row = app.staticTexts["input_finger_1"]
-    // The list only builds the rows near the screen, so scroll once if it is not there yet.
-    if !row.waitForExistence(timeout: 40) { app.swipeUp() }
+    // The list only builds the rows near the screen, so scroll until it is there.
+    _ = row.waitForExistence(timeout: 40)
+    for _ in 0..<10 where !row.exists { app.swipeUp() }
     if !row.waitForExistence(timeout: 10) {
       let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
       XCTFail("The editor should list the backend's inputs. On screen: \(shown)")

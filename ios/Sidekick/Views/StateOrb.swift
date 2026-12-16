@@ -127,6 +127,12 @@ struct StateOrb: View {
 
     // Glow field.
     if glow {
+      // Ready breathes in the accent colour, faintly, so the lens never looks switched off.
+      g.fill(
+        circle(c, 148 * k),
+        with: .radialGradient(
+          Gradient(colors: [Theme.Palette.accent.opacity((0.08 + 0.12 * breath) * idle), Theme.Palette.accent.opacity(0)]),
+          center: c, startRadius: 60 * k, endRadius: 148 * k))
       var alpha = 0.13 + 0.10 * idle * breath + 0.20 * listening * mic + 0.14 * speaking * talk + 0.10 * thinking
       alpha *= max(0, 1 - 0.65 * paused - 0.75 * offline - 0.3 * failed)
       g.fill(
@@ -141,7 +147,8 @@ struct StateOrb: View {
       let major = index % 6 == 0
       let angle = top + Double(index) / Double(OrbSim.ticks) * 2 * .pi
       var length = major ? 10.0 : 6.0
-      var lit = major ? 0.7 : 0.0
+      // While ready, the small ticks are lit as well.
+      var lit = major ? 0.7 + 0.3 * idle : 0.45 * idle
       length += 20 * sim.levels[index]
       lit = max(lit, min(1, sim.levels[index] * 2.2))
       if major { length += 2 * idle * breath }
@@ -170,7 +177,8 @@ struct StateOrb: View {
     // Idle halo.
     if idle > 0.01, !still {
       g.stroke(
-        circle(c, (84 + 5 * breath) * k), with: .color(color.opacity((0.15 + 0.35 * breath) * idle)), lineWidth: 1.5 * k)
+        circle(c, (84 + 5 * breath) * k), with: .color(Theme.Palette.accent.opacity((0.20 + 0.40 * breath) * idle)),
+        lineWidth: 1.5 * k)
     }
 
     // Thinking: an arc that fades to its tail, and a fainter one going the other way.

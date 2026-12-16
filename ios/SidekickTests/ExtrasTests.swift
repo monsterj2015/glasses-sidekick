@@ -530,6 +530,45 @@ final class ExtrasTests: XCTestCase {
     XCTAssertNil(HomeView.feedback(from: .speaking, to: .idle))
   }
 
+  func testStatusUsesPlainWordsAndNeverTheSDKsOwnNames() {
+    XCTAssertEqual(StatusWords.pcName(host: "mypc.example-tailnet.ts.net"), "mypc")
+    XCTAssertEqual(StatusWords.pcName(host: "100.64.0.1"), "100.64.0.1", "an address of numbers has no short form")
+    XCTAssertEqual(StatusWords.pcName(host: "localhost"), "localhost")
+    XCTAssertEqual(StatusWords.pcName(host: nil), "Not set")
+    XCTAssertEqual(StatusWords.glasses(source: .mockGlasses, deviceActive: false), "Mock glasses")
+    XCTAssertEqual(StatusWords.glasses(source: .glasses, deviceActive: true), "Ready")
+    XCTAssertEqual(StatusWords.glasses(source: .glasses, deviceActive: false), "Not connected")
+    XCTAssertEqual(StatusWords.session("started"), "Running")
+    XCTAssertEqual(StatusWords.session("starting"), "Starting")
+    XCTAssertEqual(StatusWords.session("idle"), "Not started")
+    XCTAssertEqual(StatusWords.session("paused"), "Paused")
+    XCTAssertEqual(StatusWords.session("somethingNew"), "Unknown")
+    XCTAssertEqual(StatusWords.stream("streaming"), "Camera running")
+    XCTAssertEqual(StatusWords.stream("stopped"), "Camera off")
+    XCTAssertEqual(StatusWords.registration("RegistrationState.registered"), "Linked to the Meta AI app")
+    XCTAssertEqual(StatusWords.registration("unregistered"), "Not linked to the Meta AI app")
+    XCTAssertEqual(StatusWords.registration("registering"), "Linking to the Meta AI app")
+    for raw in ["started", "idle", "streaming", "stopped", "RegistrationState.registered", "unknown"] {
+      for words in [StatusWords.session(raw), StatusWords.stream(raw), StatusWords.registration(raw)] {
+        XCTAssertFalse(words.contains("State"), words)
+        XCTAssertEqual(words.prefix(1), words.prefix(1).uppercased(), "\(words) starts with a capital")
+      }
+    }
+  }
+
+  func testAStandardOfflineVoiceGetsAHintAndABetterOneDoesNot() {
+    XCTAssertNotNil(StatusWords.voiceHint(for: "Samantha (standard)"))
+    XCTAssertNotNil(StatusWords.voiceHint(for: "none"))
+    XCTAssertNil(StatusWords.voiceHint(for: "Ava (Premium)"))
+    XCTAssertNil(StatusWords.voiceHint(for: "Zoe (Enhanced)"))
+  }
+
+  func testReadyIsNotGreyAndItsWordIsInTheOrdinaryTextColour() {
+    XCTAssertNotEqual(SidekickState.idle.hex, SidekickState.offline.hex)
+    XCTAssertEqual(SidekickState.idle.wordColor, Theme.Palette.text)
+    XCTAssertEqual(SidekickState.listening.wordColor, SidekickState.listening.color)
+  }
+
   // MARK: - Earcons
 
   func testCameraOffIsAFallingPairAndCameraOnARisingOne() {

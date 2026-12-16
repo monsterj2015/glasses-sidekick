@@ -11,41 +11,58 @@ struct ControlsView: View {
   var body: some View {
     Form {
       Section {
-        Toggle("Capture button and touchpad", isOn: $model.flags.inputs)
-          .accessibilityIdentifier("flag_inputs")
-        Toggle("Nod and head shake", isOn: $model.flags.headGestures)
-          .accessibilityIdentifier("flag_head")
-        Toggle("Hand signs", isOn: $model.flags.handSigns)
-          .accessibilityIdentifier("flag_hands")
-        Toggle("Brief when I put the glasses on", isOn: $model.flags.wearBrief)
-          .accessibilityIdentifier("flag_wear")
-        Toggle("iPhone Action Button", isOn: $model.flags.actionButton)
-          .accessibilityIdentifier("flag_action")
-        Toggle("Camera on (for hand signs)", isOn: $model.flags.cameraOn)
-          .accessibilityIdentifier("flag_camera")
-        Toggle("Pocket mode (phone locked)", isOn: $model.flags.pocketMode)
-          .accessibilityIdentifier("flag_pocket")
-        if model.flags.pocketMode {
-          LabeledContent("Pocket mode", value: model.pocketText).accessibilityIdentifier("pocket_state")
-        }
-        LabeledContent("Buttons and touchpad", value: controls.inputsText)
-        LabeledContent("Head movement", value: controls.motionText)
-        LabeledContent("Last input", value: controls.lastGesture)
-        if !model.controlNote.isEmpty { Text(model.controlNote) }
+        Text("Experimental features. Each one is off until you turn it on.")
+          .font(.footnote)
+          .foregroundStyle(Theme.Palette.text2)
+          .listRowBackground(Color.clear)
+      }
+      Section {
+        flag(
+          "Capture button and touchpad", "Presses and swipes on the glasses run a command.", $model.flags.inputs,
+          "flag_inputs")
+        flag("Nod and head shake", "Answer yes or no without speaking.", $model.flags.headGestures, "flag_head")
+        flag(
+          "Brief when I put the glasses on", "A short spoken summary, at most once in a while.",
+          $model.flags.wearBrief, "flag_wear")
       } header: {
-        Text("Experimental features")
+        Text("Glasses")
       } footer: {
-        Text("All of these are off until you turn them on. Pocket mode keeps the microphone on to listen for \"Sidekick\" with the phone locked; speech becomes text on this phone and audio is never saved or sent. Under 20% battery it keeps the wake word only. Camera on lets you start the camera yourself so hand signs are read for a short while: by a capture-button press, the Action Button, a chip on the main screen or the words \"camera on\"; the same again, \"camera off\" or an open palm ends it, and it ends by itself when no sign is seen. The glasses' capture light is on throughout, and no frame is kept. The first two also need Inputs and Motion switched on for Sidekick in Meta's Developer Center. For the Action Button, choose Sidekick under iPhone Settings > Action Button > Shortcut.")
+        Text("The first two need Inputs and Motion switched on for Sidekick in Meta's Developer Center.")
+      }
+      Section {
+        flag(
+          "Camera on", "You start the camera for a short while so hand signs are read. No frame is kept.",
+          $model.flags.cameraOn, "flag_camera")
+        flag("Hand signs", "A held sign runs a command while the camera is on.", $model.flags.handSigns, "flag_hands")
+      } header: {
+        Text("Hands")
+      } footer: {
+        Text("Start it with a capture-button press, the chip on the main screen or the words \"camera on\". An open palm ends it. The glasses' capture light is on throughout.")
+      }
+      Section {
+        flag(
+          "Pocket mode", "Listens for \"Sidekick\" with the phone locked. Audio is never saved or sent.",
+          $model.flags.pocketMode, "flag_pocket")
+        if model.flags.pocketMode {
+          LabeledContent("Pocket mode now", value: model.pocketText).accessibilityIdentifier("pocket_state")
+        }
+        flag(
+          "iPhone Action Button", "Choose Sidekick under iPhone Settings > Action Button > Shortcut.",
+          $model.flags.actionButton, "flag_action")
+      } header: {
+        Text("Phone")
+      } footer: {
+        Text("Under 20% battery, pocket mode keeps the wake word only.")
       }
 
       if let bundle = model.controlsBundle {
         if let error = model.controlsError {
-          Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red) }
+          Section { Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.Palette.bad) }
         }
         if !bundle.conflicts.isEmpty {
           Section("Check these") {
             ForEach(bundle.conflicts, id: \.self) { warning in
-              Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+              Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(Theme.Palette.warn)
             }
           }
         }
@@ -137,11 +154,37 @@ struct ControlsView: View {
         } header: {
           Text("Try it on the mock glasses")
         } footer: {
-          Text("Each button makes the simulated glasses do that input. Its switch at the top must be on. What happened shows under the switches.")
+          Text("Each button makes the simulated glasses do that input. Its switch at the top must be on. What happened shows under Diagnostics.")
         }
       }
+
+      Section {
+        LabeledContent("Buttons and touchpad", value: controls.inputsText)
+        LabeledContent("Head movement", value: controls.motionText)
+        LabeledContent("Last input", value: controls.lastGesture)
+        if !model.controlNote.isEmpty {
+          Text(model.controlNote).font(.footnote).foregroundStyle(Theme.Palette.text2)
+        }
+      } header: {
+        Text("Diagnostics")
+      }
     }
-    .navigationTitle("Controls")
+    .listRowBackground(Theme.Palette.surface)
+    .themedList()
+    .contentMargins(.bottom, 40, for: .scrollContent)
+    .navigationTitle("Silent controls")
+    .navigationBarTitleDisplayMode(.inline)
+  }
+
+  /// One switch with a short line under it saying what it does.
+  private func flag(_ title: String, _ help: String, _ isOn: Binding<Bool>, _ id: String) -> some View {
+    Toggle(isOn: isOn) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(title).foregroundStyle(Theme.Palette.text)
+        Text(help).font(.footnote).foregroundStyle(Theme.Palette.text2)
+      }
+    }
+    .accessibilityIdentifier(id)
   }
 
   private static let mockCanDo: Set<String> = [
@@ -173,7 +216,7 @@ private struct InputRow: View {
       Text(input.title).font(.headline).accessibilityIdentifier("input_\(input.id)")
       if input.via == "unverified" {
         Text("Not yet seen arriving from real glasses.")
-          .font(.footnote).foregroundStyle(.orange)
+          .font(.footnote).foregroundStyle(Theme.Palette.warn)
       }
       if let note = input.note {
         Text(note).font(.footnote).foregroundStyle(.secondary)
@@ -261,12 +304,13 @@ private struct TryItView: View {
         LabeledContent("Seeing now", value: tester.seen)
         LabeledContent("Confidence", value: "\(Int(tester.confidence * 100))%")
         LabeledContent("Held long enough", value: tester.held)
-        if let error = tester.error { Text(error).foregroundStyle(.red) }
+        if let error = tester.error { Text(error).foregroundStyle(Theme.Palette.bad) }
         if tester.held == input.title {
-          Label("Recognised", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+          Label("Recognised", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.Palette.ok)
         }
       }
     }
+    .themedList()
     .navigationTitle("Try: \(input.title)")
     .onAppear { start() }
     .onChange(of: front) { _, _ in start() }

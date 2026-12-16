@@ -129,7 +129,9 @@ enum SidekickState: String, CaseIterable {
 
   var hex: UInt32 {
     switch self {
-    case .idle, .offline: return 0x8A94A8
+    // Ready is a pale aqua, so that idle looks awake and not switched off.
+    case .idle: return 0xA6E4DC
+    case .offline: return 0x8A94A8
     case .listening: return 0x4FE3D2
     case .thinking: return 0xA990FF
     case .speaking: return 0xB8F26B
@@ -139,6 +141,9 @@ enum SidekickState: String, CaseIterable {
   }
 
   var color: Color { Color(hex: hex) }
+
+  /// The colour of the state word. Ready is written in the ordinary text colour.
+  var wordColor: Color { self == .idle ? Theme.Palette.text : color }
 
   var symbol: String {
     switch self {
@@ -495,7 +500,112 @@ struct ThemedField<Field: View>: View {
   }
 }
 
+/// Plain words for the Status tab. The SDK's own names for its states ("started",
+/// "RegistrationState...") are never shown as they are.
+enum StatusWords {
+  /// The PC's short name: the first part of its address. The full address shows on a tap.
+  static func pcName(host: String?) -> String {
+    guard let host, !host.isEmpty else { return "Not set" }
+    // An address made of numbers has no short form.
+    if host.allSatisfy({ $0.isNumber || $0 == "." }) || host.contains(":") { return host }
+    return host.split(separator: ".").first.map(String.init) ?? host
+  }
+
+  static func glasses(source: SourceKind, deviceActive: Bool) -> String {
+    switch source {
+    case .mockGlasses: return "Mock glasses"
+    case .phoneCamera: return "Phone camera"
+    case .testImage: return "Test image"
+    case .glasses: return deviceActive ? "Ready" : "Not connected"
+    }
+  }
+
+  static func session(_ raw: String) -> String {
+    let text = raw.lowercased()
+    if text.contains("starting") { return "Starting" }
+    if text.contains("started") || text.contains("running") { return "Running" }
+    if text.contains("paus") { return "Paused" }
+    if text.contains("stopping") { return "Stopping" }
+    if text.contains("stopped") { return "Stopped" }
+    if text.contains("idle") { return "Not started" }
+    return "Unknown"
+  }
+
+  static func stream(_ raw: String) -> String {
+    let text = raw.lowercased()
+    if text.contains("streaming") { return "Camera running" }
+    if text.contains("waiting") { return "Waiting for the glasses" }
+    if text.contains("starting") { return "Starting" }
+    if text.contains("paus") { return "Paused" }
+    if text.contains("stopping") { return "Stopping" }
+    if text.contains("stopped") { return "Camera off" }
+    return "Unknown"
+  }
+
+  static func registration(_ raw: String) -> String {
+    let text = raw.lowercased()
+    if text.contains("unregister") || text.contains("unavailable") || text.contains("unknown") {
+      return "Not linked to the Meta AI app"
+    }
+    if text.contains("registering") { return "Linking to the Meta AI app" }
+    if text.contains("registered") { return "Linked to the Meta AI app" }
+    return "Not linked to the Meta AI app"
+  }
+
+  /// A line on how to get a better offline voice, when the phone only has a standard one.
+  static func voiceHint(for name: String) -> String? {
+    guard name.contains("(standard)") || name == "none" else { return nil }
+    return "For a better offline voice, open iPhone Settings > Accessibility > Spoken Content (called Read & Speak on newer iOS) > Voices > English, and download a Premium voice."
+  }
+}
+
 extension View {
+  /// The title row at the top of a tab, the same height on every tab. It stays put while the
+  /// content scrolls under it, and it replaces the system's navigation bar.
+  func screenHeader<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing) -> some View {
+    safeAreaInset(edge: .top, spacing: 0) {
+      HStack(spacing: 8) {
+        ScreenTitle(title)
+        Spacer()
+        trailing()
+      }
+      .frame(minHeight: 52)
+      .padding(.horizontal, 16)
+      .background(Theme.Palette.void.ignoresSafeArea(edges: .top))
+    }
+    .toolbar(.hidden, for: .navigationBar)
+  }
+
+  /// Hides the content behind the floating tab bar: a solid band where the bar is, with a
+  /// short fade above it. Give the scrolling content a bottom inset as well.
+  func tabBarFade(_ fade: CGFloat = 28) -> some View {
+    overlay(alignment: .bottom) {
+      GeometryReader { box in
+        VStack(spacing: 0) {
+          Spacer(minLength: 0)
+          LinearGradient(
+            colors: [Theme.Palette.void.opacity(0), Theme.Palette.void], startPoint: .top, endPoint: .bottom
+          )
+          .frame(height: fade)
+          Theme.Palette.void.frame(height: box.safeAreaInsets.bottom)
+        }
+        .ignoresSafeArea(edges: .bottom)
+      }
+      .allowsHitTesting(false)
+    }
+  }
+
+  /// Fades a sideways-scrolling row out at both edges, so nothing looks cut off.
+  func fadedEdges(_ width: CGFloat = 16) -> some View {
+    mask {
+      HStack(spacing: 0) {
+        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: width)
+        Color.black
+        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: width)
+      }
+    }
+  }
+
   /// A system list or form in the design's colours.
   func themedList() -> some View {
     scrollContentBackground(.hidden)
