@@ -3,7 +3,7 @@
   {% if r.image_path %}<a href="/media/{{ r.id }}"><img src="/media/{{ r.id }}" alt="" loading="lazy"></a>{% endif %}
   <div class="body">
     <span class="tag">{{ r.mode }}</span>
-    <span class="dim">{{ r.created_at | when }}{% if r.place %} · {{ r.place }}{% endif %}{% if r.cost %} · {{ r.cost | usd }}{% endif %}</span>
+    <span class="dim">{{ r.created_at | when }}{% if r.place %} · {{ r.place }}{% endif %}{% if r.route %} · {{ r.route }}{% endif %}{% if r.cost %} · {{ r.cost | usd }}{% endif %}</span>
     {% if r.transcript %}<div><strong>{{ r.transcript }}</strong></div>{% endif %}
     {% if r.speech %}<div>{{ r.speech }}</div>{% endif %}
     {% if r.display and r.display != r.speech %}<details><summary class="dim">Full reply</summary><pre>{{ r.display }}</pre></details>{% endif %}

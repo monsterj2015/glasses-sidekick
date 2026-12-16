@@ -48,6 +48,10 @@ class Settings:
     # quicker to upload and for the model to read (768 since the latency pass, was 1024).
     quick_image_px: int = 768
     detail_image_px: int = 1568
+    # Cost-ordered routing (SPEC section 5): an open question goes to the fast model first and
+    # only moves up to the smart one when the fast model says it cannot answer well. Off by
+    # default. Which route answered is reported on every reply whether this is on or not.
+    cost_routing: bool = False
     voice: str = "af_heart"  # Kokoro voice used when the phone doesn't ask for one
     prices: dict[str, Price] = field(default_factory=lambda: dict(DEFAULT_PRICES))
 
@@ -67,6 +71,11 @@ class Settings:
         return self.smart_model if tier == "smart" else self.fast_model
 
 
+def flag(name: str) -> bool:
+    """A feature switch from the environment: on for 1, true, yes or on."""
+    return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
 def load_settings(env_file: Path | None = None) -> Settings:
     """Read settings. Values already in the environment win over the .env file."""
     load_dotenv(env_file or REPO_ROOT / ".env")
@@ -83,6 +92,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         fast_model=os.environ.get("SIDEKICK_FAST_MODEL", defaults.fast_model),
         smart_model=os.environ.get("SIDEKICK_SMART_MODEL", defaults.smart_model),
         data_dir=Path(data_dir) if data_dir else defaults.data_dir,
+        cost_routing=flag("SIDEKICK_COST_ROUTING"),
         voice=os.environ.get("SIDEKICK_VOICE", defaults.voice),
         image_retention_days=int(
             os.environ.get("SIDEKICK_IMAGE_RETENTION_DAYS", defaults.image_retention_days)

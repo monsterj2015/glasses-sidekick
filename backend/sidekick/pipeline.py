@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
-from . import brain_job, budget, forget
+from . import brain_job, budget, forget, routes
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
@@ -277,6 +277,8 @@ def _handle(
         "capture_id": capture_id,
         "mode": mode_name,
         "cost_usd": round(_command_cost(conn, capture_id), 6),
+        # Which step of the cost ladder answered: free, the fast model or the smart one.
+        "route": routes.describe(conn, settings, capture_id),
         "budget": {"spent_usd": round(after.spent_usd, 4), "cap_usd": after.cap_usd},
         # True while Sidekick is waiting for an answer (a game in progress). The phone uses it
         # to know when a nod, a head shake or a thumbs-up means "yes" or "no".

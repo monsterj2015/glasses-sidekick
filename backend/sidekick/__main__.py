@@ -54,7 +54,8 @@ def cmd_ingest(args: argparse.Namespace) -> int:
         print(f"Speech:  {reply.speech}")
         print(f"Display:\n{reply.display}")
         print(
-            f"Mode: {reply.data['mode']}   Cost: ${reply.data['cost_usd']:.4f}   "
+            f"Mode: {reply.data['mode']}   Route: {reply.data['route']['label']}   "
+            f"Cost: ${reply.data['cost_usd']:.4f}   "
             f"Month: ${budget['spent_usd']:.2f} of ${budget['cap_usd']:.0f}"
         )
     return 0

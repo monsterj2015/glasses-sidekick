@@ -7,6 +7,13 @@
 <div class="bar {{ 'over' if month.blocked else ('warn' if month.warn else '') }}"><div style="width: {{ percent }}%"></div></div>
 <p class="dim">At 80% replies carry a warning. At 100% only free commands and receipts still run. Photos are deleted after {{ retention_days }} days; what was read from them stays.</p>
 
+<h2>This month by route</h2>
+<p class="dim">Every command takes the cheapest route that can answer it: no model at all, then the fast model, then the smart one. Passing an open question from the fast model up to the smart one is {{ "on" if cost_routing else "off (set SIDEKICK_COST_ROUTING=1 in .env to turn it on)" }}.</p>
+<table>
+  <tr><th>Route</th><th class="num">Commands</th><th class="num">Cost</th></tr>
+  {% for s in steps %}<tr><td>{{ s.label }}</td><td class="num">{{ s.commands }}</td><td class="num">{{ s.cost | usd }}</td></tr>{% endfor %}
+</table>
+
 <h2>This month by purpose</h2>
 <table>
   <tr><th>Purpose</th><th>Model</th><th class="num">Calls</th><th class="num">Cost</th></tr>
@@ -23,8 +30,8 @@
 
 <h2>Cost per command</h2>
 <table>
-  <tr><th>When</th><th>Mode</th><th>Command</th><th class="num">Cost</th></tr>
-  {% for r in recent %}<tr><td>{{ r.created_at | when }}</td><td>{{ r.mode }}</td><td>{{ r.transcript or "(photo only)" }}</td><td class="num">{{ r.cost | usd }}</td></tr>
-  {% else %}<tr><td colspan="4" class="dim">No paid commands yet.</td></tr>{% endfor %}
+  <tr><th>When</th><th>Mode</th><th>Route</th><th>Command</th><th class="num">Cost</th></tr>
+  {% for r in recent %}<tr><td>{{ r.created_at | when }}</td><td>{{ r.mode }}</td><td>{{ r.route or "" }}</td><td>{{ r.transcript or "(photo only)" }}</td><td class="num">{{ r.cost | usd }}</td></tr>
+  {% else %}<tr><td colspan="5" class="dim">No paid commands yet.</td></tr>{% endfor %}
 </table>
 {% endblock %}

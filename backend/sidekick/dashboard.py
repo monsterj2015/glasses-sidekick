@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import brain_job, budget, controls, forget
+from . import brain_job, budget, controls, forget, routes
 from .db import now_iso
 from .modes.inventory import shopping_list
 from .modes.receipt import money
@@ -190,7 +190,14 @@ def timeline_rows(conn, q: str = "", limit: int = 100) -> list[dict]:
     out = []
     for r in rows:
         data = json.loads(r["data_json"])
-        out.append({**dict(r), "cost": data.get("cost_usd") or 0, "note": data.get("note")})
+        out.append(
+            {
+                **dict(r),
+                "cost": data.get("cost_usd") or 0,
+                "note": data.get("note"),
+                "route": (data.get("route") or {}).get("label"),
+            }
+        )
     return out
 
 
@@ -217,6 +224,8 @@ def usage_summary(conn, settings) -> dict:
         "daily_cap": month.daily_cap_usd,
         "days": days,
         "purposes": purposes,
+        "steps": routes.month_by_step(conn, settings, start.isoformat(timespec="seconds")),
+        "cost_routing": settings.cost_routing,
     }
 
 

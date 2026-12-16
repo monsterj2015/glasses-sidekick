@@ -203,6 +203,10 @@ def demo_responder(call: FakeCall) -> Answer:
         )
     if name == "Intent":
         return call.schema(mode="ask")
+    if name == "FirstTry":
+        return call.schema(
+            pass_up=False, speech="This is a canned answer.", full="Canned answer from --fake."
+        )
     if name == "AskAnswer":
         return call.schema(speech="This is a canned answer.", full="Canned answer from --fake.")
     canned = DEMO_ANSWERS.get(name)
