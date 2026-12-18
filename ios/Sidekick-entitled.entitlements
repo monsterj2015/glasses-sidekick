@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Used ONLY by CI's ad-hoc signature for Sidekick-entitled.ipa (the Wi-Fi build), never by
+	     the ordinary unsigned .ipa. Same keys as Meta's CameraAccess sample at DAT 1.2.0
+	     (samples/CameraAccess/CameraAccess/CameraAccess.entitlements). -->
+	<!-- Joining the glasses' own Wi-Fi network (SoftAP) for camera streaming.
+	     https://wearables.developer.meta.com/docs/develop/dat/build-integration-ios -->
+	<key>com.apple.developer.networking.HotspotConfiguration</key>
+	<true/>
+	<!-- Wi-Fi Aware (DAT 1.2.0, experimental, iOS 26.5+): streams without leaving the home Wi-Fi.
+	     The app subscribes to the glasses' service, so only "Subscribe" is asked for.
+	     https://developer.apple.com/documentation/wifiaware/adopting-wi-fi-aware -->
+	<key>com.apple.developer.wifi-aware</key>
+	<array>
+		<string>Subscribe</string>
+	</array>
+</dict>
+</plist>

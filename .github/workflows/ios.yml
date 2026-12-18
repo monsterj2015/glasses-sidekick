@@ -24,8 +24,8 @@ env:
   # The DAT iOS SDK needs Xcode 26.4+; the macos-26 image ships 26.4.1, 26.5 and 26.6.
   XCODE_APP: /Applications/Xcode_26.4.app
   DAT_REPO: meta/meta-wearables-dat-ios
-  # The "Release 1.1.1" commit on Meta's main branch (version tags hold only the binary package).
-  DAT_REF: 09602d1a9983a9e9635b4d582f20ca784908200f
+  # The "Release 1.2.0" commit on Meta's main branch (version tags hold only the binary package).
+  DAT_REF: 0b53e63aa8f2d45127d1887e8a425dd5236e3bf5
 
 jobs:
   build:
@@ -92,22 +92,35 @@ jobs:
       # app carries no entitlements at all, so this copy is given an ad-hoc signature that
       # asks for it. Sideloadly then has to keep it, drop it or refuse; its log says which.
       # It must never break the ordinary builds above, hence continue-on-error.
-      - name: Package the .ipa that asks for the Hotspot entitlement
+      # Since DAT 1.2.0 this copy also declares Wi-Fi Aware (used only with the wifiAware flag on),
+      # with the same Info.plist keys and entitlement as Meta's CameraAccess sample at 1.2.0.
+      # The ordinary .ipa files were zipped above and get none of this.
+      - name: Package the .ipa that asks for the Hotspot and Wi-Fi Aware entitlements
         continue-on-error: true
         run: |
           APP="$RUNNER_TEMP/ipa/Payload/Sidekick.app"
+          PLIST="$APP/Info.plist"
           # This copy is the Wi-Fi build: without the two Bluetooth Classic keys, so the SDK
           # streams over the glasses' Wi-Fi, the path that needs the entitlement.
-          /usr/libexec/PlistBuddy -c "Delete :UISupportedExternalAccessoryProtocols" "$APP/Info.plist"
-          INDEX=$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$APP/Info.plist" | sed '1d;$d' | grep -n "external-accessory" | cut -d: -f1)
-          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes:$((INDEX - 1))" "$APP/Info.plist"
-          if /usr/libexec/PlistBuddy -c "Print" "$APP/Info.plist" | grep -q "external-accessory\|com.meta.ar.wearable"; then exit 1; fi
+          /usr/libexec/PlistBuddy -c "Delete :UISupportedExternalAccessoryProtocols" "$PLIST"
+          INDEX=$(/usr/libexec/PlistBuddy -c "Print :UIBackgroundModes" "$PLIST" | sed '1d;$d' | grep -n "external-accessory" | cut -d: -f1)
+          /usr/libexec/PlistBuddy -c "Delete :UIBackgroundModes:$((INDEX - 1))" "$PLIST"
+          if /usr/libexec/PlistBuddy -c "Print" "$PLIST" | grep -q "external-accessory\|com.meta.ar.wearable"; then exit 1; fi
+          # Wi-Fi Aware (iOS 26.5+): the glasses' service, subscribed to, and Wi-Fi accessory setup.
+          # https://developer.apple.com/documentation/wifiaware/adopting-wi-fi-aware
+          /usr/libexec/PlistBuddy -c "Add :WiFiAwareServices dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :WiFiAwareServices:_meta-datax._tcp dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :WiFiAwareServices:_meta-datax._tcp:Subscribable dict" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAccessorySetupKitSupports array" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Add :NSAccessorySetupKitSupports:0 string WiFi" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Print :WiFiAwareServices" "$PLIST"
           if [ -d "$APP/Frameworks" ]; then
             find "$APP/Frameworks" -mindepth 1 -maxdepth 1 -exec codesign --force --sign - {} \;
           fi
-          codesign --force --sign - --entitlements "$GITHUB_WORKSPACE/ios/Sidekick.entitlements" "$APP"
+          codesign --force --sign - --entitlements "$GITHUB_WORKSPACE/ios/Sidekick-entitled.entitlements" "$APP"
           codesign -d --entitlements - "$APP" 2>&1 | tee "$RUNNER_TEMP/entitlements.txt"
           grep -q "HotspotConfiguration" "$RUNNER_TEMP/entitlements.txt"
+          grep -q "wifi-aware" "$RUNNER_TEMP/entitlements.txt"
           (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Sidekick-entitled.ipa" Payload)
           ls -lh "$GITHUB_WORKSPACE/Sidekick-entitled.ipa"
 

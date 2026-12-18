@@ -39,13 +39,22 @@ protocol CaptureSource: AnyObject {
   func capturePhoto() async throws -> Data
 }
 
-/// Real glasses over DAT. The session, stream and audio work for real hardware is Phase 3.
+/// Real glasses over DAT, through the same GlassesCamera the mock glasses use. Made without a
+/// camera, it still refuses, as before Phase 3.
 @MainActor
 final class GlassesSource: CaptureSource {
   let kind = SourceKind.glasses
+  private let camera: GlassesCamera?
+
+  init(camera: GlassesCamera? = nil) {
+    self.camera = camera
+  }
 
   func capturePhoto() async throws -> Data {
-    throw CaptureError.unavailable("Real glasses arrive in Phase 3. Use mock glasses or the phone camera.")
+    guard let camera else {
+      throw CaptureError.unavailable("Real glasses arrive in Phase 3. Use mock glasses or the phone camera.")
+    }
+    return try await camera.capturePhoto()
   }
 }
 

@@ -140,8 +140,14 @@ struct FeatureFlags: Equatable {
   var wearBrief = false
   /// The iPhone's Action Button, through an App Intent.
   var actionButton = false
+  /// DAT Camera.photo, the standalone high-quality photo, with the stream photo as fallback.
+  var hqPhoto = false
+  /// Wi-Fi Aware pairing for camera streams (the entitled build only).
+  var wifiAware = false
 
-  static let names = ["inputs", "headGestures", "handSigns", "wearBrief", "actionButton", "cameraOn", "pocketMode"]
+  static let names = [
+    "inputs", "headGestures", "handSigns", "wearBrief", "actionButton", "cameraOn", "pocketMode", "hqPhoto", "wifiAware",
+  ]
 
   private init(on: (String) -> Bool) {
     inputs = on("inputs")
@@ -151,12 +157,14 @@ struct FeatureFlags: Equatable {
     actionButton = on("actionButton")
     cameraOn = on("cameraOn")
     pocketMode = on("pocketMode")
+    hqPhoto = on("hqPhoto")
+    wifiAware = on("wifiAware")
   }
 
   init(
     inputs: Bool = false, headGestures: Bool = false, handSigns: Bool = false, wearBrief: Bool = false,
     actionButton: Bool = false, cameraOn: Bool = false,
-    pocketMode: Bool = false
+    pocketMode: Bool = false, hqPhoto: Bool = false, wifiAware: Bool = false
   ) {
     self.inputs = inputs
     self.headGestures = headGestures
@@ -165,6 +173,8 @@ struct FeatureFlags: Equatable {
     self.actionButton = actionButton
     self.cameraOn = cameraOn
     self.pocketMode = pocketMode
+    self.hqPhoto = hqPhoto
+    self.wifiAware = wifiAware
   }
 
   static func load(from store: UserDefaults = .standard, launch: String? = nil) -> FeatureFlags {
@@ -177,7 +187,7 @@ struct FeatureFlags: Equatable {
   }
 
   func save(to store: UserDefaults = .standard) {
-    let values = [inputs, headGestures, handSigns, wearBrief, actionButton, cameraOn, pocketMode]
+    let values = [inputs, headGestures, handSigns, wearBrief, actionButton, cameraOn, pocketMode, hqPhoto, wifiAware]
     for (name, value) in zip(Self.names, values) { store.set(value, forKey: "flag.\(name)") }
   }
 

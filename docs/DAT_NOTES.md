@@ -1,6 +1,6 @@
 # DAT notes
 
-What Meta's Wearables Device Access Toolkit (DAT) actually allows, as read from the official docs on 2026-12-14 with `search_dat_docs` (docs v1.1) and from the SDK repo at tag 1.1.1. Nothing here is from memory. Re-check a section before writing code against it; the experimental APIs can change between minor releases.
+What Meta's Wearables Device Access Toolkit (DAT) actually allows, as read from the official docs on 2026-12-14 with `search_dat_docs` (docs v1.1) and from the SDK repo at tag 1.1.1, then updated for **1.2.0 on 2026-12-17** (docs v1.2, the changelog, the `.swiftinterface` files at tag 1.2.0 and the samples at main's "Release 1.2.0" commit; see section 15). Nothing here is from memory. Re-check a section before writing code against it; the experimental APIs can change between minor releases.
 
 Doc root: https://wearables.developer.meta.com/docs/develop/dat/
 API index for tools: https://wearables.developer.meta.com/llms.txt
@@ -8,11 +8,20 @@ iOS API reference: https://wearables.developer.meta.com/docs/reference/ios_swift
 
 ## 1. Versions and requirements
 
-- SDK: [meta/meta-wearables-dat-ios](https://github.com/meta/meta-wearables-dat-ios), latest tag **1.1.1** (2026-12-08). Added through Swift Package Manager. Modules used so far: `MWDATCore`, `MWDATCamera`, `MWDATMockDevice`, `MWDATMockDeviceTestClient`; also `MWDATSpeech`, `MWDATInputs`, `MWDATMotion`. Adding the package does not link every product, so each module must be added to the target.
-- Repo layout gotcha: the version tags (`1.1.1` and so on) contain only the prebuilt `.xcframework` files and `Package.swift`. The sample apps, plugin and skills live on the `main` branch. CI pins the sample to main's "Release 1.1.1" commit (`09602d1`), whose project pins the SDK to exactly 1.1.1.
+- SDK: [meta/meta-wearables-dat-ios](https://github.com/meta/meta-wearables-dat-ios), latest tag **1.2.0** (2026-12-17; Sidekick pins it in `ios/project.yml`). Added through Swift Package Manager. Modules used so far: `MWDATCore`, `MWDATCamera`, `MWDATMockDevice`, `MWDATMockDeviceTestClient`; also `MWDATSpeech`, `MWDATInputs`, `MWDATMotion`. Adding the package does not link every product, so each module must be added to the target.
+- Repo layout gotcha: the version tags (`1.1.1` and so on) contain only the prebuilt `.xcframework` files and `Package.swift`. The sample apps, plugin and skills live on the `main` branch. CI pins the sample to main's "Release 1.2.0" commit (`0b53e63`), whose project pins the SDK to exactly 1.2.0. The tags do carry each module's `.swiftinterface` (`<Module>.xcframework/ios-arm64/.../arm64-apple-ios.swiftinterface`), which is the quickest way to confirm a signature without a Mac.
 - iOS 17.2+, Xcode 26.4+, Swift 6.3+ ([getting started](https://wearables.developer.meta.com/docs/develop/dat/getting-started-toolkit), sample README).
 - Supported glasses include Ray-Ban Meta Gen 1 and Gen 2.
-- The Meta AI app and glasses firmware must be at least the versions on the [Version Dependencies](https://wearables.developer.meta.com/docs/develop/dat/version-dependencies) page for the SDK release. Doc search returned the rows for 1.0.0 (Meta AI V290, Ray-Ban Meta V128) and 1.0.1 (Meta AI V292, V128) but not the 1.1.x rows. **Open: read the 1.1.x row on that page before Phase 3.**
+- The Meta AI app and glasses firmware must be at least the versions on the [Version Dependencies](https://wearables.developer.meta.com/docs/develop/dat/version-dependencies) page for the SDK release (read on the site 2026-12-17):
+
+| SDK | Meta AI app (iOS and Android) | Ray-Ban Meta firmware (also Optics, Oakley, Meta Ray-Ban Display) |
+|---|---|---|
+| 1.0.0 | V290 | V128 |
+| 1.0.1 | V292 | V128 |
+| 1.1.0 | V292 | V130 |
+| **1.2.0** | **V302** | **V130** |
+
+  The page does not split Ray-Ban Meta Gen 1 and Gen 2. In code: `DATVersions` (ios/Sidekick/Capture/DATStatus.swift). DAT does **not** report the Meta AI app version or the firmware number to an app. What it does report: the device's `compatibility()` / `DeviceState.compatibility` (`compatible`, `deviceUpdateRequired` = firmware too old, fix with `Wearables.shared.openFirmwareUpdate()`; `sdkUpdateRequired` = rebuild the app), `deviceType()`, `name`, and the session error `datAppOnTheGlassesUpdateRequired` (fix with `openDATGlassesAppUpdate()`, then a new session). Both `open...` calls fail with `NavigationError` if Meta AI is missing or the app is not registered. Check the two numbers by hand in the Meta AI app on Dec 25.
 - App Store publishing is not supported: the SDK uses the `ExternalAccessory` framework, which leads to rejection. Irrelevant for a personal sideloaded app.
 
 ## 2. Registration and permissions
@@ -61,7 +70,9 @@ Docs: [session lifecycle](https://wearables.developer.meta.com/docs/develop/dat/
 - While paused the connection stays alive, but streams deliver no data.
 - Device state: `device.addDeviceStateListener` fires at once and on every change with `batteryLevel`, `chargingState`, `donState`, `hingeState`, `thermalLevel`, `linkState`, `compatibility`. Use `addLinkStateListener` for raw connect/disconnect. Keep the returned tokens alive (for example in a `ListenerTokenBag`), or the callbacks stop.
 - Stream refusals for heat or power arrive as `StreamError.thermalHot`, `.batteryLow`, `.peakPowerLimit` (1.1.0 renamed these from the older `thermalCritical` family).
-- Other session errors worth handling: `notRegistered`, `insufficientSDKVersion` (terminal: rebuild with a newer SDK), an update-required error for the app on the glasses, and `dwaOutOfStuRange` (a non-blocking compatibility warning).
+- Other session errors worth handling: `notRegistered`, `insufficientSDKVersion` (terminal: rebuild with a newer SDK), `datAppOnTheGlassesUpdateRequired`, and `dwaOutOfStuRange` (a non-blocking compatibility warning; Sidekick logs it and carries on). The older `thermalCritical`, `thermalEmergency`, `batteryCritical` and `peakPowerShutdown` are still on `DeviceSessionError` in 1.2.0.
+- **1.2.0:** `DeviceSessionError.deviceNotWorn`: a session that can't start because the glasses are not being worn reports this instead of `unexpectedError`. Ask the wearer to put them on, then create and start a new session. Sidekick says "Put your glasses on, then try again."
+- Thermal levels ([device-state](https://wearables.developer.meta.com/docs/develop/dat/device-state), "Respond to thermal level"): `severe` throttles; at `critical` and above the device "may become unavailable" and sessions may be denied or ended. Sidekick warns at `severe` ("getting hot") and `critical`+ ("too hot"), battery at 15% and 5%, each at most once every 10 minutes (`WarningGate`).
 - The sample ends its session whenever the app goes to the background.
 
 ## 4. Camera streaming
@@ -74,6 +85,8 @@ Docs: [streaming](https://wearables.developer.meta.com/docs/develop/dat/streamin
 - The SDK lowers quality on its own when bandwidth drops: first resolution by one step, then frame rate, never below 15 fps. Frames can look worse than the reported resolution because per-frame compression also adapts. Asking for a lower resolution or frame rate can give a sharper image.
 - Frames: `stream.videoFramePublisher.listen { frame in frame.makeUIImage() }`.
 - 1.1.1 fixed a bug that capped streams at 500 kbps.
+- **1.2.0: a stream the glasses end now stops, it no longer pauses.** A camera or audio failure, another app or the system taking the camera, a shutdown, unsupported firmware, a blocked camera LED, inactivity, a phone-side error or an unknown reason gives `StreamError.videoStreamingError` (or `audioStreamingError`) and `stopped`. Before, the stream paused and never resumed. Docs, "Handle stream stops and errors" ([streaming](https://wearables.developer.meta.com/docs/develop/dat/streaming)): if the `Camera` is still started, call `start()` on its stream again; if it is stopping or stopped, add a new camera; if the session is no longer started, start a new session first. Sidekick restarts once (it stops the camera when its stream stops, so a restart is a new camera), and if the stream stops again it says so in plain words. `paused` now only comes from the wearer (a touchpad tap) and is never undone by the app.
+- **1.2.0:** `StreamError.localNetworkPermissionDenied`: the Wi-Fi link failed because the app lacks Local Network permission (before: `deviceNotConnected`). Sidekick says "Allow Local Network for Sidekick in Settings > Privacy & Security > Local Network."
 
 **Transport, and the free-signing risk.** The streaming page talks about Bluetooth Classic bandwidth. The iOS integration page says that with the standard `Info.plist`, camera streaming runs over a Wi-Fi network hosted by the glasses, that the app needs the Hotspot Configuration capability (`com.apple.developer.networking.HotspotConfiguration`) to join it, and that without Wi-Fi the integration "will continue over Bluetooth LE, but without streaming". Meta's sample requests that entitlement plus `com.apple.developer.networking.wifi-info`. See section 13.
 
@@ -95,6 +108,8 @@ Standalone capture rules:
 - On iOS, photos the wearer takes with the glasses' own shutter button arrive on the same publisher.
 - Startup fails intermittently (`sessionSetupFailed`). Meta's guidance: wait for `started` under a timeout; on failure stop the camera, call `addCamera()` again (a stopped camera is invalid) and retry once; only then tell the user.
 - iOS never emits `deviceDisconnected`; treat a `captureFailure` with no transfer progress as a possible disconnect and check the session state.
+- **1.2.0:** `Camera.photo` now asks for the same Wi-Fi connection as streaming when it starts, so iOS can show the same Local Network and Wi-Fi prompts. Before, photos could stay on Bluetooth LE, where a full-resolution photo took minutes. So under free signing (no Hotspot entitlement) a standalone photo may be slow or fail.
+- Sidekick (flag `hqPhoto`, off by default): tries `Camera.photo` at `.large` / `.high` when no stream is open; if it fails or nothing arrives in 10 s it stops Photo and its Camera and takes the stream photo instead (over Bluetooth Classic in the ordinary build). `GlassesCamera.lastPhotoPath` says which path was used ("high-quality" or "stream"), and the log has `dat photo_path`. With the flag on, the push-to-talk warm-up stream is skipped, since Photo and Stream share the camera.
 
 ## 6. Microphones and speakers
 
@@ -203,7 +218,7 @@ Doc: [inputs](https://wearables.developer.meta.com/docs/develop/dat/inputs). Exp
 
 Known issues that shape the code ([knownissues](https://wearables.developer.meta.com/docs/develop/dat/knownissues)):
 - A double press arrives as `shortPress` and then `doublePress`. Each short press is held for 450 ms and dropped if a double press follows.
-- Experimental capabilities do not come back after a session pause and resume, and Inputs stops after the glasses are taken off and put back on with Wear Detection. Sidekick adds the capabilities again whenever the session starts and checks them every 30 seconds.
+- Experimental capabilities do not come back after a session pause and resume, and Inputs stops after the glasses are taken off and put back on with Wear Detection. Sidekick adds the capabilities again whenever the session starts and checks them every 30 seconds. Since 1.2 the known-issues page says to watch `donState` and re-add Inputs when the glasses are put back on: `GlassesControls.glassesPutBackOn()` removes and adds Inputs alone (Motion untouched) on that change.
 
 ### Motion
 
@@ -232,6 +247,7 @@ Docs: [Mock Device Kit](https://wearables.developer.meta.com/docs/develop/dat/mo
 - `MockDeviceKit.shared.enable()` swaps in a simulated SDK stack, including registration and permissions, so app code is unchanged. `pairGlasses(model: .rayBanMeta)`, then `powerOn()`, `don()`, `unfold()`, `fold()`, `doff()`; `setBatteryLevel`, `setThermalLevel`.
 - Camera: `setCameraFeed(fileURL:)` (a video), `setCameraFeed(cameraFacing:)` (the phone's own camera as a live feed, which needs `NSCameraUsageDescription`), `setCapturedImage(fileURL:)`.
 - Mock kits also exist for standalone capture, inputs, speech and voice invocations.
+- **1.2.0:** `MockCameraKit.setFrameDropProbability(_:)` (0...1; both `throws`, and `MockDeviceKitError` gained `invalidArgument` in the same release) and `setFrameJitter(maxDelayMs:)` simulate a lossy link; the first frame of a stream is never dropped and frames keep their order. **They are not in `MWDATMockDeviceTestClient` 1.2.0**, so a UI test can't set them directly: Sidekick's UI tests pass `SIDEKICK_MOCK_LINK=drop=0.3,jitter=200` and the app applies it to the paired mock (`MockGlassesSource`). Also new: with a feed file that has no readable H.265 frames, `Stream.start()` now fails on `errorPublisher` instead of "streaming" with no frames.
 - **UI tests in CI:** the app starts `MockDeviceKit.shared.startTestServer()` in debug builds when launched with `--ui-testing`. The XCUITest target links `MWDATMockDeviceTestClient` and drives it over localhost HTTP via `mockClient.kit`. Test resources must be in the app bundle, not the test bundle. Meta's sample tests in `CameraAccessUITests` are the reference.
 - **MockDevice MCP:** drives that same test server, which listens on the device's loopback interface only; the docs launch the app for it with `xcrun simctl` on a simulator. So it needs a simulator or emulator on the same machine. It cannot reach an app on a physical iPhone, and this Windows PC has no iOS simulator. (The MCP server also failed to connect in the Phase 0 session; the cause wasn't investigated because it is unusable here either way.) **Decision: not used.** Mock flows run as UI tests in CI (SPEC section 6).
 
@@ -261,6 +277,7 @@ Experimental features (Speech, Inputs, Voice Invocations, standalone Camera Capt
 | Universal Link callback | Associated Domains entitlement | Not available, not needed |
 | Wi-Fi streaming | `com.apple.developer.networking.HotspotConfiguration` (in `ios/Sidekick.entitlements`) | **Not available.** Apple's [capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) lists "Hotspot" for the paid programmes only (read 2026-12-15). CI builds `Sidekick-entitled.ipa`, which asks for it, so Sideloadly's log can confirm what free signing does. Whether a photo from real glasses works without it is still unknown |
 | `com.apple.developer.networking.wifi-info` | Requested by the sample; Sidekick does not ask for it | Also paid programmes only in Apple's table ("Access WiFi information") |
+| Wi-Fi Aware (1.2.0) | `com.apple.developer.wifi-aware` = `[Subscribe]` plus Info.plist `WiFiAwareServices` and `NSAccessorySetupKitSupports` (section 15) | Unknown. Only `Sidekick-entitled.ipa` asks for it (`ios/Sidekick-entitled.entitlements`); Sideloadly's log will say whether it is kept |
 | `keychain-access-groups` | Requested by the sample | Re-signed by Sideloadly with the personal team prefix |
 | Release-channel attestation | Bundle ID and Team ID must match the Developer Center project | Untested with a personal team. Relevant only if a feature turns out to need a channel build (section 12) |
 
@@ -270,7 +287,7 @@ A build that fails attestation or has wrong identifiers "won't connect" outside 
 
 | Claim | Status |
 |---|---|
-| Glasses reachable only through DAT 1.x | Verified; current is 1.1.1 |
+| Glasses reachable only through DAT 1.x | Verified; current is 1.2.0 |
 | Streams at 360x640, 504x896, 720x1280 | Verified |
 | 2-30 fps | **Corrected:** only 2, 7, 15, 24 or 30 |
 | SDK lowers quality when bandwidth drops | Verified; resolution first, then frame rate, floor of 15 fps |
@@ -283,3 +300,28 @@ A build that fails attestation or has wrong identifiers "won't connect" outside 
 | Hinges, taking off, tapping can pause or stop a session | Verified, with exact gestures in section 3 |
 | DAT iOS SDK needs Xcode 26.4+ | Verified. The `macos-26` GitHub runner ships Xcode 26.4.1, 26.5 and 26.6; `macos-15` stops at 26.3 |
 | Camera stream works with free signing | **Not assumed anywhere in the SPEC, but at risk:** see section 13 |
+
+## 15. What 1.2.0 changed (2026-12-17) and what Sidekick does about it
+
+Sources: the [changelog](https://github.com/meta/meta-wearables-dat-ios/blob/main/CHANGELOG.md), a diff of the 1.1.1 and 1.2.0 `.swiftinterface` files, docs v1.2 via `search_dat_docs`, and Meta's CameraAccess sample at main's "Release 1.2.0" commit.
+
+**API diff, 1.1.1 to 1.2.0.** Only additions: `DeviceSessionError.deviceNotWorn`; `StreamError.localNetworkPermissionDenied`; `WiFiAwarePairingHandle` / `WiFiAwarePairingResult` / `WiFiAwarePairingState` and `WearablesInterface.wiFiAwarePairingUpdates`; `MockCameraKit.setFrameDropProbability` / `setFrameJitter`; `MockDeviceKitError.invalidArgument`. Nothing Sidekick used was renamed or removed. `MWDATInputs`, `MWDATMotion` and `MWDATMockDeviceTestClient` are unchanged.
+
+**Behaviour changes** (sections 3 to 5): streams stop instead of pausing, `Camera.photo` asks for Wi-Fi, `AutoDeviceSelector` follows glasses that are removed and added back, and `continueRegistration()` completes when the app is still registered.
+
+**Wi-Fi Aware** (experimental, dev and beta only, iOS 26.5+). If the app declares it, camera streams use Wi-Fi Aware, so the phone stays on its own Wi-Fi instead of joining the glasses' hotspot each time. The first stream with a pair of glasses publishes `.awaitingConfirmation(handle:)` on `Wearables.shared.wiFiAwarePairingUpdates`: show `handle.pairingCode`, then `confirm()` (launches the system pairing flow) or `cancel()` (falls back to SoftAP, also what happens after 60 s with no answer). `.finished(result:)` gives `succeeded`, `failed` or `cancelled`. Declaration, as in Meta's sample:
+- Info.plist: `WiFiAwareServices` > `_meta-datax._tcp` > `Subscribable` (empty dict), and `NSAccessorySetupKitSupports` = `[WiFi]`. Apple: an invalid service name in `WiFiAwareServices` crashes the app ([Adopting Wi-Fi Aware](https://developer.apple.com/documentation/wifiaware/adopting-wi-fi-aware)).
+- Entitlement: `com.apple.developer.wifi-aware` = `["Subscribe"]`.
+
+Sidekick: only `Sidekick-entitled.ipa` (the Wi-Fi build, without the Bluetooth Classic keys) gets these, added in CI. The ordinary .ipa keeps the Classic keys and declares no Wi-Fi Aware. In the app, `WiFiAwarePairing` follows the `wifiAware` flag: on, it shows `WiFiAwareSheet` with the code and Confirm / Cancel; off in the entitled build, it cancels each request at once so a stream does not wait 60 s.
+
+**Known issues relevant to Ray-Ban Meta on Dec 25** ([knownissues](https://wearables.developer.meta.com/docs/develop/dat/knownissues), read 2026-12-17):
+- iPhone 17 on iOS 26: calls routed to the glasses over HFP may connect with no audio either way. Workaround: iOS 27 or later. **This affects the HFP microphone and speaker steps of the glasses check.**
+- Installing the DAT Wearables App on the glasses fails below 10% battery.
+- Dev and beta: after the v128 firmware update, camera capture fails until the glasses are rebooted.
+- Dev and beta: a double press of the capture button arrives as a short press then a double press (handled, section 9).
+- Dev and beta: after a session resume, experimental capabilities need restarting (handled, section 9).
+- Dev and beta: Speech stops reporting text after about one minute with no error.
+- Dev and beta: motion data is rotated 90 degrees on glasses without a display (handled by the axis setting).
+- Dev and beta: taking the glasses off and on with Wear Detection on stops Inputs; re-add it (handled, section 9).
+- The page mentions neither Wi-Fi Aware, `Camera.photo` nor streaming.

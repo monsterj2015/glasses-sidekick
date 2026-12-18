@@ -1,6 +1,7 @@
 import AVFoundation
 import Foundation
 import UIKit
+import MWDATCore
 import MWDATMockDevice
 
 /// Simulated glasses from Meta's MockDeviceKit. The photo travels the same DAT path that
@@ -13,6 +14,8 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
   /// In UI tests the test process pairs and configures the mock device itself.
   private let drivenByTest: Bool
   private var device: MockGlasses?
+  /// The mock device the lossy-link settings were last applied to.
+  private var linkAppliedTo: String?
   /// A photo picked in Settings to be "what the glasses see". Nil means the bundled receipt.
   @Published private(set) var customPhoto: URL?
   /// When on, the mock "sees" through the phone's back camera instead of a still picture.
@@ -46,14 +49,19 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
 
   func capturePhoto() async throws -> Data {
     if !drivenByTest { try await prepare() }
+    applyLinkConditions()
     return try await camera.capturePhoto()
   }
 
   /// Starts the camera stream ahead of the photo, while the command is still being spoken,
   /// so the photo itself takes no time once the button is let go.
   func warmUp() async {
+    // Camera.photo and a stream share the camera, so with the hqPhoto flag on no stream is
+    // opened ahead: the photo tries Camera.photo first.
+    if camera.highQualityPhoto { return }
     do {
       if !drivenByTest { try await prepare() }
+      applyLinkConditions()
       try await camera.openStream()
     } catch {
       // The photo is taken the slow way instead, and reports its own error if that fails too.
@@ -90,6 +98,11 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
     case "donned":
       device.doff()
       device.don()
+    // Warnings, for the phone test: Settings > Developer > Mock glasses.
+    case "battery_low": device.setBatteryLevel(10)
+    case "battery_ok": device.setBatteryLevel(80)
+    case "too_hot": device.setThermalLevel(.critical)
+    case "cool": device.setThermalLevel(.none)
     case "nod", "shake":
       let readings = HeadGestureDetector.sample(
         input == "nod" ? .nod : .shake, nodAxis: nodAxis, shakeAxis: shakeAxis,
@@ -104,6 +117,26 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
     }
     Log.info("mock", "input", input)
     return true
+  }
+
+  /// UI tests can ask for a lossy video link with SIDEKICK_MOCK_LINK, such as
+  /// "drop=0.3,jitter=200". MockDeviceTestClient (1.2.0) has no call for it, so the app applies it
+  /// to the paired mock itself, once per device.
+  /// https://wearables.developer.meta.com/docs/reference/ios_swift/dat/1.2/mwdatmockdevice_mockcamerakit
+  private func applyLinkConditions() {
+    guard let link = MockLink.parse(ProcessInfo.processInfo.environment["SIDEKICK_MOCK_LINK"]) else { return }
+    let paired = device ?? MockDeviceKit.shared.pairedDevices.compactMap { $0 as? MockGlasses }.first
+    guard let found = paired else { return }
+    let id = String(describing: found.deviceIdentifier)
+    guard id != linkAppliedTo else { return }
+    do {
+      try found.services.camera.setFrameDropProbability(link.dropProbability)
+      try found.services.camera.setFrameJitter(maxDelayMs: link.jitterMs)
+      linkAppliedTo = id
+      Log.info("mock", "lossy_link", "", ["drop": "\(link.dropProbability)", "jitter_ms": "\(link.jitterMs)"])
+    } catch {
+      Log.error("mock", "lossy_link_failed", error.localizedDescription)
+    }
   }
 
   /// Pairs one simulated Ray-Ban Meta, powers it on and puts it "on", once.
@@ -166,6 +199,40 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
       }
     }
     camera.setCapturedImage(fileURL: still)
+    // The same picture for Camera.photo (hqPhoto flag).
+    device.services.cameraCapture.setCapturedPhoto(fileURL: still)
     Log.info("mock", "captured_image", still.lastPathComponent)
+  }
+}
+
+/// Lossy-link settings for the mock camera, parsed from "drop=0.3,jitter=200".
+struct MockLink: Equatable {
+  var dropProbability: Double
+  var jitterMs: Int
+
+  /// Nil when the text is missing or names nothing valid. Drop is 0...1, jitter is 0 or more.
+  static func parse(_ text: String?) -> MockLink? {
+    guard let text, !text.isEmpty else { return nil }
+    var link = MockLink(dropProbability: 0, jitterMs: 0)
+    var any = false
+    for part in text.split(separator: ",") {
+      let pair = part.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+      guard pair.count == 2 else { continue }
+      switch pair[0] {
+      case "drop":
+        if let value = Double(pair[1]), (0...1).contains(value) {
+          link.dropProbability = value
+          any = true
+        }
+      case "jitter":
+        if let value = Int(pair[1]), value >= 0 {
+          link.jitterMs = value
+          any = true
+        }
+      default:
+        continue
+      }
+    }
+    return any ? link : nil
   }
 }

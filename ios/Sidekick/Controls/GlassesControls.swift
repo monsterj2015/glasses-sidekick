@@ -30,6 +30,8 @@ final class GlassesControls: ObservableObject {
   private var shortPressTask: Task<Void, Never>?
   private var presses = PressResolver()
   private let tokens = ListenerTokenBag()
+  /// Inputs' own listeners, so Inputs can be re-added without touching Motion.
+  private let inputTokens = ListenerTokenBag()
   private var watchingHead = false
   private var attachedNeeds = InputNeeds.none
   private var calibration: [(x: Float, y: Float, z: Float)]?
@@ -82,7 +84,7 @@ final class GlassesControls: ObservableObject {
           self?.inputsText = String(describing: state)
           Log.info("controls", "inputs_state", String(describing: state))
         }
-      }.store(in: tokens)
+      }.store(in: inputTokens)
       added.errorPublisher.listen { [weak self] error in
         Task { @MainActor in
           // permissionDenied means Inputs is not switched on for the app in Meta's Developer
@@ -90,7 +92,7 @@ final class GlassesControls: ObservableObject {
           self?.inputsText = "error: \(error.description)"
           Log.error("controls", "inputs_error", error.description)
         }
-      }.store(in: tokens)
+      }.store(in: inputTokens)
       let events = added.events
       inputTask = Task { [weak self] in
         for await event in events { self?.handle(event) }
@@ -139,6 +141,7 @@ final class GlassesControls: ObservableObject {
     motionTask = nil
     shortPressTask = nil
     tokens.clear()
+    inputTokens.clear()
     if inputs != nil { try? session?.removeInputs() }
     if motion != nil { try? session?.removeMotion() }
     inputs = nil
@@ -147,6 +150,24 @@ final class GlassesControls: ObservableObject {
     attachedNeeds = .none
     inputsText = "off"
     motionText = "off"
+  }
+
+  /// The glasses were put back on. Known issue in DAT 1.2: "If users remove their glasses and
+  /// then don them again while Wear Detection is on, inputs stop working. Re-add the capability."
+  /// So Inputs alone is removed and added again on the same session, with the same surfaces.
+  /// Motion is left as it is. https://wearables.developer.meta.com/docs/develop/dat/knownissues
+  func glassesPutBackOn() {
+    guard let session, inputs != nil else { return }
+    let needs = attachedNeeds
+    inputTask?.cancel()
+    inputTask = nil
+    shortPressTask?.cancel()
+    shortPressTask = nil
+    inputTokens.clear()
+    try? session.removeInputs()
+    inputs = nil
+    Log.info("controls", "inputs_readded", "the glasses were put back on")
+    attachInputs(session, needs: needs)
   }
 
   /// Turns head-gesture watching on or off. Samples only flow while it is on.
