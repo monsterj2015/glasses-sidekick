@@ -1,7 +1,8 @@
 # Progress
 
-## Current state (2026-12-16)
+## Current state (2026-12-17)
 
+- Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: RUN_ID_PENDING. Backend: 383 tests.
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
 - Silent controls are built behind feature flags (all off by default) and were reworked after the outside review: no hand-over-the-lens sign, nothing on a single tap or tap-and-hold, swipes added as "may not arrive", and no gesture window. See "Review fixes" under Done.
@@ -122,6 +123,18 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Round A: ready for the glasses (2026-12-17)
+
+- **DAT 1.2.0.** The package is pinned to 1.2.0 and the CameraAccess sample in CI moved with it. New errors get plain words: "Put your glasses on" (deviceNotWorn) and "Allow Local Network in Settings" (localNetworkPermissionDenied), and every other session and stream error has its own sentence. A stream that stops with videoStreamingError or audioStreamingError (1.2.0 stops instead of pausing) is restarted once, then Sidekick says why. The ordinary build keeps the Bluetooth Classic keys. Camera.photo (the high-quality photo) is behind the "High-quality photos" switch and falls back to the stream photo after a failure or 10 seconds; Status shows which path the last photo took. Wi-Fi Aware pairing (a code to confirm) is only in `Sidekick-entitled.ipa`, behind its own switch. Inputs are added again after the glasses come off and go back on (1.2 known issue). Mock tests cover a lossy link (`setFrameDropProbability`, `setFrameJitter`). docs/DAT_NOTES.md is updated for 1.2.0.
+- **Glasses warnings.** Battery low (15% and 5%), too hot, and the camera stopping for heat, battery or peak power are said and shown on Home, each at most once every ten minutes and never while charging. Settings > Developer > Mock glasses has Low battery and Too hot buttons to try them.
+- **Listening.** A new listener (`Listening.swift`) replaces the pocket listener: Apple's SpeechAnalyzer on iOS 26 when its English model is installed (downloaded in the background on first use), otherwise the older on-device recogniser. It uses the glasses' microphone over hands-free when they are connected, else the phone's. Audio goes only to the recogniser; the words of the last two minutes are kept in memory as text. "Sidekick, save that" sends those two minutes as timestamped lines; the note keeps them whole. "Sidekick, pause" turns the microphone off until you resume. Listening is on while Sidekick is open and, with pocket mode, while the phone is locked. The talk button goes through the listener when it is running, so there is one microphone user. Status shows the state, the route, how much text is held, the recogniser and the wake-word answer time (last and typical, target 1.6 s).
+- **Backend features the app now uses.** The photo of where your keys were shows on the reply and on Glance; any reply with cards has "Show on Glance"; Glance can show the last deck again; a barcode is always sent with a price check.
+- **Hand skeleton.** Try it draws Vision's 21 hand joints and their bones over the camera preview.
+- **Glasses check.** One button on Status runs nine steps in order and says each: registration, camera permission, a photo, a 10-second stream (frames and fps), the capture button, the touchpad, a nod (learns the nod axis), the hands-free microphone and the glasses speaker. Each step is logged to the PC; `sidekick logs --check` prints the last run with the facts: glasses model, compatibility, battery, temperature, DAT 1.2.0, and the minimum Meta AI app (V302) and glasses firmware (V130). DAT does not give the installed firmware or Meta AI app version numbers; it does say when the glasses need an update, and the check records that.
+- **Signing countdown.** Status shows the days left; from two days left it lists the re-sideload steps, and a notification at 9 AM the day before gives them too.
+- **Phone latency.** Each command records photo, upload, PC and first-sound times (the PC sends its own time with the first sentence, `server_ms`), and Status shows the last ten.
+- Tests: backend 383 (glasses check report, a two-minute buffer, `server_ms`). iOS: new unit tests for listening, latency, the reminder, the skeleton, the check and warnings; new UI tests for the glasses check on mock glasses, "save that", the timings table, a lossy link, the photo paths and the warnings.
 
 ### Code review fixes (2026-12-16)
 
@@ -478,6 +491,32 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Round A: phone test (no glasses needed, about 15 minutes)
+
+Download and sideload the build in PowerShell, from the repo folder:
+
+```powershell
+gh run download RUN_ID_PENDING --name Sidekick-unsigned-ipa --dir builds
+```
+
+Then sign `builds\Sidekick-unsigned.ipa` with Sideloadly as before (bundle ID `com.collan.sidekick`). Start the PC backend (`.venv\Scripts\python -m sidekick serve`).
+
+1. **Listening.** Open Sidekick and allow the microphone and speech recognition. Status > Listening should say "Listening". Talk for half a minute, then say "Sidekick, save that". You should hear "Saved."; the Brain tab shows a note with your words and their times. Status > Listening shows the words held and, after a wake-word command, the wake word answer time (target 1.6 s). Say "Sidekick, pause": the lens shows Paused and Status says "Paused until you resume"; tap the lens to resume.
+2. **Pocket mode.** Turn on pocket mode, lock the phone, wait a minute, say "Sidekick, what time is it". Then unlock and check Status > Listening > Wake word answer.
+3. **Speed and keys photo.** Ask "where are my keys" after an earlier "I left my keys on the desk" with a photo: the reply shows the photo and a "Show on Glance" button. Close the deck on Glance and use "Show ... again". Status > Speed lists your last commands with Photo, Upload, PC and Sound times.
+4. **Warnings and hand skeleton.** Settings > Developer > Mock glasses: tap Low battery, then Too hot: each is said once and shows on Home. Settings > Controls > Try it: start the camera test and hold up a hand: dots and lines follow your fingers.
+5. **Glasses check on mock glasses.** With Photo from = Mock glasses, Status > Run the glasses check. Steps 1 to 4 should pass and the rest say Skipped (their switches are off) or Failed for the microphone and speaker (no glasses). Then on the PC: `.venv\Scripts\python -m sidekick logs --check` prints the same table. Status also shows the days left on the signature.
+
+Tell me what failed, if anything.
+
+## Dec 25 with the glasses
+
+- Update the Meta AI app (V302 or newer) and the glasses firmware (V130 or newer), then **restart the glasses**: photos can fail until then.
+- Developer Center: turn on Inputs and Motion (and the rest of the checklist), make a new version on the Beta channel.
+- Settings > Controls: turn on "Capture button and touchpad" and "Nod and head shake", pick Photo from = Glasses, then Status > Run the glasses check and follow what it says. `sidekick logs --check` on the PC keeps the result.
+- Then try "High-quality photos" on, and take a receipt photo: Status > Glasses > Last glasses photo says "high-quality" if Camera.photo works over Bluetooth Classic.
+- An iPhone 17 on iOS 26 may connect hands-free with no audio (known issue); an iPhone 16 should be fine.
+
 ## Code review fixes: phone test (2026-12-16)
 
 ```powershell
@@ -648,12 +687,13 @@ Site: https://wearables.developer.meta.com
 
 - [ ] Sign in and verify the developer account with identity verification (Team > Verification). Required for Developer Mode since Dec 9, 2026.
 - [ ] Designate a test account. Also required for Developer Mode.
-- [ ] Meta AI app: update it and the glasses firmware to the versions listed for SDK 1.1 on the Version Dependencies page.
+- [ ] Meta AI app: update it to **V302 or newer** and the glasses firmware to **V130 or newer** (the minimums for DAT 1.2.0 on the Version Dependencies page). After a firmware update, restart the glasses: photo capture can fail until then (known issue).
 - [ ] Meta AI app: Settings > App Info > tap the App version number five times > turn on Developer Mode.
 - [ ] Create a project for Sidekick.
 - [ ] Configuration: add the iOS app with bundle ID `com.collan.sidekick` and the Apple Team ID.
 - [ ] Product listing: set the app name to **Sidekick** (this is the word matched for "Hey Meta, start Sidekick").
-- [ ] Configuration > Capabilities > **Show experimental capabilities**: turn on Voice Invocation, Speech, Inputs and Camera Capture. Leave Audio Streaming off.
+- [ ] Configuration > Capabilities > **Show experimental capabilities**: turn on Voice Invocation, Speech, Inputs, **Motion** and Camera Capture. Leave Audio Streaming off.
+- [ ] Only if you try `Sidekick-entitled.ipa` with a paid team: turn on **Wi-Fi Aware** too (DAT 1.2.0, iOS 26.5 or later, development and beta only).
 - [ ] Distribute: create a **new version** after saving capabilities (a saved change does not update existing versions).
 - [ ] Distribute > Release channels > Beta: assign that version and invite your own Meta account as a tester. Needs the organization verified.
 - [ ] Later, only if a release-channel build is needed: store the project's `META_APP_ID` and `CLIENT_TOKEN` as Actions secrets.
@@ -714,6 +754,26 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 - PRIVATE.md still lacks the iPhone model.
 
 ## Decisions
+
+- 2026-12-17, Round A, my choices:
+  - Listening is on by default and stops only on "pause" or its switch (Settings > Controls > Listening). Outside pocket mode it runs only while Sidekick is on screen.
+  - Listening mixes with other audio, so music keeps playing; pocket mode keeps its own route as before.
+  - SpeechAnalyzer is used when its English model is installed; until then (and on request in Settings) the older recogniser. The model downloads in the background.
+  - What was heard is never written to disk, so a "save that" is not kept in the offline queue: with the PC off it says it wasn't saved, and the text stays on the phone for two minutes to try again. "Forget today" also clears what was heard.
+  - Speaker labels and sound tags are not added: SpeechAnalyzer does not tell speakers apart, and the backend accepts lines without them.
+  - The wake-word answer time counts from the last word heard to the first sound of the reply.
+  - High-quality photos stay off until the Dec 25 test proves Camera.photo over Bluetooth Classic.
+  - Wi-Fi Aware only in the entitled build; with its switch off, a pairing request is cancelled at once so streams fall back without waiting 60 seconds.
+  - Warnings are said at most once every ten minutes per kind; 15% and 5% battery are separate warnings; none while charging. Silent mode buzzes twice instead.
+  - Real glasses are now a photo source (Phase 3 used to refuse), so the glasses check can take a real photo on Dec 25.
+  - A glasses input the check is waiting for is the check's and does not run its mapped command.
+  - The barcode goes with every price check, not only with the QR switch on.
+  - The signing reminder is at 9 AM the day before expiry (or at once if that has passed); the steps show on Status from two days left.
+  - The latency table keeps the last ten commands, numbers only.
+  - In `Sidekick-entitled.ipa` the Wi-Fi Aware service is always declared, so DAT may start a pairing even with the switch off; Sidekick cancels it at once.
+  - While paused, a glasses button or "Hey Meta, start Sidekick" opens the microphone for five seconds to hear "resume" only (SPEC section 3, updated).
+  - A wake-word command that arrives while another is still running is not queued: Sidekick says "Still working on the last one".
+  - Known, not fixed: if the glasses stop a "camera on" stream at the same moment its timer checks, camera on may end instead of restarting. Start it again.
 
 - 2026-12-16, code review fixes, my choices:
   - A saved thing with its own photo is never folded with another, even with the same title and total. Repeats without photos (notes, spots) still fold.
