@@ -339,9 +339,6 @@ struct SettingsView: View {
   var body: some View {
     NavigationStack {
       Form {
-        SoundAndVoiceSettings(
-          previewSounds: { model.previewSounds() },
-          previewVoice: { model.previewPhoneVoice($0) })
         Section {
           NavigationLink {
             ScrollView { BackendFields().padding(20) }
@@ -417,6 +414,10 @@ struct SettingsView: View {
           Text("Visual effects step down by themselves in Low Power Mode, when the phone is warm or its battery is low, and with Reduce Motion.")
         }
         .listRowBackground(Theme.Palette.surface)
+        // Below the existing sections, so the links the UI tests tap stay where they were.
+        SoundAndVoiceSettings(
+          previewSounds: { model.previewSounds() },
+          previewVoice: { model.previewPhoneVoice($0) })
         Section {
           Text("Sidekick \(AppModel.build)")
             .font(.footnote)
