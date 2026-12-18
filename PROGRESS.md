@@ -885,6 +885,9 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
   - The Hey Meta step is last, waits 30 seconds, and passes only when sendSuccess reports the answer delivered. During the check, a Hey Meta does not start a pocket-mode command.
   - The mock buttons show only with mock glasses, only on the step that is running, and not while a Turn on / Skip question is up.
   - The ordinary build no longer receives `APPLE_TEAM_ID`. Developer Mode doesn't check it, and only the release variant needs it.
+  - A stream that times out while starting gets the same single restart as one the glasses stop. In CI, the first mock stream on a freshly booted simulator timed out once (run 50224761032).
+  - CI runs a failed test once more before failing the job (`-retry-tests-on-failure`); the log shows both runs.
+  - CI installs the backend with uv instead of pip, which took over two minutes on the Mac runners.
 - 2026-12-17, Round A.1, my choices:
   - Fragments are dropped without a sound; a held talk button that caught only a fragment shows "too short to send".
   - "Help", "again", "camera on/off", "keep that" and "forget today" count as short commands too.

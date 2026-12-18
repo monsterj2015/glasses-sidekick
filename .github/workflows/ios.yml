@@ -394,7 +394,9 @@ jobs:
 
       - name: Start the backend with canned replies
         run: |
-          python -m pip install -q -e backend
+          # uv installs the backend in seconds; pip took over two minutes on these runners.
+          python -m pip install -q uv
+          python -m uv pip install --system -q -e backend
           # The runner context is not available in job-level env, so set the data folder here.
           export SIDEKICK_DATA_DIR="$RUNNER_TEMP/sidekick-data"
           echo "SIDEKICK_DATA_DIR=$SIDEKICK_DATA_DIR" >> "$GITHUB_ENV"
@@ -414,10 +416,13 @@ jobs:
           set -o pipefail
           # Parallel testing is off: simulator clones stalled on the hosted runner.
           # $TESTS is left unquoted on purpose: it holds several flags.
+          # A failed test is run once more before the job fails: on a freshly booted simulator
+          # the first mock stream can be slow to start (run 50224761032). The log shows both runs.
           xcodebuild test-without-building \
             -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
             $TESTS \
+            -retry-tests-on-failure -test-iterations 2 \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
