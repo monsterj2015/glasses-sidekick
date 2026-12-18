@@ -65,9 +65,16 @@ final class GlassesUITests: XCTestCase {
     if allow.waitForExistence(timeout: 10) { allow.tap() }
   }
 
+  /// Each test here sends one command, so a Failed label ends the wait at once: CI then runs
+  /// the test again sooner than the full timeout.
   private func assertReceiptSaved(timeout: TimeInterval) {
     let reply = app.staticTexts.matching(NSPredicate(format: "label == %@", Self.savedReply)).firstMatch
-    if reply.waitForExistence(timeout: timeout) { return }
+    let failed = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Failed")).firstMatch
+    let deadline = Date().addingTimeInterval(timeout)
+    while Date() < deadline {
+      if reply.waitForExistence(timeout: 3) { return }
+      if failed.exists { break }
+    }
     let shown = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
     XCTFail("No saved-receipt reply. On screen: \(shown)")
   }

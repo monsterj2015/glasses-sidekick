@@ -8,7 +8,8 @@ name: ios
 #   build              the .ipa files (uploaded after about 3 minutes; the run summary says how
 #                      to download them, so there is no need to wait for the tests)
 #   build-for-testing  one simulator build of the app and both test bundles, handed on as an artifact
-#   tests              a matrix: the unit tests and three UI test shards, each on its own runner
+#   tests              a matrix of three runners: the UI tests in three shards, the unit tests
+#                      first in the second one
 #   release            only when started by hand with release_channel: a build that carries
 #                      the Meta app ID and client token from repository secrets
 
@@ -333,24 +334,26 @@ jobs:
     name: Tests (${{ matrix.shard }})
     needs: build-for-testing
     runs-on: macos-26
-    timeout-minutes: 30
+    # A failed test runs twice, so a few real failures in one shard take a while.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # Balanced on run 50212623605 (seconds per test): RoundAUITests 172 s for 4 tests and
         # growing (the Hey Meta step and the switches-restored test); GlassesUITests 167 s;
         # SidekickUITests 499 s, of which the pause test is 113 s and the background test 48 s.
+        # The unit tests (about 3 minutes) run first in unit+ui-2: right after the simulator
+        # boots, the first mock stream can miss DAT's start limit of about 5 s (runs 50224761032
+        # and 50227569584), and GlassesUITests streams in its first test.
         # Every test gets its own -only-testing/-skip-testing flag here; new tests in
         # SidekickUITests fall into ui-3 by themselves.
         include:
-          - shard: unit
-            tests: >-
-              -only-testing:SidekickTests
           - shard: ui-1
             tests: >-
               -only-testing:SidekickUITests/RoundAUITests
-          - shard: ui-2
+          - shard: unit+ui-2
             tests: >-
+              -only-testing:SidekickTests
               -only-testing:SidekickUITests/GlassesUITests
               -only-testing:SidekickUITests/SidekickUITests/testASessionPausedOnTheGlassesStaysPausedUntilTheWearerResumesIt
               -only-testing:SidekickUITests/SidekickUITests/testACommandIsFinishedWhileTheAppIsInTheBackground
@@ -374,6 +377,22 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID"
 
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      # The backend installs and starts in the background while the products download.
+      - name: Start the backend with canned replies
+        run: |
+          # The runner context is not available in job-level env, so set the data folder here.
+          export SIDEKICK_DATA_DIR="$RUNNER_TEMP/sidekick-data"
+          echo "SIDEKICK_DATA_DIR=$SIDEKICK_DATA_DIR" >> "$GITHUB_ENV"
+          # Installing took up to two minutes on these runners, hence the background; uv is
+          # quicker at it than pip. --fake never calls Claude, so the UI tests run a command
+          # end to end for free.
+          nohup sh -c 'python -m pip install -q uv && python -m uv pip install --system -q -e backend && exec python -m sidekick serve --fake' \
+            > "$RUNNER_TEMP/backend.log" 2>&1 &
+
       - name: Download the built products
         uses: actions/download-artifact@v8
         with:
@@ -388,25 +407,14 @@ jobs:
           test -f "$XCTESTRUN"
           echo "XCTESTRUN=$XCTESTRUN" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Start the backend with canned replies
+      - name: Wait for the backend
         run: |
-          # uv installs the backend in seconds; pip took over two minutes on these runners.
-          python -m pip install -q uv
-          python -m uv pip install --system -q -e backend
-          # The runner context is not available in job-level env, so set the data folder here.
-          export SIDEKICK_DATA_DIR="$RUNNER_TEMP/sidekick-data"
-          echo "SIDEKICK_DATA_DIR=$SIDEKICK_DATA_DIR" >> "$GITHUB_ENV"
-          # --fake never calls Claude, so the UI tests run a command end to end for free.
-          nohup python -m sidekick serve --fake > "$RUNNER_TEMP/backend.log" 2>&1 &
-          for i in $(seq 1 30); do
-            curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status && break
+          for i in $(seq 1 240); do
+            curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status > /dev/null && break
             sleep 1
           done
-          curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status
+          curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status \
+            || { tail -n 40 "$RUNNER_TEMP/backend.log"; exit 1; }
 
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "$SIM_UDID" -b
@@ -416,8 +424,10 @@ jobs:
           set -o pipefail
           # Parallel testing is off: simulator clones stalled on the hosted runner.
           # $TESTS is left unquoted on purpose: it holds several flags.
-          # A failed test is run once more before the job fails: on a freshly booted simulator
-          # the first mock stream can be slow to start (run 50224761032). The log shows both runs.
+          # A failed test is run once more before the job fails; the log shows both runs.
+          # A test stopped for running past its time allowance is not run again, so the
+          # allowance sits well above every test's own waits (the longest is 180 s) and only
+          # catches a hang: on a slow runner one app launch took 109 s (run 50227569584).
           xcodebuild test-without-building \
             -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
@@ -425,8 +435,8 @@ jobs:
             -retry-tests-on-failure -test-iterations 2 \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 180 \
-            -maximum-test-execution-time-allowance 300 \
+            -default-test-execution-time-allowance 420 \
+            -maximum-test-execution-time-allowance 600 \
             2>&1 | tee "$RUNNER_TEMP/xcodebuild-test.log" | xcbeautify --renderer github-actions
 
       - name: Collect the app's remote logs

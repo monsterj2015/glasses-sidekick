@@ -138,7 +138,7 @@ Decided on 2026-12-15 (these were the open questions):
 - **Faster builds.** The iOS workflow now has four jobs:
   - The .ipa job caches Swift packages and the precompiled SDK modules. As soon as it uploads, the run page shows the download command; it doesn't wait for the tests.
   - A second job builds the app and both test bundles once, for the simulator.
-  - The tests run from that build on four runners at the same time: the unit tests, and the UI tests in three groups balanced by their past times.
+  - The tests run from that build on three runners at the same time, in three groups balanced by their past times. The unit tests run first in the second group, so the simulator has settled before that group's first mock stream.
   - A pushed change only to the backend no longer starts the iOS workflow, unless it touches a file the app or the UI tests talk to (the list is in `ios.yml`).
   - Before: the .ipa was ready about 2 min 46 s after the start, and the whole run took 29 min 10 s (run 50212623605). After: added with the run.
 - **Tuning from the PC.** These numbers now come from the PC: the end-of-speech silence, the talk-button release waits, the wake-word-alone wait, the fragment rule (minimum words and the short-command list), the wait for the PC's voice, the microphone retry times, the earcon level and the quick-question word limit.
@@ -872,7 +872,7 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
     - The release artifact is kept for one day, and the client token was confirmed as the kind that ships inside apps (DAT_NOTES section 16).
     - Voice Invocation, Inputs, Motion and the app name were already done in the Developer Center.
 - 2026-12-17, Round A.2, my choices:
-  - The unit tests run on their own fourth runner instead of after the simulator build, so the UI groups don't wait for them.
+  - The unit tests run first in the second UI group (`unit+ui-2`) instead of on a runner of their own. Right after the simulator boots, the first mock stream can miss DAT's start limit of about 5 s, and GlassesUITests streams in its very first test; the unit tests give the simulator about 3 minutes first, as the single job did before. It also saves one runner's setup.
   - Only the precompiled modules are cached, not the whole DerivedData: a fresh checkout dates every file anew, so cached object files would be rebuilt anyway.
   - A bad value in `data/tuning.json` throws out the whole file (defaults, with a warning on the PC). The phone also refuses an out-of-range value on its own, keeping its built-in value for that one number.
   - The tuning reaches the phone with the controls refresh (every 30 s), so a server restart is applied within half a minute. The values are stored on the phone only when they change.
@@ -885,9 +885,9 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
   - The Hey Meta step is last, waits 30 seconds, and passes only when sendSuccess reports the answer delivered. During the check, a Hey Meta does not start a pocket-mode command.
   - The mock buttons show only with mock glasses, only on the step that is running, and not while a Turn on / Skip question is up.
   - The ordinary build no longer receives `APPLE_TEAM_ID`. Developer Mode doesn't check it, and only the release variant needs it.
-  - A stream that times out while starting gets the same single restart as one the glasses stop. In CI, the first mock stream on a freshly booted simulator timed out once (run 50224761032).
-  - CI runs a failed test once more before failing the job (`-retry-tests-on-failure`); the log shows both runs.
-  - CI installs the backend with uv instead of pip, which took over two minutes on the Mac runners.
+  - A stream that times out while starting gets the same single restart as one the glasses stop. In CI it didn't help (run 50227569584: the restart's start timed out too, on a freshly booted simulator), but on the glasses a slow start can be a one-off, and it costs one try at most. When both tries fail this way, the wearer hears "The glasses camera didn't start" and the reason, not that the glasses stopped it.
+  - CI runs a failed test once more before failing the job (`-retry-tests-on-failure`); the log shows both runs. A test stopped for running past its time allowance is not run again, so the allowance is now 7 minutes (10 at most), above every test's own waits; it only catches a hang. The Glasses tests stop waiting as soon as their command shows Failed.
+  - CI installs the backend in the background while the build products download: installing took up to two minutes on the Mac runners. It uses uv, which is quicker than pip. The test runners may take 45 minutes instead of 30, since a failed test runs twice.
 - 2026-12-17, Round A.1, my choices:
   - Fragments are dropped without a sound; a held talk button that caught only a fragment shows "too short to send".
   - "Help", "again", "camera on/off", "keep that" and "forget today" count as short commands too.
