@@ -173,6 +173,8 @@ final class AppModel: ObservableObject {
   private var cameraOnPhone = false
   private let phoneFeed = PhoneFrameFeed()
   @Published private(set) var controlsBundle = ControlsBundle.load()
+  /// Where the tuning numbers come from, for Status.
+  @Published private(set) var tuningText = TuningStore.source
   /// Why the last change to the mapping was not saved, if it wasn't.
   @Published private(set) var controlsError: String?
   @Published var speechVolume = SpeechVolume.load() {
@@ -312,6 +314,15 @@ final class AppModel: ObservableObject {
     queued = queue.pending().count
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
+    // What the Developer Center needs, as the phone really has it: Sideloadly can change the
+    // bundle ID when it signs, and the Team ID is the signing account's.
+    Log.info(
+      "app", "identity", SigningInfo.bundleID,
+      [
+        "bundle_id": SigningInfo.bundleID, "team_id": SigningInfo.teamID() ?? "none",
+        "built_team_id": SigningInfo.builtTeamID, "app_link": SigningInfo.appLink,
+        "variant": SigningInfo.isReleaseVariant ? "release" : "developer_mode",
+      ])
 
     controls.onInput = { [weak self] input in self?.handle(input) }
     // The talk button's listening is part of the one app state, so a change in it is a
@@ -1405,7 +1416,27 @@ final class AppModel: ObservableObject {
   /// reaches the phone within half a minute.
   private func loadControls() async {
     guard !savingControls, let client, let bundle = try? await client.controls() else { return }
+    if let tuning = bundle.tuning { adoptTuning(tuning) }
     if bundle != controlsBundle { adopt(bundle) }
+  }
+
+  /// The PC's tuning: used from now on and kept on the phone for when the PC can't be reached.
+  private func adoptTuning(_ tuning: Tuning) {
+    let before = TuningStore.current
+    guard TuningStore.adopt(tuning, persist: !options.uiTesting) else {
+      tuningText = TuningStore.source
+      return
+    }
+    tuningText = TuningStore.source
+    if tuning != before {
+      Log.info(
+        "tuning", "adopted", "",
+        [
+          "end_silence_s": "\(tuning.end_silence_s)", "hold_s": "\(tuning.hold_quiet_s)/\(tuning.hold_min_s)/\(tuning.hold_max_s)",
+          "wake_alone_s": "\(tuning.wake_alone_s)", "fragment_min_words": "\(tuning.fragment_min_words)",
+          "pc_voice_wait_s": "\(tuning.pc_voice_wait_s)", "earcon_gain": "\(tuning.earcon_gain)",
+        ])
+    }
   }
 
   /// Changes the mapping and sends it to the backend, which checks it and reports conflicts.
@@ -1618,7 +1649,8 @@ final class AppModel: ObservableObject {
     UIDevice.current.isBatteryMonitoringEnabled = true
     pocketBattery = (UIDevice.current.batteryLevel, Date())
     invocations.onLaunch = { [weak self] in
-      guard let self, self.pocketOn else { return }
+      // During the glasses check, Hey Meta is the check's own step, not a command.
+      guard let self, self.pocketOn, !self.glassesCheck.running else { return }
       // "Hey Meta, start Sidekick": the next thing said is the command (or, while paused,
       // only "resume").
       self.listenOnce()
@@ -1768,6 +1800,36 @@ final class AppModel: ObservableObject {
     guard ListeningRules.isFragment(text, awaitingAnswer: awaitingReply) else { return false }
     if let rules = photoRules?.rules, rules.contains(where: { PhotoRules.matches($0.pattern, text) }) { return false }
     return true
+  }
+
+  /// The glasses check's Hey Meta step: starts the voice invocation stream if pocket mode has
+  /// not, asks (`ask`), and waits for a LaunchApp invocation answered with sendSuccess.
+  /// "answered", "not delivered", or nil after `seconds`; `problem` says why the stream could
+  /// not start. The stream stops after, unless pocket mode uses it.
+  /// https://wearables.developer.meta.com/docs/develop/dat/voice-invocations
+  func checkHeyMeta(seconds: Double, ask: () async -> Void) async -> (answer: String?, problem: String?) {
+    var answer: Bool?
+    invocations.onAnswered = { answer = $0 }
+    defer {
+      invocations.onAnswered = nil
+      if !pocketOn { invocations.stop() }
+    }
+    invocations.startIfPossible()
+    guard invocations.running else {
+      return (nil, invocations.text == "off" ? "no glasses connected" : invocations.text)
+    }
+    await ask()
+    let deadline = Date().addingTimeInterval(seconds)
+    while answer == nil, Date() < deadline, !Task.isCancelled {
+      try? await Task.sleep(nanoseconds: 200_000_000)
+    }
+    return (answer.map { $0 ? "answered" : "not delivered" }, nil)
+  }
+
+  /// The glasses check on mock glasses: a step's input, pressed from the step's card.
+  func checkMockInput(_ input: String) {
+    guard selectedSource == .mockGlasses else { return }
+    _ = mockSource.simulate(input, nodAxis: nodAxis, shakeAxis: shakeAxis)
   }
 
   /// The glasses controls are connected for the switches that are on.

@@ -99,6 +99,8 @@ struct ControlsBundle: Codable, Equatable {
   var mapping: ControlsMapping
   /// Warnings from the backend about bindings that get in each other's way.
   var conflicts: [String]
+  /// Numbers the PC tunes (backend/sidekick/tuning.py). GET only; older backends leave it out.
+  var tuning: Tuning?
 
   static let storageKey = "controlsBundle"
 

@@ -41,7 +41,26 @@ struct CheckStep: Identifiable, Equatable {
     CheckStep(id: "motion", title: "Head motion", ask: "Nod your head a few times."),
     CheckStep(id: "mic_route", title: "Glasses microphone", ask: "Checking the glasses microphone."),
     CheckStep(id: "speaker", title: "Glasses speaker", ask: "If you hear this on the glasses, press the capture button."),
+    CheckStep(id: "hey_meta", title: "Hey Meta", ask: "Say: Hey Meta, start Sidekick."),
   ]
+
+  /// One mock button: what it says, and the mock input it makes.
+  struct MockInput: Hashable {
+    var label: String
+    var input: String
+  }
+
+  /// On mock glasses, the inputs a step waits for, as buttons on its card.
+  static func mockInputs(for id: String) -> [MockInput] {
+    switch id {
+    case "capture_button", "speaker": return [MockInput(label: "Press capture", input: "capture_short")]
+    case "touchpad":
+      return [MockInput(label: "Double tap", input: "touch_double"), MockInput(label: "Swipe", input: "swipe_up")]
+    case "motion": return [MockInput(label: "Nod", input: "nod")]
+    case "hey_meta": return [MockInput(label: "Hey Meta", input: "hey_meta")]
+    default: return []
+    }
+  }
 }
 
 /// The outcome of a run in words. Pure, so it is unit tested.
@@ -164,6 +183,15 @@ final class GlassesCheck: ObservableObject {
     return true
   }
 
+  /// The switches with every one the check turned on turned off again. Pure, so it is unit
+  /// tested.
+  nonisolated static func restored(_ flags: FeatureFlags, turnedOn: Set<String>) -> FeatureFlags {
+    var flags = flags
+    if turnedOn.contains(SwitchOffer.inputs.key) { flags.inputs = false }
+    if turnedOn.contains(SwitchOffer.head.key) { flags.headGestures = false }
+    return flags
+  }
+
   private func isOn(_ wanted: SwitchOffer, _ model: AppModel) -> Bool {
     wanted.key == "inputs" ? model.flags.inputs : model.flags.headGestures
   }
@@ -174,9 +202,9 @@ final class GlassesCheck: ObservableObject {
 
   /// The switches turned on for the check go back off, as they were before it.
   private func restoreSwitches(_ model: AppModel) {
-    for wanted in [SwitchOffer.inputs, .head] where turnedOn.contains(wanted.key) {
-      set(wanted, on: false, model)
-    }
+    // One change for both switches, so the flags are applied and logged once.
+    let restored = Self.restored(model.flags, turnedOn: turnedOn)
+    if restored != model.flags { model.flags = restored }
     turnedOn = []
     declined = []
     offer = nil
@@ -187,12 +215,12 @@ final class GlassesCheck: ObservableObject {
       running = false
       task = nil
     }
-    await model.checkSay("Starting the glasses check. Nine steps.")
+    await model.checkSay("Starting the glasses check. \(steps.count) steps.")
     for index in steps.indices {
       if Task.isCancelled { break }
       steps[index].result = .running
-      // Steps that need a switch ask for the press once the switch is settled.
-      if !Self.needsSwitch.contains(steps[index].id) { await model.checkSay(steps[index].ask) }
+      // Steps that need a switch ask once the switch is settled; Hey Meta asks once it listens.
+      if !Self.asksItself.contains(steps[index].id) { await model.checkSay(steps[index].ask) }
       let began = Date()
       var (result, detail) = await perform(steps[index].id, model)
       if Task.isCancelled {
@@ -225,7 +253,10 @@ final class GlassesCheck: ObservableObject {
     await RemoteLogger.shared.flush()
   }
 
-  private static let needsSwitch: Set<String> = ["capture_button", "touchpad", "motion"]
+  private static let asksItself: Set<String> = ["capture_button", "touchpad", "motion", "hey_meta"]
+
+  /// The step running now, for its mock buttons.
+  var current: CheckStep? { steps.first { $0.result == .running } }
 
   private func askFor(_ id: String, _ model: AppModel) async {
     guard let step = steps.first(where: { $0.id == id }) else { return }
@@ -358,6 +389,18 @@ final class GlassesCheck: ObservableObject {
       return bluetooth
         ? (.pass, "Sound goes to \(output?.portName ?? "Bluetooth") (not confirmed by a press)")
         : (.fail, "Sound goes to \(output?.portName ?? "nothing"), not the glasses")
+
+    case "hey_meta":
+      // Pass: a LaunchApp invocation arrived and was answered with sendSuccess.
+      // https://wearables.developer.meta.com/docs/develop/dat/voice-invocations
+      let (answer, problem) = await model.checkHeyMeta(seconds: 30) { await self.askFor(id, model) }
+      if let problem { return (.fail, "Voice invocations could not start: \(problem)") }
+      guard let reply = answer else {
+        return (.fail, "No LaunchApp in 30 s. Check Voice Invocation is in the version on your channel, or try the release variant.")
+      }
+      return reply == "answered"
+        ? (.pass, "LaunchApp arrived and was answered")
+        : (.fail, "LaunchApp arrived but the answer was \(reply)")
 
     default:
       return (.skipped, "Unknown step")

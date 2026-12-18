@@ -176,11 +176,11 @@ final class RoundATests: XCTestCase {
 
   func testTheCheckSummaryCountsEachResult() {
     var steps = CheckStep.all
-    XCTAssertEqual(steps.count, 9)
+    XCTAssertEqual(steps.count, 10)
     for index in steps.indices { steps[index].result = index < 4 ? .pass : .skipped }
     steps[2].result = .fail
     steps[2].detail = "No photo in 20 s"
-    XCTAssertEqual(CheckSummary.line(steps), "3 passed, 1 failed, 5 skipped")
+    XCTAssertEqual(CheckSummary.line(steps), "3 passed, 1 failed, 6 skipped")
     XCTAssertTrue(CheckSummary.spoken(steps).hasSuffix("Photo failed: No photo in 20 s"))
     XCTAssertEqual(CheckSummary.fps(frames: 240, seconds: 10), "24.0")
   }

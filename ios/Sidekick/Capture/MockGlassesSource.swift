@@ -98,6 +98,15 @@ final class MockGlassesSource: ObservableObject, CaptureSource {
     case "donned":
       device.doff()
       device.don()
+    // "Hey Meta, start Sidekick", as Meta AI would send it. Logged with whether an app was
+    // listening, so a check that saw nothing can tell why.
+    // https://wearables.developer.meta.com/docs/develop/dat/voice-invocations
+    case "hey_meta":
+      let kit = device.services.voiceInvocation
+      let listening = kit.hasConnectedApps
+      // The request's ID, or nil when no app was listening.
+      let sent = kit.simulateLaunchAppAction()
+      Log.info("mock", "hey_meta", sent.map { "sent \($0)" } ?? "no app listening", ["connected": "\(listening)"])
     // Warnings, for the phone test: Settings > Developer > Mock glasses.
     case "battery_low": device.setBatteryLevel(10)
     case "battery_ok": device.setBatteryLevel(80)

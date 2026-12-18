@@ -21,6 +21,9 @@ settings:
     DEVELOPMENT_TEAM: ""
     META_APP_ID: ""
     CLIENT_TOKEN: ""
+    # The MWDAT callback. Developer Mode uses the app's own scheme; the release-channel variant
+    # (ios.yml, release_channel input) passes the GitHub Pages address instead.
+    SIDEKICK_APP_LINK: "sidekick://"
 
 targets:
   Sidekick:

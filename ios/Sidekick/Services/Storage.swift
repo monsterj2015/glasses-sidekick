@@ -93,22 +93,79 @@ struct OfflineQueue {
 
 /// When the sideloaded signature runs out, read from the provisioning profile inside the app.
 enum SigningInfo {
-  /// Pulls ExpirationDate out of an embedded.mobileprovision file's bytes.
-  static func expiry(fromProfile data: Data) -> Date? {
+  /// The plist inside an embedded.mobileprovision file's bytes.
+  static func plist(fromProfile data: Data) -> [String: Any]? {
     // The profile is a signed blob with a plain XML plist in the middle.
     guard let start = data.range(of: Data("<?xml".utf8)),
       let end = data.range(of: Data("</plist>".utf8), in: start.lowerBound..<data.endIndex)
     else { return nil }
     let xml = data.subdata(in: start.lowerBound..<end.upperBound)
-    let plist = try? PropertyListSerialization.propertyList(from: xml, format: nil)
-    return (plist as? [String: Any])?["ExpirationDate"] as? Date
+    return (try? PropertyListSerialization.propertyList(from: xml, format: nil)) as? [String: Any]
+  }
+
+  /// Pulls ExpirationDate out of an embedded.mobileprovision file's bytes.
+  static func expiry(fromProfile data: Data) -> Date? {
+    plist(fromProfile: data)?["ExpirationDate"] as? Date
+  }
+
+  /// The Team ID the app was signed with (Sideloadly's free team), from the profile.
+  static func teamID(fromProfile data: Data) -> String? {
+    guard let plist = plist(fromProfile: data) else { return nil }
+    if let teams = plist["TeamIdentifier"] as? [String], let first = teams.first { return first }
+    let appID = (plist["Entitlements"] as? [String: Any])?["application-identifier"] as? String
+    return appID?.split(separator: ".").first.map(String.init)
+  }
+
+  private static func profileData() -> Data? {
+    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") else { return nil }
+    return try? Data(contentsOf: url)  // simulator builds have no profile
   }
 
   static func expiry() -> Date? {
-    guard let url = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
-      let data = try? Data(contentsOf: url)
-    else { return nil }  // simulator builds have no profile
-    return expiry(fromProfile: data)
+    profileData().flatMap { expiry(fromProfile: $0) }
+  }
+
+  static func teamID() -> String? {
+    profileData().flatMap { teamID(fromProfile: $0) }
+  }
+
+  /// The bundle ID the phone really runs: Sideloadly may change it when it signs.
+  static var bundleID: String { Bundle.main.bundleIdentifier ?? "unknown" }
+
+  /// The Team ID compiled into the MWDAT keys (empty in the Developer Mode build).
+  static var builtTeamID: String {
+    let mwdat = Bundle.main.object(forInfoDictionaryKey: "MWDAT") as? [String: Any]
+    return (mwdat?["TeamID"] as? String) ?? ""
+  }
+
+  /// The MWDAT callback the build uses: sidekick:// or, in the release variant, the HTTPS link.
+  static var appLink: String {
+    let mwdat = Bundle.main.object(forInfoDictionaryKey: "MWDAT") as? [String: Any]
+    return (mwdat?["AppLinkURLScheme"] as? String) ?? ""
+  }
+
+  /// The release variant's callback, rebuilt: the GitHub Pages redirect turns
+  /// https://…/meta/<rest>?<query> into sidekick://meta/<rest>?<query>, and DAT is given the
+  /// HTTPS address it was built with. Nil when there is nothing to rebuild.
+  static func httpsCallback(for url: URL, appLink: String) -> URL? {
+    guard appLink.hasPrefix("https://"), url.scheme == "sidekick", url.host == "meta",
+      var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+    else { return nil }
+    let base = appLink.hasSuffix("/") ? appLink : appLink + "/"
+    // Kept percent-encoded, so a %20 in the path survives the rebuild.
+    let path = parts.percentEncodedPath
+    let rest = path.hasPrefix("/") ? String(path.dropFirst()) : path
+    guard var rebuilt = URLComponents(string: base + rest) else { return nil }
+    rebuilt.percentEncodedQuery = parts.percentEncodedQuery
+    rebuilt.percentEncodedFragment = parts.percentEncodedFragment
+    parts = rebuilt
+    return parts.url
+  }
+
+  /// Whether this is the release-channel variant (a Meta App ID is compiled in).
+  static var isReleaseVariant: Bool {
+    let mwdat = Bundle.main.object(forInfoDictionaryKey: "MWDAT") as? [String: Any]
+    return !((mwdat?["MetaAppID"] as? String) ?? "").isEmpty
   }
 
   static func daysLeft(now: Date = Date()) -> Int? {

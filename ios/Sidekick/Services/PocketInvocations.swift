@@ -9,6 +9,10 @@ import MWDATCore
 final class PocketInvocations {
   /// Called when the wearer asked for Sidekick by voice.
   var onLaunch: (() -> Void)?
+  /// Called after each invocation was answered with sendSuccess: true if it was delivered.
+  var onAnswered: ((Bool) -> Void)?
+  /// True once the stream started for a device.
+  var running: Bool { stream != nil && !device.isEmpty }
   private(set) var text = "off"
   private var stream: VoiceInvocationsStream?
   private var tokens: [Any] = []
@@ -29,6 +33,7 @@ final class PocketInvocations {
               self?.onLaunch?()
               let delivered = await launch.responseHandle.sendSuccess(actionOutput: nil)
               Log.info("pocket", "hey_meta", delivered ? "answered" : "answer not delivered")
+              self?.onAnswered?(delivered)
             }
           },
           made.errorPublisher.listen { error in

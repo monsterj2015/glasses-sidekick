@@ -37,9 +37,10 @@
 	     https://wearables.developer.meta.com/docs/develop/dat/build-integration-ios -->
 	<key>MWDAT</key>
 	<dict>
-		<!-- The Meta AI app calls back into Sidekick through this URL scheme. -->
+		<!-- The Meta AI app calls back into Sidekick through this address: sidekick:// in the
+		     Developer Mode build, the GitHub Pages redirect in the release-channel variant. -->
 		<key>AppLinkURLScheme</key>
-		<string>sidekick://</string>
+		<string>$(SIDEKICK_APP_LINK)</string>
 		<!-- Empty in Developer Mode. Filled from GitHub Actions secrets for release-channel builds. -->
 		<key>MetaAppID</key>
 		<string>$(META_APP_ID)</string>

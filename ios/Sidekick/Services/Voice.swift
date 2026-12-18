@@ -87,7 +87,8 @@ final class Speaker {
   /// What the Settings preview says.
   static let previewLine = "Hi, this is how I sound."
   /// How long a local answer waits for the PC's voice before the phone speaks it itself.
-  static let pcVoiceWait: TimeInterval = 0.8
+  /// Tuned from the PC (Tuning.pc_voice_wait_s).
+  static var pcVoiceWait: TimeInterval { TuningStore.current.pc_voice_wait_s }
   /// Counts `stop()` calls, so a local answer that was waiting for the PC is dropped when
   /// something else was said or stopped in the meantime.
   private var stops = 0

@@ -280,7 +280,8 @@ final class EarconPlayer: NSObject, AVAudioPlayerDelegate {
       started = true
     } else {
       let made = try? AVAudioPlayer(data: wav(name, set))
-      made?.volume = volume
+      // The PC's earcon_gain scales the level; a player can't go above full.
+      made?.volume = min(1, volume * Float(TuningStore.current.earcon_gain))
       made?.delegate = self
       player = made
       started = made?.play() ?? false

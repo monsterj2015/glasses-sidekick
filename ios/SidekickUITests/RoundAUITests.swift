@@ -90,17 +90,19 @@ final class RoundAUITests: XCTestCase {
       skip.tap()
       _ = waitUntilGone(skip, timeout: 5)
     }
+    // The Hey Meta step: the mock's LaunchApp, from the step's own card.
+    tapMock("check_mock_hey_meta", until: "check_hey_meta")
     let summary = element("glasses_check_summary")
     XCTAssertTrue(summary.waitForExistence(timeout: 180), "The check should finish. On screen: \(onScreen())")
-    XCTAssertTrue(summary.label.contains("4 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
+    XCTAssertTrue(summary.label.contains("5 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
     XCTAssertTrue(summary.label.contains("5 skipped"), "Summary was: \(summary.label)")
     XCTAssertTrue(element("check_photo").label.contains("Passed"), element("check_photo").label)
     XCTAssertTrue(element("check_stream").label.contains("frames"), element("check_stream").label)
   }
 
-  /// Turn on: the check switches glasses buttons on for the run, and the capture button and
-  /// touchpad steps pass with presses from the mock glasses. Head gestures are skipped.
-  func testTheGlassesCheckTurnsOnTheSwitchItNeeds() async throws {
+  /// Turn on: the check switches glasses buttons and head gestures on for the run; the steps
+  /// pass with the mock buttons on their own cards; and both switches are off again after.
+  func testTheGlassesCheckTurnsOnTheSwitchesItNeedsAndTurnsThemOffAfter() async throws {
     await launch(command: "log this receipt", source: "mockGlasses")
     try await pairWornGlasses()
     let run = onStatus("glasses_check_run")
@@ -111,26 +113,52 @@ final class RoundAUITests: XCTestCase {
     XCTAssertTrue(turnOn.waitForExistence(timeout: 120), "The check should offer glasses buttons. On screen: \(onScreen())")
     XCTAssertTrue(element("check_offer_question").label.contains("glasses buttons"), element("check_offer_question").label)
     turnOn.tap()
-    guard let glasses else { return XCTFail("Mock glasses should be paired") }
-    // Press until the step has it: the press only counts once the step is waiting for it.
-    try await pressUntilPassed("check_capture_button") { try await glasses.services.input.capture(pressType: .shortPress) }
-    try await pressUntilPassed("check_touchpad") { try await glasses.services.input.select() }
-    let skip = element("check_offer_skip")
-    XCTAssertTrue(skip.waitForExistence(timeout: 60), "The check should offer head gestures. On screen: \(onScreen())")
-    skip.tap()
+    tapMock("check_mock_capture_short", until: "check_capture_button")
+    tapMock("check_mock_touch_double", until: "check_touchpad")
+    let turnOnHead = element("check_offer_on")
+    XCTAssertTrue(turnOnHead.waitForExistence(timeout: 60), "The check should offer head gestures. On screen: \(onScreen())")
+    XCTAssertTrue(element("check_offer_question").label.contains("head gestures"), element("check_offer_question").label)
+    turnOnHead.tap()
+    // The nod is learned over four seconds; the mock nod is a short burst, so it may need two.
+    tapMock("check_mock_nod", until: "check_motion", passOnly: false)
+    tapMock("check_mock_hey_meta", until: "check_hey_meta")
     let summary = element("glasses_check_summary")
     XCTAssertTrue(summary.waitForExistence(timeout: 120), "The check should finish. On screen: \(onScreen())")
-    XCTAssertTrue(summary.label.contains("6 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
+    XCTAssertTrue(summary.label.contains("passed"), "Summary was: \(summary.label)")
+    XCTAssertTrue(element("check_capture_button").label.contains("Passed"), element("check_capture_button").label)
+    XCTAssertTrue(element("check_touchpad").label.contains("Passed"), element("check_touchpad").label)
+    XCTAssertTrue(element("check_hey_meta").label.contains("Passed"), element("check_hey_meta").label)
+    // Both switches the check turned on are off again.
+    app.tabBars.buttons["Settings"].tap()
+    let link = app.buttons["silent_controls_link"]
+    for _ in 0..<6 where !(link.exists && link.isHittable) { app.swipeUp() }
+    link.tap()
+    for flag in ["flag_inputs", "flag_head"] {
+      let toggle = app.switches[flag]
+      for _ in 0..<4 where !toggle.exists { app.swipeUp() }
+      XCTAssertTrue(toggle.exists, "\(flag) should be on the Controls screen")
+      XCTAssertEqual(toggle.value as? String, "0", "\(flag) should be off again after the check")
+    }
   }
 
-  private func pressUntilPassed(_ id: String, press: () async throws -> Void) async throws {
-    let row = element(id)
-    for _ in 0..<12 {
-      try await Task.sleep(nanoseconds: 1_500_000_000)
-      if row.exists, row.label.contains("Passed") { return }
-      try await press()
+  /// Taps a step's mock button whenever it shows, until the step is done (passed, or with
+  /// `passOnly` false, any result). The button only shows while its step is running.
+  private func tapMock(_ button: String, until step: String, passOnly: Bool = true) {
+    let row = element(step)
+    let mock = element(button)
+    XCTAssertTrue(mock.waitForExistence(timeout: 120), "\(button) should show on the step's card. On screen: \(onScreen())")
+    for _ in 0..<20 {
+      if row.exists, row.label.contains("Passed") || (!passOnly && (row.label.contains("Failed") || row.label.contains("Skipped"))) {
+        return
+      }
+      // Scroll toward the button when it is off screen.
+      if mock.exists, !mock.isHittable {
+        if mock.frame.midY > app.frame.midY { app.swipeUp() } else { app.swipeDown() }
+      }
+      if mock.exists, mock.isHittable { mock.tap() }
+      Thread.sleep(forTimeInterval: 1.5)
     }
-    XCTAssertTrue(row.label.contains("Passed"), "\(id) should pass. It was: \(row.label)")
+    XCTAssertTrue(row.label.contains("Passed"), "\(step) should pass. It was: \(row.label)")
   }
 
   private func waitUntilGone(_ item: XCUIElement, timeout: TimeInterval) -> Bool {

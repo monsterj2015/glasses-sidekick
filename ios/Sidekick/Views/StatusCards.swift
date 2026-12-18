@@ -3,6 +3,9 @@ import SwiftUI
 /// Status: the glasses check. One button runs the Dec 25 hardware test in order.
 struct GlassesCheckCard: View {
   @ObservedObject var check: GlassesCheck
+  /// Mock glasses: the step that waits for an input shows buttons that make it.
+  var mock = false
+  var onMock: (String) -> Void = { _ in }
 
   var body: some View {
     GlassCard {
@@ -59,6 +62,20 @@ struct GlassesCheckCard: View {
         if check.running || !check.summary.isEmpty {
           ForEach(check.steps) { step in
             row(step)
+            if mock, check.offer == nil, step.result == .running {
+              let inputs = CheckStep.mockInputs(for: step.id)
+              if !inputs.isEmpty {
+                HStack(spacing: 10) {
+                  Text("Mock:").font(.footnote).foregroundStyle(Theme.Palette.text3)
+                  ForEach(inputs, id: \.input) { item in
+                    Button(item.label) { onMock(item.input) }
+                      .buttonStyle(.bordered)
+                      .frame(minHeight: 44)
+                      .accessibilityIdentifier("check_mock_\(item.input)")
+                  }
+                }
+              }
+            }
           }
         }
         if !check.summary.isEmpty {

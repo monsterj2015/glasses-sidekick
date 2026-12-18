@@ -45,10 +45,22 @@ struct SidekickApp: App {
             parts.queryItems?.contains(where: { $0.name == "metaWearablesAction" }) == true
           else { return }
           Task {
-            do {
-              _ = try await Wearables.shared.handleUrl(url)
-            } catch {
-              Log.error("dat", "handle_url_failed", error.localizedDescription)
+            // The release variant: the HTTPS address DAT was built with first, then the URL
+            // as it came. DAT answers false for a URL it doesn't recognise, and may throw.
+            // See docs/meta/index.html.
+            var tries = [url]
+            if let https = SigningInfo.httpsCallback(for: url, appLink: SigningInfo.appLink) { tries.insert(https, at: 0) }
+            for (index, candidate) in tries.enumerated() {
+              let form = index == 0 && tries.count > 1 ? "https" : "sidekick"
+              do {
+                if try await Wearables.shared.handleUrl(candidate) {
+                  if tries.count > 1 { Log.info("dat", "handle_url", "as \(form)") }
+                  return
+                }
+                Log.error("dat", "handle_url_refused", "as \(form)")
+              } catch {
+                Log.error("dat", "handle_url_failed", error.localizedDescription, ["form": form])
+              }
             }
           }
         }

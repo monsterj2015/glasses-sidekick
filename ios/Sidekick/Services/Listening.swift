@@ -15,28 +15,25 @@ enum ListeningRules {
   static let window: TimeInterval = 120
 
   /// A command said without the button ends after this much silence, so slow or quiet
-  /// speech is not cut off.
-  static let endSilence: TimeInterval = 1.0
+  /// speech is not cut off. Tuned from the PC (Tuning.end_silence_s).
+  static var endSilence: TimeInterval { TuningStore.current.end_silence_s }
 
-  /// Short commands that count even though they are under three words.
-  static let shortCommands: Set<String> = [
-    "stop", "pause", "resume", "unpause", "yes", "no", "next", "cancel", "skip", "repeat", "again", "save that",
-    "keep that", "forget that", "forget today", "camera on", "camera off", "stop listening", "start listening",
-    "privacy pause", "help", "yeah", "yep", "nope", "what time", "the time", "go on", "stop talking", "never mind",
-    "what's this", "what is", "read this", "translate this",
-  ]
+  /// The words of `text`, lowercased, without punctuation.
+  private static func words(_ text: String) -> [String] {
+    text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+  }
 
-  /// Heard text too short to be a command: under three words and not a known short command.
-  /// An answer Sidekick is waiting for ("Paris", "yes") is never a fragment.
-  static func isFragment(_ text: String, awaitingAnswer: Bool) -> Bool {
+  /// Heard text too short to be a command: under `fragment_min_words` words (three) and not a
+  /// known short command. An answer Sidekick is waiting for ("Paris", "yes") is never a
+  /// fragment. Both numbers and the list are tuned from the PC.
+  static func isFragment(_ text: String, awaitingAnswer: Bool, tuning: Tuning = TuningStore.current) -> Bool {
     guard !awaitingAnswer else { return false }
-    let words = text.lowercased()
-      .components(separatedBy: CharacterSet.alphanumerics.inverted)
-      .filter { !$0.isEmpty }
-    let bare = words.first == "sidekick" ? Array(words.dropFirst()) : words
+    let all = words(text)
+    let bare = all.first == "sidekick" ? Array(all.dropFirst()) : all
     if bare.isEmpty { return true }
-    if bare.count >= 3 { return false }
-    return !shortCommands.contains(bare.joined(separator: " "))
+    if bare.count >= tuning.fragment_min_words { return false }
+    let known = Set(tuning.short_commands.map { words($0).joined(separator: " ") })
+    return !known.contains(bare.joined(separator: " "))
   }
 
   /// "Sidekick, save that", "keep that", "save what I just said": the same rule as the
@@ -249,7 +246,8 @@ struct Heard: Equatable {
 /// When to try the microphone again after iOS refused it (a lock, a call, another app). Pure,
 /// so it is unit tested. The end of an interruption or a route change tries at once.
 struct MicRetry: Equatable {
-  static let delays: [TimeInterval] = [1, 5, 15, 30]
+  /// Tuned from the PC (Tuning.mic_retry_s); the last one repeats.
+  static var delays: [TimeInterval] { TuningStore.current.mic_retry_s }
 
   private(set) var failures = 0
   private(set) var next = Date.distantPast
@@ -764,17 +762,18 @@ final class Listener {
   /// The talk button is let go: the words said while it was held, once the recogniser has
   /// caught up. When words arrived and nothing new came in the last 0.3 s, it is done at once.
   /// Otherwise it waits at least 0.4 s (the recogniser lags behind speech) and until the words
-  /// stand still for 0.3 s, at most 1.2 s.
+  /// stand still for 0.3 s, at most 1.2 s. The three numbers are tuned from the PC.
   func stopHold() async -> String {
     guard holding else { return "" }
     holding = false
     let released = Date()
-    let caughtUp = !(heard.command(open: true) ?? "").isEmpty && released.timeIntervalSince(heardAt) >= 0.3
+    let tune = TuningStore.current
+    let caughtUp = !(heard.command(open: true) ?? "").isEmpty && released.timeIntervalSince(heardAt) >= tune.hold_quiet_s
     var last = heard.current
     var still = 0.0
     while !caughtUp {
       let waited = Date().timeIntervalSince(released)
-      if waited >= 1.2 || (waited >= 0.4 && still >= 0.3) { break }
+      if waited >= tune.hold_max_s || (waited >= tune.hold_min_s && still >= tune.hold_quiet_s) { break }
       try? await Task.sleep(nanoseconds: 50_000_000)
       if heard.current == last { still += 0.05 } else { still = 0 }
       last = heard.current
@@ -867,7 +866,8 @@ final class Listener {
       }
       // Done when the words have stopped, or when the wake word stood alone for a while.
       let quiet = now.timeIntervalSince(heardAt)
-      if (!command.isEmpty && quiet >= ListeningRules.endSilence) || (command.isEmpty && quiet >= 6) { finish() }
+      let alone = TuningStore.current.wake_alone_s
+      if (!command.isEmpty && quiet >= ListeningRules.endSilence) || (command.isEmpty && quiet >= alone) { finish() }
     } else if kind == .older, now.timeIntervalSince(taskBegan) > 50, now.timeIntervalSince(heardAt) > 2 {
       // The older recogniser stops after about a minute; start afresh in a pause. What it
       // heard stays in the two-minute text.

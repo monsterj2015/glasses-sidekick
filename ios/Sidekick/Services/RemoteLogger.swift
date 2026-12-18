@@ -8,6 +8,14 @@ struct RepeatGate: Equatable {
 
   private(set) var key: String?
   private(set) var last = Date.distantPast
+
+  /// Lines are the same only if everything matches, data included: two `controls/flags`
+  /// lines with different switches are two lines (Round A.1 merged them, which hid that the
+  /// glasses check had turned head gestures back off).
+  static func key(_ level: String, _ source: String, _ event: String, _ message: String, _ data: [String: String]) -> String {
+    let pairs = data.keys.sorted().map { "\($0)=\(data[$0] ?? "")" }.joined(separator: "&")
+    return "\(level)|\(source)|\(event)|\(message)|\(pairs)"
+  }
   private(set) var count = 0
 
   /// True when the line should be logged; false when it was counted as a repeat. `repeats`
@@ -68,8 +76,8 @@ final class RemoteLogger: ObservableObject {
     // The iPhone's system log gets the event only. The message can carry details that
     // "forget" must be able to remove, and nothing can be deleted from the system log.
     NSLog("[Sidekick] %@ %@/%@", level, source, event)
-    // Lines about different commands are never merged.
-    let gate = repeats.admit("\(level)|\(source)|\(event)|\(message)|\(data["id"] ?? "")", now: Date())
+    // Only identical lines, data included, are merged.
+    let gate = repeats.admit(RepeatGate.key(level, source, event, message, data), now: Date())
     emitRepeats(gate.repeats)
     guard gate.log else { return }
     repeated = entry

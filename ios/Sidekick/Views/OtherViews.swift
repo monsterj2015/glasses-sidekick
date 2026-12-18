@@ -147,7 +147,9 @@ struct StatusView: View {
               .accessibilityIdentifier("resume_glasses")
           }
           signingCard
-          GlassesCheckCard(check: model.glassesCheck)
+          GlassesCheckCard(
+            check: model.glassesCheck, mock: model.selectedSource == .mockGlasses,
+            onMock: { model.checkMockInput($0) })
           ListeningCard()
           LatencyCard(records: model.latency)
           GlassesFactsCard(glasses: glasses)
@@ -296,6 +298,11 @@ struct StatusView: View {
             .accessibilityIdentifier("status_build")
         }
         DaysBar(left: left)
+        // What the Developer Center needs, as the phone really has it.
+        StatRow(label: "Bundle ID", value: SigningInfo.bundleID, id: "status_bundle_id")
+        StatRow(label: "Team ID", value: SigningInfo.teamID() ?? "No profile (simulator)", id: "status_team_id")
+        StatRow(label: "Variant", value: SigningInfo.isReleaseVariant ? "Release channel" : "Developer Mode", id: "status_variant")
+        StatRow(label: "Tuning", value: model.tuningText, id: "status_tuning")
         if let left, left > 0, left <= 2 {
           // From two days left: the steps, so they are at hand. A notification comes too, at
           // 9 AM the day before.
