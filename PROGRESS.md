@@ -179,6 +179,10 @@ No new features. What changed:
 
 - **The glasses check turns on the switches it needs** (found by the first 5x run, 50293808411: failed 5 of 5; then twice in the normal run 50295078133). The test's own doing: it brought a step's mock button on screen with whole-screen swipes. When the button sat just below the tab bar, a swipe up put it under the header, a swipe down scrolled it off the list, and the step's 15 seconds ran out. Where the button lands depends on how many rows Status has above the check, which is why the first green run of the round was lucky. Fixed in f6e570e: short 250-pt drags. Green in 50302559450.
 
+- **A command finished while the app is in the background, again** (second 5x run, 50302559171: passed once, then failed 4 of 4). The test's new wait counted the PC's timeline rows, and the timeline folds repeats of the same thing on one day into one row. From the second run on, the count stood still while the app's log shows every command answered within 4 seconds. The test now adds up each row's `repeats`. Not a bug in the app.
+- **The glasses check turns on the switches it needs, again** (50302559171, with the drags: failed, then ran past its 7-minute allowance). The tap after a drag landed while the list was still settling and missed the button, and the loop that looks for a button that is gone took 7 s a turn for 20 turns. Now the tap waits until two looks a half second apart find the button in the same place, the loop stops when the step has any result, and it is capped at a minute. The app also logs a mock tap (`glasses_check/mock_input`) and a double tap (`controls/touch`), so the next log shows whether a tap arrived.
+- **The idle stall, first comparison.** With the lens drawn at 4 frames a second (`effects=still`) the 5x run had no XCTest wait of 10 s or more after a tap; with the lens at full speed the earlier 5x run had two (13 s and 31 s). Two runs with different groups cancelled is thin evidence; another pair is needed before changing the app.
+
 #### The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |

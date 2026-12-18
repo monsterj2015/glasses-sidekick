@@ -211,6 +211,7 @@ final class GlassesControls: ObservableObject {
     case .select:
       // A double tap on the touchpad arrives as Select. A single tap and a tap-and-hold never
       // arrive: the glasses keep them, to pause and to stop the session (see GlassesCamera).
+      Log.info("controls", "touch", "doubleTap")
       report("touch_double")
     case .nav(let direction, _, _):
       // A swipe. On Ray-Ban Meta a swipe also changes the glasses' own volume and Meta's docs

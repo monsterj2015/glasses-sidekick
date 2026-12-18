@@ -197,23 +197,43 @@ final class RoundAUITests: XCTestCase {
     // Which way the list was last moved, so a button that left the screen is looked for by
     // moving back the other way.
     var lastDrag: CGFloat = 250
-    for _ in 0..<20 {
-      if row.exists, row.label.contains("Passed") { return true }
+    // Capped in time, not in turns: a turn in which the button can't be found takes XCTest
+    // about 7 s of its own retries, and 20 such turns ran a test past its 7-minute allowance
+    // (run 50302559171). The step itself gives up after 15 s, so a minute is plenty.
+    let deadline = Date().addingTimeInterval(60)
+    var lastFrame: CGRect?
+    while Date() < deadline {
+      if row.exists {
+        let label = row.label
+        if label.contains("Passed") { return true }
+        // Failed or skipped: the button is gone with the step, so there is nothing to tap.
+        if label.contains("Failed") || label.contains("Skipped") { break }
+      }
       let screen = app.frame
       // A snapshot throws, instead of failing the test, when the button has just gone.
       if let frame = try? mock.snapshot().frame {
         if frame.minY < screen.minY + 140 {
           lastDrag = 250
           drag(by: lastDrag)
+          lastFrame = nil
         } else if frame.maxY > screen.maxY - 160 {
           lastDrag = -250
           drag(by: lastDrag)
-        } else {
+          lastFrame = nil
+        } else if frame == lastFrame {
+          // The same place twice in a row: the list has stopped moving, so the tap lands
+          // where the button is. A tap on a still-settling list missed it (run 50302559171).
           app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+          lastFrame = nil
+        } else {
+          lastFrame = frame
+          Thread.sleep(forTimeInterval: 0.5)
+          continue
         }
       } else if !mock.exists {
         lastDrag = -lastDrag
         drag(by: lastDrag)
+        lastFrame = nil
       }
       Thread.sleep(forTimeInterval: 1.5)
     }

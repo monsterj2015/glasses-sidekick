@@ -65,7 +65,8 @@ enum TestBackend {
       let (data, _) = try await URLSession.shared.data(for: request)
       let body = try JSONSerialization.jsonObject(with: data) as? [String: Any]
       let days = body?["days"] as? [[String: Any]] ?? []
-      return .success(days.reduce(0) { $0 + (($1["items"] as? [Any])?.count ?? 0) })
+      let items = days.flatMap { ($0["items"] as? [[String: Any]]) ?? [] }
+      return .success(items.reduce(0) { $0 + max(1, ($1["repeats"] as? Int) ?? 1) })
     } catch {
       return .failure(error)
     }
@@ -88,6 +89,10 @@ enum TestBackend {
     }
   }
 
+  /// How many commands the PC has answered in the last two days. The timeline folds repeats
+  /// of the same thing on one day into one row with a `repeats` count, so the rows are not
+  /// counted, the repeats are: the fifth "what is this?" of the day is a new answer too
+  /// (run 50302559171, where the second to fifth runs of a test saw the count stand still).
   /// Waits until the PC has answered more commands than `before`. Returns nil when it has, or
   /// what was last seen when `limit` seconds ran out.
   static func waitForAnswer(after before: Int, limit: TimeInterval) async -> String? {

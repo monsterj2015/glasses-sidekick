@@ -1823,6 +1823,8 @@ final class AppModel: ObservableObject {
   /// The glasses check on mock glasses: a step's input, pressed from the step's card.
   func checkMockInput(_ input: String) {
     guard selectedSource == .mockGlasses else { return }
+    // Logged so a test log shows whether a tap on the card's button reached the app at all.
+    Log.info("glasses_check", "mock_input", input)
     _ = mockSource.simulate(input, nodAxis: nodAxis, shakeAxis: shakeAxis)
   }
 
