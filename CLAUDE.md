@@ -46,6 +46,18 @@ If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\G
 - DAT calls come from the mwdat-ios skills and `search_dat_docs`, never from memory. Link the doc page in a comment for any non-obvious DAT call.
 - Read PRIVATE.md, but never copy its contents into a tracked file.
 
+## Keep it solid (every round)
+
+- Every bug fix comes with a test that fails without the fix.
+- A flaky test is a bug: find the cause; never rerun it or loosen it until it passes. CI's one rerun of a failed test is only a safety net: each "Passed on a second try" warning is a bug to fix in the next round.
+- No new `Task.sleep` to wait for something; wait for the event, with a time limit that logs when it runs out. A round that changes code which already polls or guesses a time replaces that wait.
+- Leave it better: a round that changes a feature inside `AppModel.swift` moves that feature into its own type. No new file over 600 lines.
+- An ignored error (`try?`) either logs or has a one-line reason.
+- A red CI run is fixed before any new feature work.
+- When CI is red, read the failures from every job of the run before changing anything, fix them all in one push, and while a run is going, check the rest of the code for the same kind of bug. Every run ends with one list of all failures and all tests that only passed on retry (the run page's summary).
+- A new or changed app-PC message gets a shared fixture in `fixtures/contract/`: the backend's tests write it and the iOS unit tests decode it.
+- Each round ends by adding three counts to PROGRESS.md, so they can be seen going down: lines in `AppModel.swift`, `Task.sleep` in the app, `try?` in the app.
+
 ## Hard rules (SPEC section 6)
 
 - Never identify people or run face recognition. Blur faces on-device before an image is stored or uploaded.
