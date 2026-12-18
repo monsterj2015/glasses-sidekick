@@ -183,6 +183,8 @@ No new features. What changed:
 - **The glasses check turns on the switches it needs, again** (50302559171, with the drags: failed, then ran past its 7-minute allowance). The tap after a drag landed while the list was still settling and missed the button, and the loop that looks for a button that is gone took 7 s a turn for 20 turns. Now the tap waits until two looks a half second apart find the button in the same place, the loop stops when the step has any result, and it is capped at a minute. The app also logs a mock tap (`glasses_check/mock_input`) and a double tap (`controls/touch`), so the next log shows whether a tap arrived.
 - **The idle stall, first comparison.** With the lens drawn at 4 frames a second (`effects=still`) the 5x run had no XCTest wait of 10 s or more after a tap; with the lens at full speed the earlier 5x run had two (13 s and 31 s). Two runs with different groups cancelled is thin evidence; another pair is needed before changing the app.
 
+- **The glasses check turns on the switches it needs, third time** (50312494129: passed on a second try). The tap reached the app 14.1 s into a 15-s step on the retry, and not in time on the first try: XCTest on that runner took a second or two for each look at the screen and 5 s for the drag. For a wearer 15 s is plenty; the UI tests now get 45 s for a step's press or tap (`GlassesCheck.inputWait`, like `offerWait`), and the test taps a button that was still from the first look at once.
+
 #### The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |

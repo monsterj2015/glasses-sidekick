@@ -228,5 +228,7 @@ final class RoundA2Tests: XCTestCase {
   func testTheCheckWaitsLongerForAnAnswerInUITests() {
     XCTAssertEqual(GlassesCheck.offerWait(uiTesting: false), 20)
     XCTAssertEqual(GlassesCheck.offerWait(uiTesting: true), 120)
+    XCTAssertEqual(GlassesCheck.inputWait(uiTesting: false), 15)
+    XCTAssertEqual(GlassesCheck.inputWait(uiTesting: true), 45)
   }
 }

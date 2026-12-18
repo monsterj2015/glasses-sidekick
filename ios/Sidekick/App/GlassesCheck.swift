@@ -117,8 +117,14 @@ final class GlassesCheck: ObservableObject {
   /// UI tests wait longer: on a slow runner XCTest took 24 s to come back from one tap, and the
   /// check skipped its next question before the test could answer it (run 50248447495).
   nonisolated static func offerWait(uiTesting: Bool) -> TimeInterval { uiTesting ? 120 : 20 }
-  /// The wait for this app: see `offerWait`.
+  /// How long a step waits for a press, a tap or a swipe. For a wearer, 15 s is plenty. The UI
+  /// tests press the mock buttons through XCTest, which on a slow runner spends a second or
+  /// two on each look at the screen and 5 s on a drag: the touchpad step's 15 s ran out with
+  /// the tap on its way in runs 50302559171 and 50312494129, and passed once with 14.1 s.
+  nonisolated static func inputWait(uiTesting: Bool) -> TimeInterval { uiTesting ? 45 : 15 }
+  /// The waits for this app: see `offerWait` and `inputWait`.
   let offerSeconds: TimeInterval
+  let inputSeconds: TimeInterval
 
   private let answer = Pending<Bool>()
   /// Switches turned on for this run, turned off again at the end.
@@ -133,6 +139,7 @@ final class GlassesCheck: ObservableObject {
   init(model: AppModel) {
     self.model = model
     offerSeconds = GlassesCheck.offerWait(uiTesting: model.checkIsUITest)
+    inputSeconds = GlassesCheck.inputWait(uiTesting: model.checkIsUITest)
   }
 
   func start() {
@@ -347,13 +354,13 @@ final class GlassesCheck: ObservableObject {
       guard await ensure(.inputs, model) else { return (.skipped, "Glasses buttons left off") }
       await model.armControls()
       await askFor(id, model)
-      let input = await model.checkWaitForInput(15) { $0.hasPrefix("capture") }
+      let input = await model.checkWaitForInput(inputSeconds) { $0.hasPrefix("capture") }
       return input.map { (.pass, "Got \($0)") } ?? (.fail, "No capture press in 15 s")
 
     case "touchpad":
       guard await ensure(.inputs, model) else { return (.skipped, "Glasses buttons left off") }
       await askFor(id, model)
-      let input = await model.checkWaitForInput(15) { $0 == "touch_double" || $0.hasPrefix("swipe") }
+      let input = await model.checkWaitForInput(inputSeconds) { $0 == "touch_double" || $0.hasPrefix("swipe") }
       return input.map { (.pass, "Got \($0)") } ?? (.fail, "No double tap or swipe in 15 s")
 
     case "motion":

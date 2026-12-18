@@ -199,9 +199,10 @@ final class RoundAUITests: XCTestCase {
     var lastDrag: CGFloat = 250
     // Capped in time, not in turns: a turn in which the button can't be found takes XCTest
     // about 7 s of its own retries, and 20 such turns ran a test past its 7-minute allowance
-    // (run 50302559171). The step itself gives up after 15 s, so a minute is plenty.
+    // (run 50302559171). The step itself gives up after 45 s in UI tests, so a minute is plenty.
     let deadline = Date().addingTimeInterval(60)
     var lastFrame: CGRect?
+    var moved = false
     while Date() < deadline {
       if row.exists {
         let label = row.label
@@ -216,15 +217,18 @@ final class RoundAUITests: XCTestCase {
           lastDrag = 250
           drag(by: lastDrag)
           lastFrame = nil
+          moved = true
         } else if frame.maxY > screen.maxY - 160 {
           lastDrag = -250
           drag(by: lastDrag)
           lastFrame = nil
-        } else if frame == lastFrame {
+          moved = true
+        } else if !moved || frame == lastFrame {
           // The same place twice in a row: the list has stopped moving, so the tap lands
           // where the button is. A tap on a still-settling list missed it (run 50302559171).
           app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
           lastFrame = nil
+          moved = false
         } else {
           lastFrame = frame
           Thread.sleep(forTimeInterval: 0.5)
@@ -234,6 +238,7 @@ final class RoundAUITests: XCTestCase {
         lastDrag = -lastDrag
         drag(by: lastDrag)
         lastFrame = nil
+        moved = true
       }
       Thread.sleep(forTimeInterval: 1.5)
     }
