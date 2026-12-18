@@ -177,6 +177,11 @@ def cmd_voice(args: argparse.Namespace) -> int:
 
 def cmd_logs(args: argparse.Namespace) -> int:
     conn = connect(load_settings().db_path)
+    if args.check:
+        from . import glasses_check
+
+        print(glasses_check.render(glasses_check.latest_run(conn)))
+        return 0
     last = 0
     if args.follow:
         # Start with the newest few lines, then keep printing as more arrive.
@@ -344,6 +349,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("logs", help="show logs the app sent")
     p.add_argument("--follow", "-f", action="store_true")
     p.add_argument("--lines", "-n", type=int, default=50)
+    p.add_argument(
+        "--check", action="store_true", help="the latest glasses check from the phone, as a table"
+    )
     p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")

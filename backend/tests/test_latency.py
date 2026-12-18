@@ -198,6 +198,38 @@ def test_plain_endpoint_records_timings_too(api, fake, photo):
     assert {"routed", "model_done", "stored", "tts_done"} <= set(r["data"]["timings"])
 
 
+def test_stream_lines_carry_the_server_time_so_far(api, fake, photo, deps):
+    fake.answers = [ANSWER]
+    got = events(
+        api.post(
+            "/v1/command/stream",
+            headers=AUTH,
+            data={"transcript": "what is this?", "audio": "true", "id": "srvms-0001"},
+            files={"images": ("p.jpg", photo, "image/jpeg")},
+        )
+    )
+    sentences = [e for e in got if e["event"] == "sentence"]
+    assert set(sentences[0]) == {"event", "index", "text", "audio", "server_ms"}
+    ms = [e["server_ms"] for e in sentences] + [got[-1]["server_ms"]]
+    assert all(isinstance(m, int) and m >= 0 for m in ms)
+    assert ms == sorted(ms)
+    # The server time is sent, not stored with the command.
+    stored = deps.conn.execute("SELECT data_json FROM captures WHERE id = 'srvms-0001'").fetchone()
+    assert "server_ms" not in json.loads(stored["data_json"])
+
+
+def test_plain_reply_carries_the_server_time_next_to_the_timings(api, fake, photo):
+    fake.answers = [ANSWER]
+    r = api.post(
+        "/v1/command",
+        headers=AUTH,
+        data={"transcript": "what is this?", "audio": "true"},
+        files={"images": ("p.jpg", photo, "image/jpeg")},
+    ).json()
+    server_ms = r["data"]["server_ms"]
+    assert isinstance(server_ms, int) and server_ms >= r["data"]["timings"]["tts_done"]
+
+
 def test_speed_page_shows_backend_and_phone_stages(api, fake, photo, deps):
     fake.answers = [ANSWER]
     api.post(

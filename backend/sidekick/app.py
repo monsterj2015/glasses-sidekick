@@ -149,6 +149,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         spans.mark("tts_done")
         save_timings(reply, spans)
         body = reply.to_dict()
+        # Time on the PC, from the whole request having arrived to the reply being ready, so
+        # the phone can split its upload time from the server's. Sent, not stored.
+        body["data"] = {**body["data"], "server_ms": spans.elapsed()}
         body["audio"] = made
         return body
 
@@ -217,7 +220,14 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 made = audio_for(text, voice) if audio and not lang else None
                 spans.mark("tts_first")
                 spoken.append(text)
-                line = {"event": "sentence", "index": len(spoken) - 1, "text": text, "audio": made}
+                line = {
+                    "event": "sentence",
+                    "index": len(spoken) - 1,
+                    "text": text,
+                    "audio": made,
+                    # Milliseconds since the request arrived, as this line goes out.
+                    "server_ms": spans.elapsed(),
+                }
                 if lang:
                     line["lang"] = lang
                 return json.dumps(line) + "\n"
@@ -235,7 +245,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     spans.mark("tts_first")
                     spans.mark("tts_done")
                     save_timings(value, spans)
-                    yield json.dumps({"event": "done", "reply": value.to_dict()}) + "\n"
+                    done = {"event": "done", "reply": value.to_dict(), "server_ms": spans.elapsed()}
+                    yield json.dumps(done) + "\n"
                     return
                 else:
                     yield json.dumps({"event": "error", "detail": value}) + "\n"

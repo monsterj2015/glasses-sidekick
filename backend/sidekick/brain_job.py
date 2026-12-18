@@ -103,7 +103,8 @@ def build_digest(conn: sqlite3.Connection, days: int = DIGEST_DAYS) -> str:
         entry = f'[{c["id"]}] {stamp} {c["mode"]}: said "{said}"'
         data = json.loads(c["data_json"])
         if data.get("note"):
-            entry += f"\n    note: {data['note']}"
+            # A "save that" note has one line per segment; keep them all under the capture.
+            entry += "\n    note: " + str(data["note"]).replace("\n", "\n          ")
         elif c["display"]:
             entry += "\n    " + c["display"].replace("\n", "\n    ")
         lines.append(entry)

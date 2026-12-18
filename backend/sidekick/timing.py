@@ -26,9 +26,13 @@ class Spans:
         self._start = time.perf_counter()
         self.ms: dict[str, int] = {"received": 0}
 
+    def elapsed(self) -> int:
+        """Milliseconds since the command arrived, now."""
+        return round((time.perf_counter() - self._start) * 1000)
+
     def mark(self, stage: str) -> None:
         # The first mark of a stage wins: "model_first" is the first token, not the last.
-        self.ms.setdefault(stage, round((time.perf_counter() - self._start) * 1000))
+        self.ms.setdefault(stage, self.elapsed())
 
     def as_dict(self) -> dict[str, int]:
         return dict(self.ms)

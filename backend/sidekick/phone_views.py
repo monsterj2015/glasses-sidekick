@@ -17,6 +17,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from . import budget
 from .config import Settings
 from .db import now_iso
+from .modes.note import MAX_NOTE_CHARS, note_title
 from .modes.receipt import money
 from .modes.util import day_words, local, plural, tidy, when_words
 
@@ -97,6 +98,9 @@ def _title(conn: sqlite3.Connection, row: sqlite3.Row, data: dict) -> str:
         ).fetchone()
         if r is not None:
             return f"{tidy(r['name']).capitalize()}: {_short(r['place'], 80)}"
+    if mode == "note" and data.get("note"):
+        # A "save that" transcript: its first words, not the time stamp of its first line.
+        return _short(note_title(str(data["note"])), 90)
     if data.get("note"):
         return _short(str(data["note"]), 90)
     if mode == "inventory":
@@ -201,6 +205,11 @@ def _items(
             seen[key]["ids"].append(row["id"])
             continue
         said = _short(row["transcript"], 80)
+        if saved and row["mode"] == "note":
+            # A "save that" transcript is shown whole, one line per time stamp.
+            display = (row["display"] or "")[: MAX_NOTE_CHARS + 200]
+        else:
+            display = _short(row["display"], 900)
         item = {
             "id": row["id"],
             "date": day,
@@ -210,7 +219,7 @@ def _items(
             "headline": title,
             "detail": f"{kind} · “{said}”" if said else kind,
             "time": when.strftime("%I:%M %p").lstrip("0"),
-            "display": _short(row["display"], 900),
+            "display": display,
             "has_image": bool(row["image_path"]),
             "repeats": 1,
             # Every command folded into this row, so "Forget this" can remove them all.

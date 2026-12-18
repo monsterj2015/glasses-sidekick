@@ -534,6 +534,67 @@ def test_save_that_keeps_the_buffer_text_and_only_text(deps, fake):
     assert fake.calls == []
 
 
+def two_minutes() -> str:
+    """About 2,500 characters of on-device transcript, one time-stamped line per segment."""
+    lines = []
+    for i in range(40):
+        second = 41 + i * 3
+        stamp = f"[12:{3 + second // 60:02d}:{second % 60:02d}]"
+        lines.append(f"{stamp} Speaker {1 + i % 2}: segment {i} about the garden plan and tools")
+    lines.insert(5, "[12:03:56] (sound: door)")
+    return "\n".join(lines)
+
+
+def test_save_that_keeps_a_two_minute_buffer_whole(deps, fake):
+    from sidekick import phone_views
+
+    heard = two_minutes()
+    assert 2300 < len(heard) < 3000
+    r = say(deps, "Sidekick, save that", buffer=heard)
+    assert r.speech == "Saved."
+    assert r.data["note"] == heard  # whole, times and labels kept, line by line
+    assert "segment 0 about" in r.display and "segment 39 about" in r.display
+    assert "(sound: door)" in r.display
+    assert "12:03 to 12:05" in r.display.splitlines()[0]
+    assert r.display.splitlines()[0].startswith("Note saved (")
+    row = phone_views.timeline(deps.conn)["days"][0]["items"][0]
+    assert row["kind"] == "Note" and row["saved"] is True
+    # The Brain title is the first words, never a time stamp or a speaker label.
+    assert row["headline"].startswith("segment 0 about the garden plan")
+    assert "[" not in row["headline"] and "Speaker" not in row["headline"]
+    # The Brain row shows the whole transcript, a line per segment.
+    assert heard in row["display"]
+    assert fake.calls == []
+
+
+def test_save_that_tidies_the_buffer():
+    from sidekick.modes.note import clean_buffer, note_title
+
+    messy = "\n  [9:01:02]   Speaker 1:  hello    there \n\n[9:01:05]\n[9:01:06] Speaker 2:\n"
+    assert clean_buffer(messy) == "[9:01:02] Speaker 1: hello there"
+    assert note_title("[9:01:02] (sound: door)\n[9:01:04] Speaker 1: Pick up milk") == (
+        "Pick up milk"
+    )
+    # Too long: the oldest lines go, so the newest words are always kept.
+    long = "\n".join(f"[10:00:{i % 60:02d}] line {i} " + "x" * 80 for i in range(100))
+    kept = clean_buffer(long, limit=1000)
+    assert len(kept) <= 1000 and kept.endswith(long.splitlines()[-1])
+    assert kept.splitlines()[0].startswith("[10:00:")
+
+
+@pytest.mark.parametrize(
+    "heard", ["", "   \n\t ", "[12:00:01]\n[12:00:04] Speaker 1:", "[12:00:01] (sound: music)"]
+)
+def test_save_that_with_nothing_heard_stores_no_note(deps, fake, heard):
+    from sidekick import phone_views
+
+    r = say(deps, "save that", buffer=heard)
+    assert r.speech == "I had nothing to save." and r.data["saved"] is False
+    assert "didn't hear anything" in r.display
+    assert "note" not in r.data
+    assert phone_views.timeline(deps.conn)["days"] == []
+
+
 def test_forget_that_removes_the_last_capture_and_its_photo(deps, fake, photo):
     fake.answers = [receipt()]
     first = say(deps, "log this receipt", photo)
