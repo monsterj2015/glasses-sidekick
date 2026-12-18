@@ -55,7 +55,7 @@ This prints what the app reports: every command, DAT state change and error.
 
 ## If it doesn't connect
 
-- "Can't reach the backend": check Tailscale is connected on the phone, both PowerShell windows
+- "PC not reachable": check Tailscale is connected on the phone, both PowerShell windows
   are still running, and the address starts with `https://`.
 - "The backend rejected the token": the token in the app doesn't match `.env`. Restart
   `serve` after editing `.env`.

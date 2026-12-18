@@ -116,10 +116,21 @@ enum BackendError: LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .unreachable(let why): return "Can't reach the backend. \(why)"
+    case .unreachable(let why): return "PC not reachable. \(why)"
     case .badToken: return "The backend rejected the token."
     case .rejected(let code, let detail): return "The backend refused the command (\(code)). \(detail)"
     case .server(let code): return "The backend had an error (\(code))."
+    }
+  }
+
+  /// What a status code outside 200 to 499 means. 502, 503 and 504 come from the Tailscale
+  /// proxy on the PC when `sidekick serve` isn't running behind it: the PC is not reachable,
+  /// which is not an error in the backend. Shown as such since the phone test of Dec 17, when
+  /// a stopped PC read "The backend had an error (502)".
+  static func failed(_ code: Int) -> BackendError {
+    switch code {
+    case 502, 503, 504: return .unreachable("Sidekick isn't running on it (\(code)).")
+    default: return .server(code)
     }
   }
 
@@ -151,8 +162,11 @@ struct PendingCommand: Codable, Equatable, Identifiable {
   /// Spoken (the talk button, the wake word, a glasses button): the backend may drop it as a
   /// fragment. Typed text is always run.
   var heard: Bool? = nil
+  /// What to do with it while the PC can't be reached. Set when it is first sent, from the
+  /// PC's routing rules. Not sent to the PC: it is only read from the offline queue.
+  var offline: OfflineKind? = nil
 
-  enum CodingKeys: String, CodingKey { case id, transcript, time, hasImage, barcode, heard }
+  enum CodingKeys: String, CodingKey { case id, transcript, time, hasImage, barcode, heard, offline }
 }
 
 struct BackendClient {
@@ -205,7 +219,7 @@ struct BackendClient {
     case 401: throw BackendError.badToken
     case 400..<500:
       throw BackendError.rejected(code, String(data: data.prefix(300), encoding: .utf8) ?? "")
-    default: throw BackendError.server(code)
+    default: throw BackendError.failed(code)
     }
   }
 
@@ -251,7 +265,7 @@ struct BackendClient {
     case 400..<500:
       throw BackendError.rejected(code, String(data: data.prefix(300), encoding: .utf8) ?? "")
     case 0: throw BackendError.unreachable("No answer from the backend.")
-    default: throw BackendError.server(code)
+    default: throw BackendError.failed(code)
     }
   }
 
@@ -284,7 +298,7 @@ struct BackendClient {
       switch code {
       case 401: throw BackendError.badToken
       case 400..<500: throw BackendError.rejected(code, String(data: detail, encoding: .utf8) ?? "")
-      default: throw BackendError.server(code)
+      default: throw BackendError.failed(code)
       }
     }
     do {

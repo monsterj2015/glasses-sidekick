@@ -10,6 +10,24 @@ struct PhotoRules: Codable, Equatable {
     var photo: Bool
     var camera: String?
     var no_photo: [String]
+    /// "keep" or "expire": what the phone does with the command while the PC can't be reached.
+    /// Missing in rules saved from a PC older than Round A.3.
+    var offline: String? = nil
+  }
+
+  /// The modes that save something, for rules without `offline`. The backend's own list is
+  /// each mode's `offline` (backend/tests/test_round_a3.py keeps the two the same).
+  static let keptModes: Set<String> = [
+    "note", "receipt", "find", "brain", "spend", "inventory", "pet", "plant", "rules", "forget",
+  ]
+
+  /// What to do with this command if the PC can't be reached. The first rule that matches
+  /// decides, as it does for the photo. With no match the PC would have picked the mode
+  /// itself, most often a plain question, so the command expires.
+  func offlineKind(for text: String) -> OfflineKind {
+    guard let rule = rules.first(where: { Self.matches($0.pattern, text) }) else { return .expire }
+    if let said = rule.offline.flatMap(OfflineKind.init(rawValue:)) { return said }
+    return Self.keptModes.contains(rule.mode) ? .keep : .expire
   }
 
   /// What to do about the photo for one command.

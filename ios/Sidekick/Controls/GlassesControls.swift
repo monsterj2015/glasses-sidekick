@@ -18,6 +18,8 @@ final class GlassesControls: ObservableObject {
   /// Called on the main actor with the name of every input seen, such as "capture_double".
   /// The names are the backend's (sidekick/controls.py).
   var onInput: ((String) -> Void)?
+  /// Called after the inputs or motion capability changes state, so a waiter can look again.
+  var onStateChange: (() -> Void)?
   /// Input names to titles, for the "last gesture" line.
   var titles: [String: String] = [:]
   var detector = HeadGestureDetector()
@@ -83,6 +85,7 @@ final class GlassesControls: ObservableObject {
         Task { @MainActor in
           self?.inputsText = String(describing: state)
           Log.info("controls", "inputs_state", String(describing: state))
+          self?.onStateChange?()
         }
       }.store(in: inputTokens)
       added.errorPublisher.listen { [weak self] error in
@@ -112,6 +115,7 @@ final class GlassesControls: ObservableObject {
         return
       }
       motion = added
+      onStateChange?()
       motionText = "ready"
       added.errorPublisher.listen { [weak self] error in
         Task { @MainActor in
@@ -231,6 +235,9 @@ final class GlassesControls: ObservableObject {
     case .doublePress: kind = .double
     case .hold: kind = .hold
     }
+    // Logged as it arrives from the glasses, before anything can drop it: in CI runs
+    // 49696726403 and 49737300543 a press vanished and no line said where.
+    Log.info("controls", "press", String(describing: press))
     shortPressTask?.cancel()
     if let now = presses.press(kind, at: timestampMs) {
       report(now)

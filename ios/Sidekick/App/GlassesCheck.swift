@@ -120,7 +120,7 @@ final class GlassesCheck: ObservableObject {
   /// The wait for this app: see `offerWait`.
   let offerSeconds: TimeInterval
 
-  private var answer: Bool?
+  private let answer = Pending<Bool>()
   /// Switches turned on for this run, turned off again at the end.
   private var turnedOn: Set<String> = []
   /// Switches the wearer said no to: not asked again in this run.
@@ -155,24 +155,21 @@ final class GlassesCheck: ObservableObject {
   /// Turn on (true) or Skip (false) for the switch on offer.
   func answerOffer(_ yes: Bool) {
     guard offer != nil else { return }
-    answer = yes
+    answer.resolve(yes)
   }
 
   /// True when the switch is on, or was turned on for this run after asking.
   private func ensure(_ wanted: SwitchOffer, _ model: AppModel) async -> Bool {
     if isOn(wanted, model) { return true }
     guard !declined.contains(wanted.key), !Task.isCancelled else { return false }
-    answer = nil
     offer = wanted
     Log.info("glasses_check", "offer", wanted.name, ["run": run])
-    await model.checkSay(wanted.question + " Tap Turn on or Skip.")
-    let deadline = Date().addingTimeInterval(offerSeconds)
-    while answer == nil, Date() < deadline, !Task.isCancelled {
-      try? await Task.sleep(nanoseconds: 200_000_000)
-    }
-    let yes = answer == true && !Task.isCancelled
+    // Spoken without waiting for the end of the sentence: a tap during it counts.
+    async let said: Void = model.checkSay(wanted.question + " Tap Turn on or Skip.")
+    let tapped = await answer.wait(upTo: offerSeconds, for: "glasses check offer: \(wanted.name)")
+    await said
+    let yes = tapped == true && !Task.isCancelled
     offer = nil
-    answer = nil
     guard yes else {
       declined.insert(wanted.key)
       return false
@@ -180,10 +177,8 @@ final class GlassesCheck: ObservableObject {
     turnedOn.insert(wanted.key)
     set(wanted, on: true, model)
     // The switch connects the controls; wait for that before asking for a press.
-    for _ in 0..<10 {
-      await model.armControls()
-      if model.controlsAttached { break }
-      try? await Task.sleep(nanoseconds: 300_000_000)
+    if await !model.checkWaitForControls(3) {
+      Log.info("glasses_check", "controls_slow", wanted.name, ["run": run])
     }
     return true
   }

@@ -6,62 +6,6 @@ import MWDATMockDevice
 import SwiftUI
 import UIKit
 
-/// One command and what became of it, for the list on the main screen.
-struct HistoryItem: Identifiable, Equatable {
-  enum State: String { case working, queued, done, failed }
-
-  let id: String
-  var transcript: String
-  var state: State
-  var speech = ""
-  var display = ""
-  var cost: Double?
-  /// What answered: "Haiku 5.5", "No model (free)", "On the phone".
-  var route: String?
-  var photo: Data?
-  /// When the command was given, which mode answered, whether something was saved, and how
-  /// long the answer took. Shown on the reply card.
-  var date = Date()
-  var mode: String?
-  var saved: Bool?
-  var seconds: Double?
-  /// "Where are my keys?": the saved photo that shows where they were.
-  var photoID: String?
-  /// Cards the reply can show on the Glance tab.
-  var cards: [GlanceCard]?
-}
-
-/// How the app was launched. UI tests pass the backend in the environment instead of the Keychain.
-struct LaunchOptions {
-  var uiTesting = false
-  var backendURL: String?
-  var token: String?
-  var source: SourceKind?
-  var mockPortFile: String?
-  var command: String?
-  /// The app pairs and sets up the mock glasses itself, as it does on a real phone.
-  var mockSelf = false
-  /// Feature flags to switch on for this launch, such as "inputs,headGestures".
-  var flags: String?
-  /// New features to switch on for this launch, such as "chips,codes".
-  var extras: String?
-
-  static func fromProcess() -> LaunchOptions {
-    let info = ProcessInfo.processInfo
-    let env = info.environment
-    return LaunchOptions(
-      uiTesting: info.arguments.contains("--ui-testing"),
-      backendURL: env["SIDEKICK_BACKEND_URL"],
-      token: env["SIDEKICK_TOKEN"],
-      source: env["SIDEKICK_SOURCE"].flatMap(SourceKind.init(rawValue:)),
-      mockPortFile: env["MWDAT_TEST_SERVER_PORT_FILE"],
-      command: env["SIDEKICK_COMMAND"],
-      mockSelf: env["SIDEKICK_MOCK_SELF"] == "1",
-      flags: env["SIDEKICK_FLAGS"],
-      extras: env["SIDEKICK_EXTRAS"])
-  }
-}
-
 @MainActor
 final class AppModel: ObservableObject {
   /// One model for the whole app, so that a launch iOS makes in the background (the Action
@@ -250,7 +194,8 @@ final class AppModel: ObservableObject {
   /// Wi-Fi Aware pairing (DAT 1.2, the entitled build only, behind its switch).
   let wifiAware: WiFiAwarePairing
   private let speaker = Speaker()
-  private let queue: OfflineQueue
+  private let outbox: Outbox
+  private var earlyInputs = EarlyInputs<HandReading?>()
   private let options: LaunchOptions
   private var timer: Timer?
   private var draining = false
@@ -275,9 +220,10 @@ final class AppModel: ObservableObject {
   init(options: LaunchOptions = .fromProcess()) {
     self.options = options
     // Each UI test starts with an empty queue; normal launches keep theirs across restarts.
-    queue = options.uiTesting
-      ? OfflineQueue(folder: FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)"))
-      : OfflineQueue()
+    outbox = Outbox(
+      queue: options.uiTesting
+        ? OfflineQueue(folder: FileManager.default.temporaryDirectory.appendingPathComponent("queue-\(UUID().uuidString)"))
+        : OfflineQueue())
     // Registration and setup: https://wearables.developer.meta.com/docs/develop/dat/getting-started-toolkit
     do {
       try Wearables.configure()
@@ -311,7 +257,8 @@ final class AppModel: ObservableObject {
     } else {
       config = Keychain.loadConfig()
     }
-    queued = queue.pending().count
+    restoreOutbox()
+    if options.uiTesting { IdleProbe.shared.start() }
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
     // What the Developer Center needs, as the phone really has it: Sideloadly can change the
@@ -325,6 +272,10 @@ final class AppModel: ObservableObject {
       ])
 
     controls.onInput = { [weak self] input in self?.handle(input) }
+    controls.onStateChange = { [weak self] in
+      guard let self, self.controlsAttached else { return }
+      self.controlsReady.resolve(true)
+    }
     // The talk button's listening is part of the one app state, so a change in it is a
     // change in the model. Only this flag is forwarded, not every word as it is heard.
     talk.$isListening.removeDuplicates()
@@ -332,6 +283,7 @@ final class AppModel: ObservableObject {
       .store(in: &watchers)
     speaker.onSpeaking = { [weak self] talking in
       if self?.speaking != talking { self?.speaking = talking }
+      if !talking, self?.speaker.isQuiet == true { self?.speakerQuiet.resolve(true) }
       // Sidekick does not listen to its own voice.
       self?.listener.muted = talking
     }
@@ -432,19 +384,8 @@ final class AppModel: ObservableObject {
     show(again)
   }
 
-  /// A reply's cards on the Glance tab: its own glance cards, or, for "where are my keys?",
-  /// the photo of the spot.
-  nonisolated static func deck(for item: HistoryItem) -> GlanceDeck? {
-    if let cards = item.cards, !cards.isEmpty {
-      return GlanceDeck(asked: item.transcript, speech: item.speech, cards: cards)
-    }
-    guard let photo = item.photoID else { return nil }
-    let card = GlanceCard(type: "image", title: "Last seen", body: item.speech, capture_id: photo)
-    return GlanceDeck(asked: item.transcript, speech: item.speech, cards: [card])
-  }
-
   func showOnGlance(_ item: HistoryItem) {
-    if let deck = Self.deck(for: item) { show(deck) }
+    if let deck = item.glanceDeck { show(deck) }
   }
 
   func closeDeck() {
@@ -497,6 +438,7 @@ final class AppModel: ObservableObject {
         "app", "background_alive", "\(Int(Date().timeIntervalSince(since))) s",
         ["session": glasses.sessionText, "stream": glasses.streamText])
     }
+    sweepOutbox()
     guard let client else { return }
     do {
       backendStatus = try await client.status()
@@ -778,17 +720,16 @@ final class AppModel: ObservableObject {
     timer?.mark("first_audio")
   }
 
-  /// Commands being sent right now. A command sent while the phone is locked sits in the
-  /// queue until its reply is in, and the queue must not send it a second time meanwhile:
-  /// the reply would be spoken twice.
-  private var delivering: Set<String> = []
-
-  private func deliver(_ command: PendingCommand, jpeg: Data?, speak: Bool, timer: CommandTimer? = nil) async {
-    guard !delivering.contains(command.id) else { return }
-    delivering.insert(command.id)
-    defer { delivering.remove(command.id) }
+  /// Sends one command and shows and says the reply. `byHand` is a tap on Send for a command
+  /// that was not sent. One send at a time per command: see `Outbox.begin`.
+  private func deliver(
+    _ command: PendingCommand, jpeg: Data?, speak: Bool, timer: CommandTimer? = nil, byHand: Bool = false
+  ) async {
+    guard outbox.begin(command.id) else { return }
+    defer { outbox.end(command.id) }
+    let command = withOfflineKind(command)
     guard let client else {
-      keep(command, jpeg: jpeg, why: "The backend isn't set up yet.")
+      hold(command, jpeg: jpeg, why: "The backend isn't set up yet.", byHand: byHand)
       return
     }
     do {
@@ -800,15 +741,23 @@ final class AppModel: ObservableObject {
       let reply: CommandReply
       if flags.pocketMode, away, jpeg != nil, command.buffer == nil {
         // Locked, with a photo to send: saved in the queue first, then sent by an upload that
-        // iOS finishes even if it suspends the app. If the app is gone by then, the queue
-        // sends the same id again later and the backend answers without running it twice.
-        let saved = !queue.pending().contains(where: { $0.id == id })
-        if saved { try? queue.add(command, jpeg: jpeg) }
+        // iOS finishes even if it suspends the app. If the app is gone by then, a kept command
+        // is sent again later with the same id and the backend answers without running it
+        // twice; one that needs a live answer waits in Recent for a tap on Send instead.
+        let saved = !outbox.contains(id)
+        if saved {
+          do {
+            try outbox.add(command, jpeg: jpeg)
+          } catch {
+            // Sent anyway. Without the saved copy, only a reply lost to a suspended app is at risk.
+            Log.error("command", "presave_failed", error.localizedDescription, ["id": id])
+          }
+        }
         do {
           reply = try await client.sendCommandInBackground(command, jpeg: jpeg, voice: voice)
         } catch {
           // Handled below like any failed send, which queues it again and says so.
-          if saved { queue.remove(id) }
+          if saved { outbox.remove(id) }
           throw error
         }
         hear(
@@ -823,8 +772,8 @@ final class AppModel: ObservableObject {
       }
       if away { pocketDone += 1 }
       timer?.mark("first_byte")
-      queue.remove(command.id)
-      queued = queue.pending().count
+      outbox.remove(command.id)
+      queued = outbox.waiting.count
       backendOK = true
       if history.contains(where: { $0.id == command.id }) == false {
         history.insert(HistoryItem(id: command.id, transcript: command.transcript, state: .working, photo: jpeg), at: 0)
@@ -886,15 +835,15 @@ final class AppModel: ObservableObject {
       if case .unreachable = error { backendOK = false }
       // A command that is tried for the first time may be answered by the phone itself.
       // One already in the queue is left there, so it is not answered again on every retry.
-      let fresh = !queue.pending().contains { $0.id == command.id }
+      let fresh = !outbox.contains(command.id)
       // Nil when the PC cannot be reached at all; otherwise what it answered with.
       var problem: String? = error.localizedDescription
       if case .unreachable = error { problem = nil }
       if fresh, speak, await answeredOffline(command, jpeg: jpeg, problem: problem) { return }
-      keep(command, jpeg: jpeg, why: error.localizedDescription)
+      hold(command, jpeg: jpeg, why: error.localizedDescription, byHand: byHand)
     } catch {
-      queue.remove(command.id)
-      queued = queue.pending().count
+      outbox.remove(command.id)
+      queued = outbox.waiting.count
       fail(command.id, error.localizedDescription, event: "rejected")
     }
   }
@@ -912,9 +861,9 @@ final class AppModel: ObservableObject {
   /// own copies too (the reply on the main screen with its photo, the queue, the log lines).
   func forgetLocally(_ ids: [String]) {
     history.removeAll { ids.contains($0.id) }
-    for id in ids { queue.remove(id) }
+    for id in ids { outbox.remove(id) }
     RemoteLogger.shared.forget(ids: Set(ids))
-    queued = queue.pending().count
+    queued = outbox.waiting.count
   }
 
   private func forgetOnPhone(_ info: CommandReply.Info, keeping current: String) {
@@ -923,18 +872,18 @@ final class AppModel: ObservableObject {
     case "last":
       guard let id = info.forgot_id else { return }
       history.removeAll { $0.id == id }
-      queue.remove(id)
+      outbox.remove(id)
       RemoteLogger.shared.forget(ids: [id])
     case "today", "everything":
       history.removeAll { $0.id != current }
-      for waiting in queue.pending() where waiting.id != current { queue.remove(waiting.id) }
+      for waiting in outbox.all where waiting.id != current { outbox.remove(waiting.id) }
       RemoteLogger.shared.forgetAll()
       // What was heard in the last two minutes goes too.
       listener.forgetHeard()
     default:
       return
     }
-    queued = queue.pending().count
+    queued = outbox.waiting.count
   }
 
   // MARK: - Extras: answered by the phone
@@ -1043,7 +992,7 @@ final class AppModel: ObservableObject {
         // service behind its back; it says what happened.
         showLocal(LocalReply(speech: problem, display: problem, ok: false), for: command.transcript, id: command.id)
       } else {
-        showLocal(await liveWithoutPC(live, command), for: command.transcript, id: command.id)
+        showLocal(await PhoneWeather.answerWithoutPC(live, command, near: cityLocation), for: command.transcript, id: command.id)
       }
       return true
     }
@@ -1068,43 +1017,6 @@ final class AppModel: ObservableObject {
     } catch {
       Log.error("extras", "direct_failed", error.localizedDescription, ["id": command.id])
       return false
-    }
-  }
-
-  private func liveWithoutPC(_ kind: LiveRules.Kind, _ command: PendingCommand) async -> LocalReply {
-    let text = command.transcript
-    let failed = LocalReply(
-      speech: "I can't reach your PC or the weather service right now.",
-      display: "Neither your PC nor the weather service could be reached.", ok: false)
-    switch kind {
-    case .web:
-      return LocalReply(speech: LiveRules.pcNeeded, display: LiveRules.pcNeeded, ok: false)
-    case .time:
-      guard let name = LiveRules.place(in: text) else {
-        let said = LiveRules.localTime()
-        return LocalReply(speech: said, display: said)
-      }
-      guard let spot = try? await PhoneWeather.find(name),
-        let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
-        let reply = forecast.time(in: spot.name)
-      else { return failed }
-      return reply
-    case .weather:
-      var where_: (name: String?, lat: Double, lon: Double)?
-      if let name = LiveRules.place(in: text) {
-        if let spot = try? await PhoneWeather.find(name) { where_ = (spot.name, spot.lat, spot.lon) }
-      } else if let lat = command.lat, let lon = command.lon {
-        where_ = (nil, lat, lon)
-      } else if let spot = await cityLocation.find() {
-        where_ = (nil, spot.lat, spot.lon)
-      } else {
-        let said = "Tell me the place, or allow location for Sidekick in the iPhone's Settings."
-        return LocalReply(speech: said, display: said, ok: false)
-      }
-      guard let spot = where_, let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
-        let reply = forecast.reply(for: text, place: spot.name)
-      else { return failed }
-      return reply
     }
   }
 
@@ -1151,8 +1063,20 @@ final class AppModel: ObservableObject {
     }
   }
 
-  /// Puts a command in the offline queue (or leaves it there) and says so once.
-  private func keep(_ command: PendingCommand, jpeg: Data?, why: String) {
+  /// The command with what to do while the PC can't be reached. Decided once, when it is first
+  /// sent; one read back from the queue keeps what it was queued with. Before any rules have
+  /// come from the PC, everything is kept.
+  private func withOfflineKind(_ command: PendingCommand) -> PendingCommand {
+    guard command.offline == nil, !outbox.contains(command.id) else { return command }
+    var kinded = command
+    kinded.offline = photoRules?.offlineKind(for: command.transcript) ?? .keep
+    return kinded
+  }
+
+  /// A command the PC didn't get. One that saves something waits in the offline queue until the
+  /// PC is back. One that needs a live answer is tried for a minute, then shown as not sent,
+  /// with a Send button. Says which, once.
+  private func hold(_ command: PendingCommand, jpeg: Data?, why: String, byHand: Bool = false) {
     if command.buffer != nil {
       // What was heard is never written to disk, so a "save that" cannot wait in the queue.
       // The text stays on the phone for two minutes: say it again once the PC is back.
@@ -1160,36 +1084,97 @@ final class AppModel: ObservableObject {
       if silent { buzz(2) } else { speaker.say("I can't reach your PC, so that wasn't saved.") }
       return
     }
-    let alreadyQueued = queue.pending().contains { $0.id == command.id }
-    if !alreadyQueued {
+    let kind = command.offline ?? .keep
+    let alreadyHeld = outbox.contains(command.id)
+    if !alreadyHeld {
       do {
-        try queue.add(command, jpeg: jpeg)
+        try outbox.add(command, jpeg: jpeg)
       } catch {
         fail(command.id, "Couldn't save the command for later. \(error.localizedDescription)", event: "queue_failed")
         return
       }
-      if silent { buzz(2) } else { speaker.say("I can't reach the backend. I'll send it when I can.") }
-      Log.error("command", "queued", why, ["id": command.id])
+      Log.error("command", "queued", why, ["id": command.id, "offline": kind.rawValue])
     }
-    queued = queue.pending().count
+    // Said when it is first held, and again for a tap on Send that didn't get through.
+    if !alreadyHeld || byHand {
+      if silent { buzz(2) } else { speaker.say(Outbox.spoken(kind)) }
+    }
+    queued = outbox.waiting.count
     lastError = why
+    showHeld(command, why: why)
+  }
+
+  /// Shows a command that is still on the phone: waiting, or not sent once it has gone stale.
+  private func showHeld(_ command: PendingCommand, why: String) {
+    let row = outbox.row(for: command, why: why)
     update(command.id) {
-      $0.state = .queued
-      $0.speech = "Waiting to send"
-      $0.display = why
+      $0.state = row.unsent ? .unsent : .queued
+      $0.speech = row.speech
+      $0.display = row.display
     }
+  }
+
+  /// At launch the commands still on the phone get their cards in Recent back, so that one
+  /// which was not sent can still be sent with a tap.
+  private func restoreOutbox() {
+    for command in outbox.all where !history.contains(where: { $0.id == command.id }) {
+      var item = HistoryItem(
+        id: command.id, transcript: command.transcript, state: .queued, photo: outbox.photo(for: command.id))
+      if let date = ISO8601DateFormatter().date(from: command.time) { item.date = date }
+      history.insert(item, at: 0)
+      showHeld(command, why: "No reply reached the phone.")
+    }
+    sweepOutbox()
+  }
+
+  /// Marks the commands that waited too long for a live answer as not sent, and takes the ones
+  /// nobody sent for a day off the phone. Runs with every refresh, whether or not the PC answers.
+  private func sweepOutbox() {
+    let dropped = outbox.dropOld()
+    if !dropped.isEmpty {
+      history.removeAll { dropped.contains($0.id) }
+      Log.info("command", "unsent_dropped", "\(dropped.count) not sent for a day")
+    }
+    for command in outbox.stale where !outbox.isSending(command.id) {
+      guard let shown = history.first(where: { $0.id == command.id }), shown.state == .queued else { continue }
+      showHeld(command, why: "Your PC wasn\u{2019}t reachable for a minute.")
+      Log.info("command", "expired", "not sent within \(Int(Outbox.liveSeconds)) s", ["id": command.id])
+    }
+    queued = outbox.waiting.count
+  }
+
+  /// The Send button on a command that was not sent: one more try, now.
+  func sendUnsent(_ id: String) {
+    guard let command = outbox.command(id), !outbox.isSending(id) else { return }
+    // One reply at a time: a second command in flight would cut the first one off and have
+    // its own reply read out twice (the sentences arriving are shared). The button is off
+    // while busy; this is the same rule for a tap that slips through.
+    guard !busy else {
+      Log.info("command", "send_by_hand_busy", "", ["id": id])
+      return
+    }
+    Log.info("command", "send_by_hand", "", ["id": id])
+    update(id) {
+      $0.state = .working
+      $0.speech = ""
+      $0.display = ""
+    }
+    Task { await deliver(command, jpeg: outbox.photo(for: id), speak: true, byHand: true) }
   }
 
   func drainQueue() async {
     guard !draining, client != nil else { return }
     draining = true
     defer { draining = false }
-    for command in queue.pending() {
-      await deliver(command, jpeg: queue.photo(for: command.id), speak: true)
+    sweepOutbox()
+    for command in outbox.waiting {
+      // It may have gone stale while an earlier one was being sent.
+      guard !outbox.isStale(command) else { continue }
+      await deliver(command, jpeg: outbox.photo(for: command.id), speak: true)
       // Stop at the first one that is still stuck; the rest would fail the same way.
-      if queue.pending().contains(where: { $0.id == command.id }) { break }
+      if outbox.contains(command.id) { break }
     }
-    queued = queue.pending().count
+    sweepOutbox()
   }
 
   // MARK: - Push to talk
@@ -1508,12 +1493,17 @@ final class AppModel: ObservableObject {
     }
     guard let bundle = controlsBundle else {
       controlNote = "The controls mapping hasn't been downloaded from the backend yet."
-      // Right after launch the mapping may not be here yet. Fetch it now and act on this
-      // input once, instead of dropping a press the wearer made on purpose.
-      if !retried {
+      // Right after launch the mapping may not be here yet. Fetch it now and act on every
+      // input held meanwhile, instead of dropping a press the wearer made on purpose.
+      guard !retried else {
+        Log.error("controls", "input_dropped", input, ["why": "no mapping from the PC"])
+        return
+      }
+      Log.info("controls", "input_before_mapping", input)
+      if earlyInputs.hold(input, reading) {
         Task {
           await loadControls()
-          if controlsBundle != nil { handle(input, reading: reading, retried: true) }
+          for held in earlyInputs.release() { handle(held.input, reading: held.extra, retried: true) }
         }
       }
       return
@@ -1790,7 +1780,7 @@ final class AppModel: ObservableObject {
 
   private(set) lazy var glassesCheck = GlassesCheck(model: self)
   private var checkWaiter: ((String) -> Bool)?
-  private var checkHeard: String?
+  private let checkHeard = Pending<String>()
 
   var checkIsUITest: Bool { options.uiTesting }
 
@@ -1808,8 +1798,14 @@ final class AppModel: ObservableObject {
   /// not start. The stream stops after, unless pocket mode uses it.
   /// https://wearables.developer.meta.com/docs/develop/dat/voice-invocations
   func checkHeyMeta(seconds: Double, ask: () async -> Void) async -> (answer: String?, problem: String?) {
-    var answer: Bool?
-    invocations.onAnswered = { answer = $0 }
+    // An answer that comes while the step is still being said is kept; after that, the wait
+    // ends the moment it arrives.
+    var early: Bool?
+    let answered = Pending<Bool>()
+    invocations.onAnswered = {
+      early = $0
+      answered.resolve($0)
+    }
     defer {
       invocations.onAnswered = nil
       if !pocketOn { invocations.stop() }
@@ -1819,10 +1815,8 @@ final class AppModel: ObservableObject {
       return (nil, invocations.text == "off" ? "no glasses connected" : invocations.text)
     }
     await ask()
-    let deadline = Date().addingTimeInterval(seconds)
-    while answer == nil, Date() < deadline, !Task.isCancelled {
-      try? await Task.sleep(nanoseconds: 200_000_000)
-    }
+    var answer = early
+    if answer == nil { answer = await answered.wait(upTo: seconds, for: "Hey Meta in the glasses check") }
     return (answer.map { $0 ? "answered" : "not delivered" }, nil)
   }
 
@@ -1844,28 +1838,32 @@ final class AppModel: ObservableObject {
       return
     }
     speaker.say(text)
-    try? await Task.sleep(nanoseconds: 300_000_000)
-    var waited = 0.0
-    while !speaker.isQuiet, waited < 20 {
-      try? await Task.sleep(nanoseconds: 200_000_000)
-      waited += 0.2
-    }
+    guard !speaker.isQuiet else { return }
+    _ = await speakerQuiet.wait(upTo: 20, for: "the glasses check's sentence to end")
+  }
+
+  /// The glasses check waits for its sentence to be said: resolved by `speaker.onSpeaking`.
+  private let speakerQuiet = Pending<Bool>()
+  /// The glasses check waits for a switch it turned on to connect its controls.
+  private let controlsReady = Pending<Bool>()
+
+  /// Waits until the controls for the switches that are on are connected, up to `seconds`.
+  func checkWaitForControls(_ seconds: Double) async -> Bool {
+    await armControls()
+    if controlsAttached { return true }
+    return await controlsReady.wait(upTo: seconds, for: "the glasses controls to connect") ?? false
   }
 
   /// Waits for a glasses input that `matches`, which is then not acted on. Nil after `seconds`.
   func checkWaitForInput(_ seconds: Double, matches: @escaping (String) -> Bool) async -> String? {
-    checkHeard = nil
     checkWaiter = { [weak self] input in
       guard matches(input) else { return false }
-      self?.checkHeard = input
+      self?.checkHeard.resolve(input)
       return true
     }
-    let deadline = Date().addingTimeInterval(seconds)
-    while checkHeard == nil, Date() < deadline, !Task.isCancelled {
-      try? await Task.sleep(nanoseconds: 200_000_000)
-    }
+    let heard = await checkHeard.wait(upTo: seconds, for: "an input in the glasses check")
     checkWaiter = nil
-    return checkHeard
+    return heard
   }
 
   // MARK: Listening (SPEC sections 3 and 6)

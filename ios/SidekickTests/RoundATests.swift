@@ -189,10 +189,10 @@ final class RoundATests: XCTestCase {
 
   func testAKeysReplyBecomesAPhotoCard() {
     var item = HistoryItem(id: "1", transcript: "where are my keys", state: .done)
-    XCTAssertNil(AppModel.deck(for: item))
+    XCTAssertNil(item.glanceDeck)
     item.speech = "On the hall table."
     item.photoID = "cap-9"
-    let deck = AppModel.deck(for: item)
+    let deck = item.glanceDeck
     XCTAssertEqual(deck?.cards.first?.type, "image")
     XCTAssertEqual(deck?.cards.first?.capture_id, "cap-9")
   }

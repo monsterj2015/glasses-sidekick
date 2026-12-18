@@ -23,7 +23,7 @@ private final class PlaybackEnds: NSObject, AVAudioPlayerDelegate, AVSpeechSynth
 @MainActor
 final class Speaker {
   /// Phrases the app says on its own. Their audio is fetched once per voice and kept.
-  static let stockPhrases = ["On it", "I can't reach the backend. I'll send it when I can."]
+  static let stockPhrases = ["On it", Outbox.spoken(.keep), Outbox.spoken(.expire)]
 
   /// One piece of speech: the backend's audio, or just the words for the phone's own voice.
   struct Piece {

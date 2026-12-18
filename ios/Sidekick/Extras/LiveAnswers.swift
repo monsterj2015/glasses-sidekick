@@ -351,3 +351,48 @@ enum Linkified {
     return out
   }
 }
+
+extension PhoneWeather {
+  /// A live question answered without the PC: the time from the phone's own clock, the weather
+  /// straight from the weather service, with a city-sized location only.
+  @MainActor
+  static func answerWithoutPC(
+    _ kind: LiveRules.Kind, _ command: PendingCommand, near cityLocation: CityLocation
+  ) async -> LocalReply {
+    let text = command.transcript
+    let failed = LocalReply(
+      speech: "I can't reach your PC or the weather service right now.",
+      display: "Neither your PC nor the weather service could be reached.", ok: false)
+    // Each ignored error here: whatever went wrong, the wearer hears the same "can't reach" answer.
+    switch kind {
+    case .web:
+      return LocalReply(speech: LiveRules.pcNeeded, display: LiveRules.pcNeeded, ok: false)
+    case .time:
+      guard let name = LiveRules.place(in: text) else {
+        let said = LiveRules.localTime()
+        return LocalReply(speech: said, display: said)
+      }
+      guard let spot = try? await PhoneWeather.find(name),
+        let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
+        let reply = forecast.time(in: spot.name)
+      else { return failed }
+      return reply
+    case .weather:
+      var where_: (name: String?, lat: Double, lon: Double)?
+      if let name = LiveRules.place(in: text) {
+        if let spot = try? await PhoneWeather.find(name) { where_ = (spot.name, spot.lat, spot.lon) }
+      } else if let lat = command.lat, let lon = command.lon {
+        where_ = (nil, lat, lon)
+      } else if let spot = await cityLocation.find() {
+        where_ = (nil, spot.lat, spot.lon)
+      } else {
+        let said = "Tell me the place, or allow location for Sidekick in the iPhone's Settings."
+        return LocalReply(speech: said, display: said, ok: false)
+      }
+      guard let spot = where_, let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
+        let reply = forecast.reply(for: text, place: spot.name)
+      else { return failed }
+      return reply
+    }
+  }
+}

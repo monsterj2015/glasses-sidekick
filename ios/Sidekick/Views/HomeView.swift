@@ -296,7 +296,7 @@ struct HomeView: View {
   private var offlineBanner: some View {
     Banner(
       symbol: "icloud.slash", tint: Theme.Palette.warn,
-      message: "Your PC isn\u{2019}t reachable. Commands are kept on this phone and sent when it is.",
+      message: "Your PC isn\u{2019}t reachable. What you save is kept on this phone and sent when it is back.",
       actionTitle: "Try now", action: { Task { await model.refresh() } }
     ) {
       if model.queued > 0 {
@@ -548,6 +548,9 @@ struct ReplyCard: View {
           case .failed:
             Label("Failed", systemImage: "exclamationmark.triangle")
               .font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.bad)
+          case .unsent:
+            Label("Not sent", systemImage: "arrow.up.circle")
+              .font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.warn)
           case .done: EmptyView()
           }
           Spacer()
@@ -599,7 +602,7 @@ struct ReplyCard: View {
             if let route = item.route {
               Text(route).accessibilityIdentifier("reply_route")
             }
-            if !compact, item.mode != "glance", AppModel.deck(for: item) != nil {
+            if !compact, item.mode != "glance", item.glanceDeck != nil {
               Spacer()
               Button {
                 model.showOnGlance(item)
@@ -612,6 +615,18 @@ struct ReplyCard: View {
           }
           .font(.footnote)
           .foregroundStyle(Theme.Palette.text3)
+        }
+        if item.state == .unsent {
+          // It needed a live answer and the PC wasn't reachable. Nothing is sent without this tap.
+          Button {
+            model.sendUnsent(item.id)
+          } label: {
+            Label("Send", systemImage: "arrow.up.circle.fill").frame(minHeight: 44)
+          }
+          .buttonStyle(.borderless)
+          .disabled(model.busy)
+          .accessibilityIdentifier("reply_send")
+          .accessibilityHint("Sends this command to your PC now")
         }
       }
     }
