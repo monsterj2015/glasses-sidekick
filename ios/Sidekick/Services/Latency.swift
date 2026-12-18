@@ -21,10 +21,13 @@ struct PhotoRules: Codable, Equatable {
     "note", "receipt", "find", "brain", "spend", "inventory", "pet", "plant", "rules", "forget",
   ]
 
-  /// What to do with this command if the PC can't be reached. The first rule that matches
-  /// decides, as it does for the photo. With no match the PC would have picked the mode
-  /// itself, most often a plain question, so the command expires.
-  func offlineKind(for text: String) -> OfflineKind {
+  /// What to do with this command if the PC can't be reached. A command with a photo is kept:
+  /// the photo was taken for a reason (a receipt, a plant, where something is), and it can't
+  /// be taken again later (decided 2026-12-18). Otherwise the first rule that matches decides,
+  /// as it does for the photo. With no match the PC would have picked the mode itself, most
+  /// often a plain question, so the command expires.
+  func offlineKind(for text: String, hasPhoto: Bool = false) -> OfflineKind {
+    if hasPhoto { return .keep }
     guard let rule = rules.first(where: { Self.matches($0.pattern, text) }) else { return .expire }
     if let said = rule.offline.flatMap(OfflineKind.init(rawValue:)) { return said }
     return Self.keptModes.contains(rule.mode) ? .keep : .expire

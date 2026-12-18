@@ -55,6 +55,14 @@ final class RoundA3Tests: XCTestCase {
     XCTAssertEqual(rules().offlineKind(for: "what is the tallest mountain"), .expire)
   }
 
+  /// A photo can't be taken again later, so a command with one is always kept (2026-12-18).
+  func testACommandWithAPhotoIsKeptWhateverItSays() {
+    let table = rules()
+    XCTAssertEqual(table.offlineKind(for: "what is the tallest mountain", hasPhoto: true), .keep)
+    XCTAssertEqual(table.offlineKind(for: "let's play trivia", hasPhoto: true), .keep)
+    XCTAssertEqual(table.offlineKind(for: "let's play trivia", hasPhoto: false), .expire)
+  }
+
   func testTheKindIsKeptInTheQueueOnDisk() throws {
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("outbox-\(UUID().uuidString)")
     try Outbox(queue: OfflineQueue(folder: folder)).add(command("a", "let's play trivia", .expire), jpeg: nil)

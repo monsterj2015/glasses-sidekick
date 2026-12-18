@@ -146,7 +146,8 @@ No new features. What changed:
 - **Commands the PC didn't get (item 4).**
   - The PC's routing rules now say, per mode, what a command is worth once the PC can't be reached (`offline` in `GET /v1/router`).
     - **Kept** (they save something): notes, receipts, where-is, brain, spending, inventory, pet, plant, rules and forget. The phone says "Saved. I'll send it when the PC is back." and sends it when it can.
-    - **Live** (ask, games, live, compare, glance, translate, and anything no rule matches): the phone says "I can't reach your PC." and keeps trying for 60 seconds. After that it is never sent by itself. It stays in Recent as "Not sent" with a **Send** button, and is dropped, photo included, after 24 hours.
+    - **Kept too: any command with a photo**, whatever it says (Collan, 2026-12-18): the photo can't be taken again later.
+    - **Live** (ask, games, live, compare, glance, translate, and anything else no rule matches, when there is no photo): the phone says "I can't reach your PC." and keeps trying for 60 seconds. After that it is never sent by itself. It stays in Recent as "Not sent" with a **Send** button, and is dropped, photo included, after 24 hours.
   - Recent shows queued and not-sent commands again after the app restarts.
   - A 502, 503 or 504, like a refused connection, now reads "PC not reachable" on the phone and in the log, and the phone's own offline answers (time, weather) apply to it.
   - What you would have seen before: on Dec 17 two trivia commands given while the PC was off were both answered four minutes later, out of nowhere, when the PC came back.
@@ -623,7 +624,7 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 
 Build: CI run 50290646002 (`gh run download 50290646002 --name Sidekick-unsigned-ipa --dir builds`). Restart `sidekick serve` on the PC first (the backend changed).
 
-1. **Talking.** Hold the talk button and say "what's two plus two". You hear the answer. Then stop `sidekick serve` and ask it again: the phone says "I can't reach your PC." About a minute later the card in Recent reads "Not sent" and has a **Send** button. Now say "remember the spare key is in the blue bowl": the phone says "Saved. I'll send it when the PC is back." Start `sidekick serve` again: the note is sent by itself within half a minute and the question is not. Tap **Send** on the question: it is answered.
+1. **Talking.** Hold the talk button and say "what's two plus two". You hear the answer. Then stop `sidekick serve` and ask it again: the phone says "I can't reach your PC." About a minute later the card in Recent reads "Not sent" and has a **Send** button. Now say "remember the spare key is in the blue bowl": the phone says "Saved. I'll send it when the PC is back." Start `sidekick serve` again: the note is sent by itself within half a minute and the question is not. Tap **Send** on the question: it is answered. (A question asked with a photo, from the camera chip or the glasses, is kept and sent by itself instead: a photo can't be taken again.)
 2. **Pocket mode with the phone locked.** Photo from = Mock glasses, Settings > Controls: "Capture button and touchpad" and "Pocket mode" on. Lock the phone, and on the PC watch `sidekick logs --follow`. (With no real glasses there is no button to press while locked; this step only checks that locking does not end the session: the log keeps showing lines and no `session_state stopped`.) Unlock: Status shows the pocket card with its times.
 3. **Camera on.** Settings > Controls > "Camera on (for hand signs)" on. On Home tap the camera chip: the screen says the camera is on. Tap Send to take a photo meanwhile: the screen stays responsive while it is sent, and the camera stays on. Tap Off.
 4. **The glasses check.** Status > Run the glasses check. At "Turn on glasses buttons?" tap **Skip** while the question is still being spoken: the tap counts at once. Let the next question run out by itself (20 seconds): the check goes on. Tap **Hey Meta** when its card shows.
@@ -926,7 +927,7 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 ## Decisions
 
 - 2026-12-18, Round A.3. Approved by Collan: the plan, with a command that expires still shown in Recent as "not sent", with a Send button; and my three defaults:
-  - A command the phone can't sort counts as needing a live answer.
+  - A command the phone can't sort counts as needing a live answer. Changed the same day by Collan: a command with a photo is always kept, whatever it says.
   - CI keeps each build's symbol files; no tool to read them this round.
   - The 5x run is started by hand only.
 - 2026-12-18, Round A.3. Mine:

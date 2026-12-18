@@ -727,7 +727,7 @@ final class AppModel: ObservableObject {
   ) async {
     guard outbox.begin(command.id) else { return }
     defer { outbox.end(command.id) }
-    let command = withOfflineKind(command)
+    let command = withOfflineKind(command, hasPhoto: jpeg != nil)
     guard let client else {
       hold(command, jpeg: jpeg, why: "The backend isn't set up yet.", byHand: byHand)
       return
@@ -1066,10 +1066,10 @@ final class AppModel: ObservableObject {
   /// The command with what to do while the PC can't be reached. Decided once, when it is first
   /// sent; one read back from the queue keeps what it was queued with. Before any rules have
   /// come from the PC, everything is kept.
-  private func withOfflineKind(_ command: PendingCommand) -> PendingCommand {
+  private func withOfflineKind(_ command: PendingCommand, hasPhoto: Bool) -> PendingCommand {
     guard command.offline == nil, !outbox.contains(command.id) else { return command }
     var kinded = command
-    kinded.offline = photoRules?.offlineKind(for: command.transcript) ?? .keep
+    kinded.offline = photoRules?.offlineKind(for: command.transcript, hasPhoto: hasPhoto) ?? .keep
     return kinded
   }
 
