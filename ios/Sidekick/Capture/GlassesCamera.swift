@@ -399,7 +399,7 @@ final class GlassesCamera: ObservableObject {
     do {
       return try await photoOnce()
     } catch {
-      guard stopError != nil, !restartUsed, !pausedOnGlasses else { throw error }
+      guard let first = stopError, !restartUsed, !pausedOnGlasses else { throw error }
       restartUsed = true
       do {
         try await restartStream()
@@ -407,7 +407,7 @@ final class GlassesCamera: ObservableObject {
         lastPhotoPath = "stream"
         return data
       } catch {
-        let why = gaveUpText(error)
+        let why = Self.gaveUpText(error, startTimedOut: first == .timeout)
         streamStopReason = why
         throw CaptureError.failed(why)
       }
@@ -446,7 +446,7 @@ final class GlassesCamera: ObservableObject {
   private func restartOpenStream() {
     guard !pausedOnGlasses, !isRestartingStream else { return }
     guard !restartUsed else {
-      let why = gaveUpText(nil)
+      let why = Self.gaveUpText(nil, startTimedOut: false)
       streamStopReason = why
       lastError = why
       Log.error("dat", "stream_gave_up", why)
@@ -454,6 +454,7 @@ final class GlassesCamera: ObservableObject {
     }
     restartUsed = true
     isRestartingStream = true
+    let startTimedOut = stopError == .timeout
     Task { [weak self] in
       guard let self else { return }
       do {
@@ -461,7 +462,7 @@ final class GlassesCamera: ObservableObject {
         // "Camera on" may have ended while the stream was coming back.
         if !self.keepStreamOpen, !self.capturing { self.stopStream() }
       } catch {
-        let why = self.gaveUpText(error)
+        let why = GlassesCamera.gaveUpText(error, startTimedOut: startTimedOut)
         self.streamStopReason = why
         self.lastError = why
         Log.error("dat", "stream_gave_up", why)
@@ -470,14 +471,16 @@ final class GlassesCamera: ObservableObject {
     }
   }
 
-  /// Plain words for a stream that stopped again after its one restart.
-  private func gaveUpText(_ error: Error?) -> String {
-    if let error {
-      let why = error.localizedDescription
-      if why != DATText.stream(.videoStreamingError), why != DATText.stream(.audioStreamingError) {
-        // The restart failed for a reason of its own, such as the glasses being taken off.
-        return "The glasses stopped the camera and it didn't start again. \(why)"
-      }
+  /// Plain words for a stream that failed again after its one restart. A start that timed out
+  /// never had the camera running, so the wearer doesn't hear that the glasses "stopped" it.
+  nonisolated static func gaveUpText(_ error: Error?, startTimedOut: Bool) -> String {
+    let why = error?.localizedDescription
+    if startTimedOut {
+      return "The glasses camera didn't start. \(why ?? DATText.stream(.timeout))"
+    }
+    if let why, why != DATText.stream(.videoStreamingError), why != DATText.stream(.audioStreamingError) {
+      // The restart failed for a reason of its own, such as the glasses being taken off.
+      return "The glasses stopped the camera and it didn't start again. \(why)"
     }
     return "The glasses stopped the camera twice, so Sidekick left it off. "
       + "Try again in a moment; if it keeps happening, restart the glasses."

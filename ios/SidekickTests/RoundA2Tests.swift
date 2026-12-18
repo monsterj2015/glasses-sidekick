@@ -171,4 +171,30 @@ final class RoundA2Tests: XCTestCase {
     XCTAssertTrue(CheckStep.mockInputs(for: "photo").isEmpty)
     XCTAssertEqual(CheckStep.all.last?.id, "hey_meta")
   }
+
+  // MARK: - What the wearer hears when the camera gives up
+
+  private func failure(_ text: String) -> NSError {
+    NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
+  }
+
+  func testAStartThatTimedOutTwiceSaysTheCameraDidNotStart() {
+    XCTAssertEqual(
+      GlassesCamera.gaveUpText(failure("The glasses took too long to answer."), startTimedOut: true),
+      "The glasses camera didn't start. The glasses took too long to answer.")
+    XCTAssertEqual(
+      GlassesCamera.gaveUpText(nil, startTimedOut: true),
+      "The glasses camera didn't start. The glasses took too long to answer.")
+  }
+
+  func testACameraThatStoppedAndDidNotComeBackSaysWhy() {
+    XCTAssertEqual(
+      GlassesCamera.gaveUpText(failure("The glasses were folded."), startTimedOut: false),
+      "The glasses stopped the camera and it didn't start again. The glasses were folded.")
+  }
+
+  func testACameraStoppedTwiceIsLeftOff() {
+    XCTAssertTrue(
+      GlassesCamera.gaveUpText(nil, startTimedOut: false).hasPrefix("The glasses stopped the camera twice"))
+  }
 }
