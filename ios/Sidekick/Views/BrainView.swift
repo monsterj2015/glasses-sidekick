@@ -200,7 +200,7 @@ struct BrainView: View {
   @ViewBuilder private var content: some View {
     if store.timeline == nil {
       if store.loading || store.error == nil {
-        ProgressView().tint(Theme.Palette.text3).frame(maxWidth: .infinity, minHeight: 160)
+        Spinner().tint(Theme.Palette.text3).frame(maxWidth: .infinity, minHeight: 160)
       } else {
         Banner(
           symbol: "exclamationmark.triangle", tint: Theme.Palette.bad, message: store.error ?? "",
@@ -541,7 +541,7 @@ struct BrainDetail: View {
               Text("Couldn\u{2019}t load the photo right now.")
                 .font(.footnote).foregroundStyle(Theme.Palette.text3)
             } else {
-              ProgressView().frame(maxWidth: .infinity, minHeight: 120)
+              Spinner().frame(maxWidth: .infinity, minHeight: 120)
             }
           }
           Text(item.headline).font(.title3.weight(.semibold)).foregroundStyle(Theme.Palette.text)

@@ -86,7 +86,7 @@ struct BackendFields: View {
         }
       } label: {
         HStack(spacing: 8) {
-          if saving { ProgressView().tint(Theme.Palette.text3) }
+          if saving { Spinner().tint(Theme.Palette.text3) }
           Text(saving ? "Checking" : "Save and test").font(.system(.body, weight: .bold))
         }
         .foregroundStyle(ready ? Theme.Palette.accentInk : Theme.Palette.text3)

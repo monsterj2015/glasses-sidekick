@@ -13,8 +13,8 @@ import Foundation
   /// Resolved when the controls for the switches that are on are connected.
   let controlsReady = Pending<Bool>()
 
-  /// True while a step waits for an input.
-  var waitingForInput: Bool { inputMatches != nil }
+  /// True while a step waits for an input (its matcher is set and the wait is on).
+  var waitingForInput: Bool { inputMatches != nil && heard.isWaiting }
 
   /// Offers `input` to the waiting step. True when the step takes it, so the caller does not
   /// act on it. False when no step waits or the input is not the one waited for.

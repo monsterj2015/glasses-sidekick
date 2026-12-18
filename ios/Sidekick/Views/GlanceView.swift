@@ -193,7 +193,7 @@ struct GlanceView: View {
         }
       }
       .buttonStyle(.plain)
-      if model.busy { ProgressView().tint(Theme.Palette.text3) }
+      if model.busy { Spinner().tint(Theme.Palette.text3) }
       Spacer(minLength: 0)
     }
   }

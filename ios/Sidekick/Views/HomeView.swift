@@ -542,7 +542,7 @@ struct ReplyCard: View {
               .foregroundStyle(Theme.Palette.ok)
           }
           switch item.state {
-          case .working: ProgressView().controlSize(.small)
+          case .working: Spinner().controlSize(.small)
           case .queued:
             Label("Waiting", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.warn)
           case .failed:

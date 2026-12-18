@@ -355,13 +355,13 @@ final class GlassesCheck: ObservableObject {
       await model.armControls()
       await askFor(id, model)
       let input = await model.checkWaitForInput(inputSeconds) { $0.hasPrefix("capture") }
-      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No capture press in 15 s")
+      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No capture press in \(Int(inputSeconds)) s")
 
     case "touchpad":
       guard await ensure(.inputs, model) else { return (.skipped, "Glasses buttons left off") }
       await askFor(id, model)
       let input = await model.checkWaitForInput(inputSeconds) { $0 == "touch_double" || $0.hasPrefix("swipe") }
-      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No double tap or swipe in 15 s")
+      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No double tap or swipe in \(Int(inputSeconds)) s")
 
     case "motion":
       guard await ensure(.head, model) else { return (.skipped, "Head gestures left off") }
