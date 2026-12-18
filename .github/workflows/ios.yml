@@ -431,6 +431,7 @@ jobs:
           xcodebuild test-without-building \
             -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
+            -resultBundlePath "$RUNNER_TEMP/results.xcresult" \
             $TESTS \
             -retry-tests-on-failure -test-iterations 2 \
             -parallel-testing-enabled NO \
@@ -446,6 +447,15 @@ jobs:
           python -m sidekick logs --lines 5000 > "$RUNNER_TEMP/app-logs.txt" || true
           tail -n 150 "$RUNNER_TEMP/app-logs.txt" || true
 
+      # The screenshots XCTest took at each failure, as PNG files: the log can't show the screen.
+      - name: Export the failure screenshots
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/screenshots"
+          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/results.xcresult" \
+            --output-path "$RUNNER_TEMP/screenshots" --only-failures || true
+          ls "$RUNNER_TEMP/screenshots" | head -n 20 || true
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -455,6 +465,7 @@ jobs:
             ${{ runner.temp }}/xcodebuild-test.log
             ${{ runner.temp }}/app-logs.txt
             ${{ runner.temp }}/backend.log
+            ${{ runner.temp }}/screenshots
           retention-days: 3
 
   # The release-channel variant: started by hand only (gh workflow run ios.yml -f release_channel=true).
