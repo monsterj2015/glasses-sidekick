@@ -1,35 +1,72 @@
 name: ios
 
 # Builds the Sidekick iPhone app: an UNSIGNED .ipa for Sideloadly, plus unit tests and
-# MockDeviceKit UI tests on a simulator. There is no Mac in this project; this is the only
+# MockDeviceKit UI tests on simulators. There is no Mac in this project; this is the only
 # place the app is compiled.
+#
+# Jobs:
+#   build              the .ipa files (uploaded after about 3 minutes; the run summary says how
+#                      to download them, so there is no need to wait for the tests)
+#   build-for-testing  one simulator build of the app and both test bundles, handed on as an artifact
+#   tests              a matrix: the unit tests and three UI test shards, each on its own runner
+#   release            only when started by hand with release_channel: a build that carries
+#                      the Meta app ID and client token from repository secrets
 
 on:
   push:
     branches: [main]
     paths:
       - "ios/**"
-      - "backend/**"
       - ".github/workflows/ios.yml"
+      - "scripts/ci_simulator.py"
+      - "scripts/make_icon.py"
+      # Only the backend files the app and the UI tests talk to: the API, how the server
+      # starts (serve --fake, logs), and the command handler whose reply fields the phone
+      # reads. Other backend changes are covered by backend.yml.
+      - "backend/pyproject.toml"
+      - "backend/sidekick/__main__.py"
+      - "backend/sidekick/config.py"
+      - "backend/sidekick/pipeline.py"
+      - "backend/sidekick/app.py"
+      - "backend/sidekick/controls.py"
+      - "backend/sidekick/phone_views.py"
+      - "backend/sidekick/phone_copy.py"
+      - "backend/sidekick/router.py"
+      - "backend/sidekick/speech_stream.py"
+      - "backend/sidekick/timing.py"
+      - "backend/sidekick/fake_claude.py"
+      - "backend/sidekick/tuning.py"
   workflow_dispatch:
+    inputs:
+      release_channel:
+        description: "Build only the release-channel .ipa (Meta app ID and client token from secrets)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: ios-${{ github.ref }}
+  # A release-channel run never cancels an ordinary run on the same branch, or the reverse.
+  group: ios-${{ github.ref }}-${{ inputs.release_channel && 'release' || 'dev' }}
   cancel-in-progress: true
 
 env:
   # The DAT iOS SDK needs Xcode 26.4+; the macos-26 image ships 26.4.1, 26.5 and 26.6.
+  # Keep the two lines in step: the version is part of every cache key.
   XCODE_APP: /Applications/Xcode_26.4.app
+  XCODE_VERSION: "26.4"
   DAT_REPO: meta/meta-wearables-dat-ios
   # The "Release 1.2.0" commit on Meta's main branch (version tags hold only the binary package).
   DAT_REF: 0b53e63aa8f2d45127d1887e8a425dd5236e3bf5
+  # The release channel's universal link (GitHub Pages, docs/meta/). Info.plist reads it as
+  # $(SIDEKICK_APP_LINK); project.yml defaults it to sidekick:// for every other build.
+  RELEASE_APP_LINK: https://monsterj2015.github.io/glasses-sidekick/meta/
 
 jobs:
   build:
     name: Unsigned .ipa
+    if: ${{ !inputs.release_channel }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -41,6 +78,30 @@ jobs:
           xcodebuild -version
           swift --version
 
+      # Swift packages (Meta's SDK is a binary package: the download is most of the work).
+      # Shared by every job; the package versions are pinned in project.yml.
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/spm
+          key: spm-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', '**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-
+
+      # Only the precompiled SDK and package modules, not the whole DerivedData: a fresh
+      # checkout gives every source file a new date, so cached object files would be rebuilt
+      # anyway, while these modules are keyed by content and depend only on Xcode and the SDK.
+      - name: Cache precompiled modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/dd/ModuleCache.noindex
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+          key: dd-${{ github.job }}-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', '**/Package.resolved') }}
+          restore-keys: |
+            dd-${{ github.job }}-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-
+
       - name: Generate the Xcode project
         run: |
           # The app icon is drawn by a script, so no image is committed.
@@ -49,12 +110,9 @@ jobs:
           which xcodegen || brew install xcodegen
           cd ios && xcodegen generate
 
+      # The Developer Mode build: no Meta app ID, client token or team ID. Those reach only
+      # the release job below.
       - name: Build (Debug, no code signing)
-        env:
-          # All three are optional. Developer Mode needs no credentials, so empty is fine.
-          META_APP_ID: ${{ secrets.META_APP_ID }}
-          CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -o pipefail
           xcodebuild build \
@@ -63,9 +121,9 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/dd" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            META_APP_ID="$META_APP_ID" CLIENT_TOKEN="$CLIENT_TOKEN" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
             2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" | xcbeautify --renderer github-actions
 
       - name: Package the .ipa
@@ -75,6 +133,13 @@ jobs:
           echo "Bundle ID: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")"
           echo "Build:     $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")"
           echo "Min iOS:   $(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist")"
+          # The Developer Mode build calls back on sidekick:// (project.yml's SIDEKICK_APP_LINK).
+          LINK=$(/usr/libexec/PlistBuddy -c 'Print :MWDAT:AppLinkURLScheme' "$APP/Info.plist")
+          echo "App link:  $LINK"
+          if [ "$LINK" != "sidekick://" ]; then
+            echo "::error::MWDAT AppLinkURLScheme is '$LINK', expected sidekick://"
+            exit 1
+          fi
           # An .ipa is a zip with the .app inside a Payload folder.
           mkdir -p "$RUNNER_TEMP/ipa/Payload"
           cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
@@ -125,6 +190,7 @@ jobs:
           ls -lh "$GITHUB_WORKSPACE/Sidekick-entitled.ipa"
 
       - name: Upload the .ipa
+        id: upload-ipa
         uses: actions/upload-artifact@v7
         with:
           name: Sidekick-unsigned-ipa
@@ -135,6 +201,23 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
+      # Shown on the run page as soon as this job ends, while the tests are still running.
+      - name: Say how to download the .ipa
+        env:
+          ARTIFACT_URL: ${{ steps.upload-ipa.outputs.artifact-url }}
+        run: |
+          {
+            echo "### The .ipa is ready (run ${{ github.run_id }}, build ${{ github.run_number }})"
+            echo
+            echo "The tests are still running; this does not wait for them."
+            echo
+            echo '```'
+            echo "gh run download ${{ github.run_id }} --name Sidekick-unsigned-ipa --dir builds"
+            echo '```'
+            echo
+            echo "Or from the browser: $ARTIFACT_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload the build log on failure
         if: failure()
         uses: actions/upload-artifact@v7
@@ -143,12 +226,11 @@ jobs:
           path: ${{ runner.temp }}/xcodebuild.log
           retention-days: 3
 
-  test:
-    name: Tests (simulator)
+  build-for-testing:
+    name: Build for testing (simulator)
+    if: ${{ !inputs.release_channel }}
     runs-on: macos-26
-    timeout-minutes: 40
-    env:
-      SIDEKICK_BEARER_TOKEN: ci-token # not a secret: it guards a throwaway server on this runner
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -160,16 +242,151 @@ jobs:
           path: dat
           sparse-checkout: samples/CameraAccess/CameraAccess/TestResources
 
-      - name: Select Xcode and generate the project
+      - name: Every UI test class has a shard
+        run: |
+          # The shards below list classes by name. A new UI test class must be added to one,
+          # or it would silently never run. (New tests in SidekickUITests land in shard 3.)
+          KNOWN="GlassesUITests RoundAUITests SidekickUITests"
+          for class in $(grep -hoE '^(final )?class [A-Za-z0-9_]+' ios/SidekickUITests/*.swift | awk '{print $NF}'); do
+            case " $KNOWN " in
+              *" $class "*) ;;
+              *) echo "::error::UI test class $class is in no shard; add it to the matrix in ios.yml"; exit 1 ;;
+            esac
+          done
+
+      - name: Select Xcode
         run: |
           sudo xcode-select -s "$XCODE_APP"
-          # The mock stream needs an HEVC clip. Meta's is copied in at build time, not committed.
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/spm
+          key: spm-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', '**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-
+
+      - name: Cache precompiled modules
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/dd/ModuleCache.noindex
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+          key: dd-${{ github.job }}-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', '**/Package.resolved') }}
+          restore-keys: |
+            dd-${{ github.job }}-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-
+
+      - name: Generate the project
+        run: |
+          # The mock stream needs an HEVC clip. Meta's is bundled into the app at build time,
+          # not committed, so only this build needs it.
           cp dat/samples/CameraAccess/CameraAccess/TestResources/plant.mp4 ios/Sidekick/Resources/
           # The app icon is drawn by a script, so no image is committed.
           python3 -m venv "$RUNNER_TEMP/icon" && "$RUNNER_TEMP/icon/bin/pip" install -q pillow
           "$RUNNER_TEMP/icon/bin/python" scripts/make_icon.py ios/Sidekick/Assets.xcassets/AppIcon.appiconset/icon-1024.png
           which xcodegen || brew install xcodegen
           cd ios && xcodegen generate
+
+      - name: Build the app and both test bundles
+        run: |
+          set -o pipefail
+          # The same simulator the shards test on, so only its architecture is built.
+          # Code signing stays on: simulator builds sign ad hoc, and with it off the app
+          # crashed at launch.
+          UDID=$(python3 scripts/ci_simulator.py)
+          xcodebuild build-for-testing \
+            -project ios/Sidekick.xcodeproj \
+            -scheme Sidekick \
+            -destination "platform=iOS Simulator,id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            2>&1 | tee "$RUNNER_TEMP/xcodebuild-build.log" | xcbeautify --renderer github-actions
+
+      - name: Pack the built products
+        run: |
+          cd "$RUNNER_TEMP/dd/Build"
+          ls Products/*.xctestrun
+          # A tarball keeps the executables' permissions, which an artifact upload would drop.
+          tar --exclude '*.dSYM' -czf "$RUNNER_TEMP/products.tar.gz" Products
+          ls -lh "$RUNNER_TEMP/products.tar.gz"
+
+      - name: Upload the built products
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/products.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload the build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: xcodebuild-test-build-log
+          path: ${{ runner.temp }}/xcodebuild-build.log
+          retention-days: 3
+
+  tests:
+    name: Tests (${{ matrix.shard }})
+    needs: build-for-testing
+    runs-on: macos-26
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Balanced on run 50212623605 (seconds per test): RoundAUITests 172 s for 4 tests and
+        # growing (the Hey Meta step and the switches-restored test); GlassesUITests 167 s;
+        # SidekickUITests 499 s, of which the pause test is 113 s and the background test 48 s.
+        # Every test gets its own -only-testing/-skip-testing flag here; new tests in
+        # SidekickUITests fall into ui-3 by themselves.
+        include:
+          - shard: unit
+            tests: >-
+              -only-testing:SidekickTests
+          - shard: ui-1
+            tests: >-
+              -only-testing:SidekickUITests/RoundAUITests
+          - shard: ui-2
+            tests: >-
+              -only-testing:SidekickUITests/GlassesUITests
+              -only-testing:SidekickUITests/SidekickUITests/testASessionPausedOnTheGlassesStaysPausedUntilTheWearerResumesIt
+              -only-testing:SidekickUITests/SidekickUITests/testACommandIsFinishedWhileTheAppIsInTheBackground
+          - shard: ui-3
+            tests: >-
+              -only-testing:SidekickUITests/SidekickUITests
+              -skip-testing:SidekickUITests/SidekickUITests/testASessionPausedOnTheGlassesStaysPausedUntilTheWearerResumesIt
+              -skip-testing:SidekickUITests/SidekickUITests/testACommandIsFinishedWhileTheAppIsInTheBackground
+    env:
+      SIDEKICK_BEARER_TOKEN: ci-token # not a secret: it guards a throwaway server on this runner
+      TESTS: ${{ matrix.tests }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Booting takes about two minutes, so it starts first and runs while the rest is set up.
+      - name: Select Xcode and start booting an iOS 26.4 simulator
+        run: |
+          sudo xcode-select -s "$XCODE_APP"
+          # The simulator runtime must match the selected Xcode.
+          UDID=$(python3 scripts/ci_simulator.py)
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID"
+
+      - name: Download the built products
+        uses: actions/download-artifact@v8
+        with:
+          name: test-products
+          path: ${{ runner.temp }}
+
+      - name: Unpack the built products
+        run: |
+          mkdir -p "$RUNNER_TEMP/dd/Build"
+          tar -xzf "$RUNNER_TEMP/products.tar.gz" -C "$RUNNER_TEMP/dd/Build"
+          XCTESTRUN=$(ls "$RUNNER_TEMP"/dd/Build/Products/*.xctestrun | head -n 1)
+          test -f "$XCTESTRUN"
+          echo "XCTESTRUN=$XCTESTRUN" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v7
         with:
@@ -189,33 +406,18 @@ jobs:
           done
           curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status
 
-      - name: Pick and boot an iOS 26.4 simulator
-        run: |
-          # The simulator runtime must match the selected Xcode.
-          UDID=$(xcrun simctl list devices available -j | python3 -c "
-          import json, sys
-          devices = json.load(sys.stdin)['devices']
-          for runtime, items in devices.items():
-              if 'iOS-26-4' in runtime:
-                  for d in items:
-                      if d['name'] == 'iPhone 17':
-                          print(d['udid']); sys.exit(0)
-          sys.exit('no iPhone 17 on an iOS 26.4 runtime')
-          ")
-          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-          xcrun simctl boot "$UDID"
-          xcrun simctl bootstatus "$UDID" -b
+      - name: Wait for the simulator
+        run: xcrun simctl bootstatus "$SIM_UDID" -b
 
-      - name: Unit and UI tests
+      - name: Run the tests
         run: |
           set -o pipefail
-          # Code signing stays on: simulator builds sign ad hoc, and with it off the app crashed
-          # at launch. Parallel testing is off: simulator clones stalled on the hosted runner.
-          xcodebuild test \
-            -project ios/Sidekick.xcodeproj \
-            -scheme Sidekick \
+          # Parallel testing is off: simulator clones stalled on the hosted runner.
+          # $TESTS is left unquoted on purpose: it holds several flags.
+          xcodebuild test-without-building \
+            -xctestrun "$XCTESTRUN" \
             -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
+            $TESTS \
             -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 180 \
@@ -233,9 +435,134 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: test-logs
+          name: test-logs-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/xcodebuild-test.log
             ${{ runner.temp }}/app-logs.txt
             ${{ runner.temp }}/backend.log
           retention-days: 3
+
+  # The release-channel variant: started by hand only (gh workflow run ios.yml -f release_channel=true).
+  # It carries the Meta app ID and client token from repository secrets and the HTTPS universal
+  # link, so Meta's release channel can find the app. Nothing else runs in such a run. The
+  # .ipa is kept for one day only: artifacts in a public repo can be downloaded by any
+  # signed-in GitHub user.
+  release:
+    name: Release-channel .ipa
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.release_channel }}
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the secrets are set
+        env:
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          missing=""
+          [ -n "$META_APP_ID" ] || missing="$missing META_APP_ID"
+          [ -n "$CLIENT_TOKEN" ] || missing="$missing CLIENT_TOKEN"
+          # Attestation matches the Team ID, so the release build needs it too.
+          [ -n "$APPLE_TEAM_ID" ] || missing="$missing APPLE_TEAM_ID"
+          if [ -n "$missing" ]; then
+            echo "::error::The release channel needs these repository secrets, which are empty:$missing. Set them with: gh secret set <NAME>"
+            exit 1
+          fi
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "$XCODE_APP"
+          xcodebuild -version
+
+      - name: Cache Swift packages
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/spm
+          key: spm-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-${{ hashFiles('ios/project.yml', '**/Package.resolved') }}
+          restore-keys: |
+            spm-${{ runner.os }}-xcode${{ env.XCODE_VERSION }}-
+
+      - name: Generate the Xcode project
+        run: |
+          python3 -m venv "$RUNNER_TEMP/icon" && "$RUNNER_TEMP/icon/bin/pip" install -q pillow
+          "$RUNNER_TEMP/icon/bin/python" scripts/make_icon.py ios/Sidekick/Assets.xcassets/AppIcon.appiconset/icon-1024.png
+          which xcodegen || brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Build (Debug, no code signing, release channel)
+        env:
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          CLIENT_TOKEN: ${{ secrets.CLIENT_TOKEN }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          # The secrets go in through an .xcconfig file rather than the command line, the file
+          # stays on this runner and is never uploaded, and the raw log is not kept (only
+          # xcbeautify's summary is shown, where GitHub masks secret values anyway).
+          XCCONFIG="$RUNNER_TEMP/release.xcconfig"
+          umask 077
+          {
+            echo "META_APP_ID = $META_APP_ID"
+            echo "CLIENT_TOKEN = $CLIENT_TOKEN"
+            echo "DEVELOPMENT_TEAM = $APPLE_TEAM_ID"
+          } > "$XCCONFIG"
+          # The link is not secret, and stays on the command line: .xcconfig files read // as
+          # the start of a comment.
+          xcodebuild build \
+            -project ios/Sidekick.xcodeproj \
+            -scheme Sidekick \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" \
+            -xcconfig "$XCCONFIG" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            SIDEKICK_APP_LINK="$RELEASE_APP_LINK" \
+            2>&1 | xcbeautify --renderer github-actions
+          rm -f "$XCCONFIG"
+
+      - name: Check and package the release .ipa
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphoneos/Sidekick.app"
+          PLIST="$APP/Info.plist"
+          test -d "$APP"
+          echo "Bundle ID: $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$PLIST")"
+          echo "Build:     $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
+          LINK=$(/usr/libexec/PlistBuddy -c 'Print :MWDAT:AppLinkURLScheme' "$PLIST")
+          echo "App link:  $LINK"
+          if [ "$LINK" != "$RELEASE_APP_LINK" ]; then
+            echo "::error::MWDAT AppLinkURLScheme is '$LINK', expected $RELEASE_APP_LINK (Info.plist must read \$(SIDEKICK_APP_LINK))"
+            exit 1
+          fi
+          # Present, without printing them.
+          for key in MetaAppID ClientToken TeamID; do
+            value=$(/usr/libexec/PlistBuddy -c "Print :MWDAT:$key" "$PLIST")
+            if [ -z "$value" ]; then echo "::error::MWDAT $key is empty in the built app"; exit 1; fi
+            echo "MWDAT $key: set"
+          done
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$APP" "$RUNNER_TEMP/ipa/Payload/"
+          (cd "$RUNNER_TEMP/ipa" && zip -qry "$GITHUB_WORKSPACE/Sidekick-release.ipa" Payload)
+          ls -lh "$GITHUB_WORKSPACE/Sidekick-release.ipa"
+
+      - name: Upload the release .ipa
+        id: upload-release
+        uses: actions/upload-artifact@v7
+        with:
+          name: Sidekick-release-ipa
+          path: Sidekick-release.ipa
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Say how to download the release .ipa
+        run: |
+          {
+            echo "### The release-channel .ipa is ready (run ${{ github.run_id }}); it is deleted after one day"
+            echo
+            echo '```'
+            echo "gh run download ${{ github.run_id }} --name Sidekick-release-ipa --dir builds"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
