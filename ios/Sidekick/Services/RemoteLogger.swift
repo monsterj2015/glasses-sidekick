@@ -62,6 +62,13 @@ final class RemoteLogger: ObservableObject {
   private static let keepRecent = 200
   private static let keepUnsent = 1000
 
+  /// Called once for each ERROR line that is logged; a repeat that is only counted does not
+  /// call it. App health counts the errors of the last 24 hours with it.
+  var onError: ((LogEntry) -> Void)?
+  /// Called with the lines the PC has just taken. Lines are held in memory only, so App
+  /// health keeps its own copy of a crash report until this says the PC has it.
+  var onSent: (([LogEntry]) -> Void)?
+
   func configure(_ client: BackendClient?) {
     self.client = client
     timer?.invalidate()
@@ -82,6 +89,7 @@ final class RemoteLogger: ObservableObject {
     guard gate.log else { return }
     repeated = entry
     keep(entry)
+    if level == "error" { onError?(entry) }
   }
 
   /// One line for the repeats of the line before: the same line, with how many more times.
@@ -137,6 +145,7 @@ final class RemoteLogger: ObservableObject {
       try await client.sendLogs(batch)
       // By value, not by position: a forget may have removed lines while this was being sent.
       unsent.removeAll { batch.contains($0) }
+      onSent?(batch)
     } catch {
       // Keep them for the next try. Not logged, or a dead backend would log about itself forever.
     }

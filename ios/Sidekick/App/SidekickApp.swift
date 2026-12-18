@@ -7,6 +7,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   func application(
     _ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    // Before the model, so that errors from its start are counted, and a crash report from
+    // the last run is in the log before the first upload.
+    AppHealth.shared.start()
     // Creating the model starts pocket mode again if its switch is on.
     _ = AppModel.shared
     return true

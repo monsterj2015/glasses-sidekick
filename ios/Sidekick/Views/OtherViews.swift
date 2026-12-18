@@ -303,6 +303,7 @@ struct StatusView: View {
         StatRow(label: "Team ID", value: SigningInfo.teamID() ?? "No profile (simulator)", id: "status_team_id")
         StatRow(label: "Variant", value: SigningInfo.isReleaseVariant ? "Release channel" : "Developer Mode", id: "status_variant")
         StatRow(label: "Tuning", value: model.tuningText, id: "status_tuning")
+        AppHealthRow(health: AppHealth.shared)
         if let left, left > 0, left <= 2 {
           // From two days left: the steps, so they are at hand. A notification comes too, at
           // 9 AM the day before.

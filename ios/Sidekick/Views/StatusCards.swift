@@ -142,6 +142,28 @@ struct GlassesCheckCard: View {
   }
 }
 
+/// Status: crashes, hangs and errors in the last 24 hours, counted on the phone. The
+/// reports themselves are in the PC's log, as `health` lines.
+struct AppHealthRow: View {
+  @ObservedObject var health: AppHealth
+
+  var body: some View {
+    // The 24 hours slide, so the counts are worked out again every minute while this shows.
+    TimelineView(.everyMinute) { context in
+      let counts = health.counts(now: context.date)
+      VStack(alignment: .leading, spacing: 0) {
+        StatRow(label: "App health", value: counts.line, id: "app_health_row")
+        if let latest = counts.latest {
+          Text("Last crash or hang: \(latest.formatted(date: .abbreviated, time: .shortened)). Its report is in your PC's log.")
+            .font(.footnote).foregroundStyle(Theme.Palette.text3)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("app_health_latest")
+        }
+      }
+    }
+  }
+}
+
 /// Status: listening, what it holds, and how fast the wake word is answered.
 struct ListeningCard: View {
   @EnvironmentObject private var model: AppModel
