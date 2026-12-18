@@ -334,7 +334,7 @@ jobs:
     name: Tests (${{ matrix.shard }})
     needs: build-for-testing
     runs-on: macos-26
-    # A failed test runs twice, so a few real failures in one shard take a while.
+    # Failed tests are run once more at the end, so a few real failures in one shard take a while.
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -415,6 +415,12 @@ jobs:
           done
           curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status \
             || { tail -n 40 "$RUNNER_TEMP/backend.log"; exit 1; }
+          # Camera on stops by itself once 30 s have passed since it started or since the last
+          # hand sign, as soon as no command is running. On a slow runner the camera test tapped
+          # Off 72 s after camera on started, just after it had stopped (run 50244104273), so the
+          # tests get the longest time the backend allows, 120 s.
+          curl -sf -X PUT -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" -H "Content-Type: application/json" \
+            -d '{"camera_seconds": 120}' http://127.0.0.1:8787/v1/controls > /dev/null
 
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "$SIM_UDID" -b
@@ -423,23 +429,54 @@ jobs:
         run: |
           set -o pipefail
           # Parallel testing is off: simulator clones stalled on the hosted runner.
+          # The time allowance sits well above any single wait in a test (the longest is 180 s)
+          # and only catches a hang: on a slow runner one app launch took 109 s (run 50227569584).
+          # $1 names the result bundle and the log; the rest says which tests to run.
+          run_tests() {
+            name="$1"; shift
+            xcodebuild test-without-building \
+              -xctestrun "$XCTESTRUN" \
+              -destination "platform=iOS Simulator,id=$SIM_UDID" \
+              -resultBundlePath "$RUNNER_TEMP/$name.xcresult" \
+              "$@" \
+              -parallel-testing-enabled NO \
+              -test-timeouts-enabled YES \
+              -default-test-execution-time-allowance 420 \
+              -maximum-test-execution-time-allowance 600 \
+              2>&1 | tee "$RUNNER_TEMP/xcodebuild-$name.log" | xcbeautify --renderer github-actions
+          }
           # $TESTS is left unquoted on purpose: it holds several flags.
-          # A failed test is run once more in place before the job fails ("Iteration 2 of 2" in
-          # the log); the UI tests keep going after a failure so that the runner survives it.
-          # A test stopped for running past its time allowance is not run again, so the
-          # allowance sits well above any single wait in a test (the longest is 180 s) and only
-          # catches a hang: on a slow runner one app launch took 109 s (run 50227569584).
-          xcodebuild test-without-building \
-            -xctestrun "$XCTESTRUN" \
-            -destination "platform=iOS Simulator,id=$SIM_UDID" \
-            -resultBundlePath "$RUNNER_TEMP/results.xcresult" \
-            $TESTS \
-            -retry-tests-on-failure -test-iterations 2 \
-            -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 420 \
-            -maximum-test-execution-time-allowance 600 \
-            2>&1 | tee "$RUNNER_TEMP/xcodebuild-test.log" | xcbeautify --renderer github-actions
+          run_tests test $TESTS && exit 0
+          # xcodebuild's own retry (-retry-tests-on-failure) never ran here: a failure in these
+          # async UI tests restarted the test runner, and the restart dropped the retry (runs
+          # 50238764571 and 50244104273; Apple's known issue 108565878). So the failed tests run
+          # once more by themselves, and the job fails only if one fails again. These fail at
+          # once: a test that ran past its time allowance (a hang, and the log gives it no
+          # "failed" line), a failure the log doesn't name, and more than three failures.
+          log="$RUNNER_TEMP/xcodebuild-test.log"
+          if grep -q "exceeded execution time allowance" "$log"; then
+            echo "A test ran past its time allowance, so nothing is run again."
+            exit 1
+          fi
+          failed=$( {
+            sed -nE "s/^Test Case '-\[([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\]' failed .*/\1\/\2\/\3/p" "$log"
+            sed -nE "s/.*error: -\[([A-Za-z0-9_]+)\.([A-Za-z0-9_]+) ([A-Za-z0-9_]+)\].*/\1\/\2\/\3/p" "$log"
+          } | sort -u)
+          count=$(printf '%s\n' "$failed" | grep -c . || true)
+          if [ "$count" -eq 0 ]; then
+            echo "The tests failed, but the log names no failed test, so nothing is run again."
+            exit 1
+          fi
+          if [ "$count" -gt 3 ]; then
+            echo "$count tests failed, more than a slow runner explains, so nothing is run again."
+            exit 1
+          fi
+          echo "Running again: $failed"
+          only=""
+          for one in $failed; do only="$only -only-testing:$one"; done
+          # $only is left unquoted on purpose too.
+          run_tests retry $only
+          echo "::warning title=Passed on a second try::$(echo $failed)"
 
       - name: Collect the app's remote logs
         if: always()
@@ -450,14 +487,18 @@ jobs:
 
       # What each failed test attached: a screenshot of the screen at its end (the tests'
       # tearDown takes it), and the full text of a failure whose message was long. All of it:
-      # `--only-failures` may leave out the tearDown screenshot. The log alone can't show the screen.
+      # `--only-failures` may leave out the tearDown screenshot. Also when a test passed on its
+      # second try, to see what went wrong the first time. The log alone can't show the screen.
       - name: Export the failure attachments
-        if: failure()
+        if: always()
         run: |
-          mkdir -p "$RUNNER_TEMP/attachments"
-          xcrun xcresulttool export attachments --path "$RUNNER_TEMP/results.xcresult" \
-            --output-path "$RUNNER_TEMP/attachments" || true
-          ls "$RUNNER_TEMP/attachments" | head -n 20 || true
+          for name in test retry; do
+            [ -d "$RUNNER_TEMP/$name.xcresult" ] || continue
+            mkdir -p "$RUNNER_TEMP/attachments/$name"
+            xcrun xcresulttool export attachments --path "$RUNNER_TEMP/$name.xcresult" \
+              --output-path "$RUNNER_TEMP/attachments/$name" || true
+          done
+          ls -R "$RUNNER_TEMP/attachments" 2>/dev/null | head -n 30 || true
 
       - name: Upload logs
         if: always()
@@ -466,6 +507,7 @@ jobs:
           name: test-logs-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/xcodebuild-test.log
+            ${{ runner.temp }}/xcodebuild-retry.log
             ${{ runner.temp }}/app-logs.txt
             ${{ runner.temp }}/backend.log
             ${{ runner.temp }}/attachments

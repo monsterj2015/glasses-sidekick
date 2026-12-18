@@ -16,11 +16,10 @@ final class SidekickUITests: XCTestCase {
   private static let savedReply = "$10.41 at Corner Brew Cafe, dining. Saved."
 
   override func setUp() async throws {
-    // Keep going after a failure. In these async tests, stopping at the first failure ends
-    // XCTest's taps and then restarts the test runner, and the restart loses CI's retry of the
-    // test (runs 50233943642 and 50238764571). Apple calls it a known issue in Xcode 26 and
-    // gives this as a workaround: https://developer.apple.com/forums/thread/809989
-    // The first failure in the log is the one to read.
+    // Keep going after a failure, so a failed test shows all its errors; the first one in the
+    // log is the one to read. A failure still restarted the test runner in run 50244104273,
+    // which drops xcodebuild's own retry (a known issue in Xcode 26:
+    // https://developer.apple.com/forums/thread/809989), so CI runs failed tests again itself.
     continueAfterFailure = true
     addTeardownBlock { [portFilePath] in try? FileManager.default.removeItem(atPath: portFilePath) }
   }

@@ -12,11 +12,10 @@ final class RoundAUITests: XCTestCase {
   private var glasses: MockDeviceTestGlasses?
 
   override func setUp() async throws {
-    // Keep going after a failure. In these async tests, stopping at the first failure ends
-    // XCTest's taps and then restarts the test runner, and the restart loses CI's retry of the
-    // test (runs 50233943642 and 50238764571). Apple calls it a known issue in Xcode 26 and
-    // gives this as a workaround: https://developer.apple.com/forums/thread/809989
-    // The first failure in the log is the one to read.
+    // Keep going after a failure, so a failed test shows all its errors; the first one in the
+    // log is the one to read. A failure still restarted the test runner in run 50244104273,
+    // which drops xcodebuild's own retry (a known issue in Xcode 26:
+    // https://developer.apple.com/forums/thread/809989), so CI runs failed tests again itself.
     continueAfterFailure = true
     addTeardownBlock { [portFilePath] in try? FileManager.default.removeItem(atPath: portFilePath) }
   }
@@ -85,7 +84,7 @@ final class RoundAUITests: XCTestCase {
     await launch(command: "log this receipt", source: "mockGlasses")
     try await pairWornGlasses()
     // Each wait ends the test when it fails: the steps after it would only wait out their own
-    // time, and a failed first try must end within the time allowance for the retry to run.
+    // time, and a test that runs past its time allowance can't be run again.
     let run = onStatus("glasses_check_run")
     guard run.waitForExistence(timeout: 10) else {
       XCTFail("Status should have the glasses check button")
