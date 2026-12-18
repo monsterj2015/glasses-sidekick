@@ -100,8 +100,9 @@ final class RoundAUITests: XCTestCase {
     XCTAssertTrue(element("check_stream").label.contains("frames"), element("check_stream").label)
   }
 
-  /// Turn on: the check switches glasses buttons and head gestures on for the run; the steps
-  /// pass with the mock buttons on their own cards; and both switches are off again after.
+  /// Turn on: the check switches glasses buttons and head gestures on for the run; the button,
+  /// touchpad and Hey Meta steps pass with the mock buttons on their own cards; and both switches
+  /// are off again after.
   func testTheGlassesCheckTurnsOnTheSwitchesItNeedsAndTurnsThemOffAfter() async throws {
     await launch(command: "log this receipt", source: "mockGlasses")
     try await pairWornGlasses()
@@ -119,8 +120,10 @@ final class RoundAUITests: XCTestCase {
     XCTAssertTrue(turnOnHead.waitForExistence(timeout: 60), "The check should offer head gestures. On screen: \(onScreen())")
     XCTAssertTrue(element("check_offer_question").label.contains("head gestures"), element("check_offer_question").label)
     turnOnHead.tap()
-    // The nod is learned over four seconds; the mock nod is a short burst, so it may need two.
-    tapMock("check_mock_nod", until: "check_motion", passOnly: false)
+    // The nod is learned over four seconds, less than a tap took on a slow runner: the Nod
+    // button went away mid-tap in run 50233943642, and the step never learned the mock nod in
+    // any run. So the step finishes on its own; RoundA2Tests checks Nod is its card's button.
+    waitForResult("check_motion")
     tapMock("check_mock_hey_meta", until: "check_hey_meta")
     let summary = element("glasses_check_summary")
     XCTAssertTrue(summary.waitForExistence(timeout: 120), "The check should finish. On screen: \(onScreen())")
@@ -132,6 +135,7 @@ final class RoundAUITests: XCTestCase {
     app.tabBars.buttons["Settings"].tap()
     let link = app.buttons["silent_controls_link"]
     for _ in 0..<6 where !(link.exists && link.isHittable) { app.swipeUp() }
+    XCTAssertTrue(link.exists, "Settings should link to the controls. On screen: \(onScreen())")
     link.tap()
     for flag in ["flag_inputs", "flag_head"] {
       let toggle = app.switches[flag]
@@ -141,24 +145,44 @@ final class RoundAUITests: XCTestCase {
     }
   }
 
-  /// Taps a step's mock button whenever it shows, until the step is done (passed, or with
-  /// `passOnly` false, any result). The button only shows while its step is running.
-  private func tapMock(_ button: String, until step: String, passOnly: Bool = true) {
+  /// Taps a step's mock button whenever it shows, until the step passes. The button only shows
+  /// while its step is running. Swipes bring it between the screen's header and the tab bar,
+  /// then it is tapped by its place on screen. Neither step records a failure when the button
+  /// goes away as its step ends (an element tap would), and that matters: after an async UI
+  /// test's first failure, XCTest sends no more taps or swipes, so the rest of the test only
+  /// idles and its own errors are never shown (run 50233943642).
+  private func tapMock(_ button: String, until step: String) {
     let row = element(step)
     let mock = element(button)
     XCTAssertTrue(mock.waitForExistence(timeout: 120), "\(button) should show on the step's card. On screen: \(onScreen())")
     for _ in 0..<20 {
-      if row.exists, row.label.contains("Passed") || (!passOnly && (row.label.contains("Failed") || row.label.contains("Skipped"))) {
-        return
+      if row.exists, row.label.contains("Passed") { return }
+      // A snapshot throws, instead of failing the test, when the button has just gone.
+      if let frame = try? mock.snapshot().frame {
+        let screen = app.frame
+        if frame.midY < screen.minY + 140 {
+          app.swipeDown()
+        } else if frame.midY > screen.maxY - 160 {
+          app.swipeUp()
+        } else {
+          app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
+        }
       }
-      // Scroll toward the button when it is off screen.
-      if mock.exists, !mock.isHittable {
-        if mock.frame.midY > app.frame.midY { app.swipeUp() } else { app.swipeDown() }
-      }
-      if mock.exists, mock.isHittable { mock.tap() }
       Thread.sleep(forTimeInterval: 1.5)
     }
-    XCTAssertTrue(row.label.contains("Passed"), "\(step) should pass. It was: \(row.label)")
+    let label = row.exists ? row.label : "not on screen"
+    XCTAssertTrue(label.contains("Passed"), "\(step) should pass. It was: \(label). On screen: \(onScreen())")
+  }
+
+  /// Waits until a check step has a result: passed, failed or skipped.
+  private func waitForResult(_ step: String, timeout: TimeInterval = 60) {
+    let row = element(step)
+    // `exists` first: reading the label of a row that isn't there would fail the test.
+    let finished = NSPredicate(
+      format: "exists == true AND (label CONTAINS 'Passed' OR label CONTAINS 'Failed' OR label CONTAINS 'Skipped')")
+    let waited = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: finished, object: row)], timeout: timeout)
+    let label = row.exists ? row.label : "not on screen"
+    XCTAssertEqual(waited, .completed, "\(step) should finish. It was: \(label)")
   }
 
   private func waitUntilGone(_ item: XCUIElement, timeout: TimeInterval) -> Bool {
