@@ -131,10 +131,11 @@ enum DATText {
 
   /// DAT 1.2.0: the stream stops (no longer pauses) with one of these when the glasses end it
   /// for a camera failure, another app taking the camera, inactivity and similar. Those are
-  /// worth one restart. https://wearables.developer.meta.com/docs/develop/dat/streaming
-  /// (Handle stream stops and errors)
+  /// worth one restart, and so is a start that timed out (a slow first stream: seen on a freshly
+  /// booted simulator, and possible over Bluetooth Classic). Never more than one.
+  /// https://wearables.developer.meta.com/docs/develop/dat/streaming (Handle stream stops and errors)
   static func worthARestart(_ error: StreamError) -> Bool {
-    error == .videoStreamingError || error == .audioStreamingError
+    error == .videoStreamingError || error == .audioStreamingError || error == .timeout
   }
 
   /// The glasses-health event behind a stream error, if any.
