@@ -1,0 +1,26 @@
+{
+  "rules": [
+    {
+      "camera": "hq_photo",
+      "mode": "receipt",
+      "no_photo": [],
+      "offline": "keep",
+      "pattern": "\\breceipts?\\b",
+      "photo": true
+    },
+    {
+      "camera": "stream",
+      "mode": "games",
+      "no_photo": [
+        "\\b(?:20|twenty) questions\\b",
+        "\\bquiz me\\b",
+        "\\b(?:stop|end|quit) (?:the |this )?(?:game|quiz|trivia)\\b",
+        "\\bwhat(?:'s| is) (?:the|my) score\\b"
+      ],
+      "offline": "expire",
+      "pattern": "\\btrivia\\b",
+      "photo": true
+    }
+  ],
+  "visual": "\\b(?:this|that|these|those|here|there|it|look(?:s|ing)?|see|seeing|read|sign|label|says?|picture|photo|in front of|holding|color|colour|wearing)\\b"
+}

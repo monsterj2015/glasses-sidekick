@@ -100,6 +100,7 @@ class Nothing(BaseModel):
 class SpendMode(Mode):
     camera = "none"
     name = "spend"
+    offline = "keep"
     examples = [
         "how much did I spend this week",
         "what did I spend at Walmart last month",

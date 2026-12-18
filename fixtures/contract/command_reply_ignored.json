@@ -1,0 +1,21 @@
+{
+  "audio": null,
+  "data": {
+    "ignored": true,
+    "mode": "ignored",
+    "saved": false,
+    "server_ms": 120,
+    "server_split": {
+      "route": 0
+    },
+    "timings": {
+      "image": 0,
+      "received": 10,
+      "routed": 20,
+      "tts_done": 30,
+      "tts_first": 40
+    }
+  },
+  "display": "Ignored a fragment: \"Or\"",
+  "speech": ""
+}

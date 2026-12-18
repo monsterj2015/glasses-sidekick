@@ -52,6 +52,7 @@ class Nothing(BaseModel):
 class ForgetMode(Mode):
     camera = "none"
     name = "forget"
+    offline = "keep"
     examples = ["forget that", "forget today", "forget everything", "delete the last one"]
     keywords = [r"^\W*(?:sidekick\W+)?(?:forget|delete)\s+(?:that|today|the last one|everything)"]
     system_prompt = ""

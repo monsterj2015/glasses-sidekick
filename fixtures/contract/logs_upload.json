@@ -1,0 +1,33 @@
+{
+  "entries": [
+    {
+      "ts": "2026-12-18T15:00:00Z",
+      "level": "info",
+      "source": "timing",
+      "event": "first_audio",
+      "message": "contract-receipt-0001",
+      "data": {
+        "ms": "2300"
+      }
+    },
+    {
+      "ts": "2026-12-18T15:00:04Z",
+      "level": "error",
+      "source": "upload",
+      "event": "command_failed",
+      "message": "PC not reachable. Sidekick isn't running on it (502).",
+      "data": {
+        "id": "contract-receipt-0001",
+        "queued": "true"
+      }
+    },
+    {
+      "ts": "2026-12-18T15:00:09Z",
+      "level": "info",
+      "source": "dat",
+      "event": "session_state",
+      "message": "",
+      "data": {}
+    }
+  ]
+}

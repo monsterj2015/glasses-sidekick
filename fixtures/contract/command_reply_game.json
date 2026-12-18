@@ -1,0 +1,47 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "asked": 0,
+    "awaiting_reply": true,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-game-0001",
+    "cost_usd": 0.0042,
+    "game": "trivia",
+    "game_over": false,
+    "mode": "games",
+    "right": 0,
+    "route": {
+      "calls": 1,
+      "escalated": false,
+      "label": "Haiku 5.5",
+      "models": [
+        "claude-haiku-5-5"
+      ],
+      "step": "fast"
+    },
+    "server_ms": 120,
+    "server_split": {
+      "model": 0,
+      "route": 10,
+      "voice": 20
+    },
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "received": 30,
+      "routed": 40,
+      "stored": 50,
+      "tts_done": 60,
+      "tts_first": 70
+    }
+  },
+  "display": "First question: what is the capital of France?\n\nScore: 0 out of 0",
+  "speech": "First question: what is the capital of France?"
+}

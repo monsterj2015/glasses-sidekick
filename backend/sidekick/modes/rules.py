@@ -44,6 +44,7 @@ class Nothing(BaseModel):
 class RulesMode(Mode):
     camera = "none"
     name = "rules"
+    offline = "keep"
     examples = [
         "my rule for today is two trades and stop after one loss",
         "my result today: three trades, I broke the rule",

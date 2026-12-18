@@ -67,6 +67,11 @@ class Mode:
     tier: ClassVar[str] = "fast"  # "fast" or "smart"
     # Essential modes keep working after the monthly budget is used up.
     essential: ClassVar[bool] = False
+    # What the phone does with a command of this mode while the PC can't be reached. "keep":
+    # it saves something, so the phone holds it and sends it when the PC is back. "expire": it
+    # needs an answer now, so after about a minute the phone stops trying and says so. An
+    # answer to an old question, or a game started on an old photo, helps nobody.
+    offline: ClassVar[str] = "expire"
 
     def free(self, transcript: str) -> bool:
         """True if this command needs no model call, so it still runs once the budget is gone."""

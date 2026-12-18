@@ -1,0 +1,45 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "awaiting_reply": false,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-find-0001",
+    "cost_usd": 0.0,
+    "found": 1,
+    "item": "keys",
+    "mode": "find",
+    "photo_capture_id": "contract-spot-0002",
+    "place": "on the hall table",
+    "route": {
+      "calls": 0,
+      "label": "No model (free)",
+      "models": [],
+      "step": "free"
+    },
+    "saved_at": "2026-12-18T15:00:00+00:00",
+    "server_ms": 120,
+    "server_split": {
+      "model": 0,
+      "route": 10,
+      "voice": 20
+    },
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "received": 30,
+      "routed": 40,
+      "stored": 50,
+      "tts_done": 60,
+      "tts_first": 70
+    }
+  },
+  "display": "Keys\nWhere: on the hall table\nSaved: today at 10:00 AM",
+  "speech": "Keys: on the hall table, saved today at 10:00 AM."
+}

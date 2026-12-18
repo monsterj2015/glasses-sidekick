@@ -44,6 +44,7 @@ class PetCheck(BaseModel):
 
 class PetMode(Mode):
     name = "pet"
+    offline = "keep"
     examples = ["check on Biscuit", "check on my dog", "how does the cat look?"]
     keywords = [r"\bcheck (?:in )?on\b", r"\b(?:pet|dog|cat)\b.*\blook"]
     system_prompt = SYSTEM_PROMPT

@@ -32,6 +32,7 @@ class Nothing(BaseModel):
 class BrainMode(Mode):
     camera = "none"
     name = "brain"
+    offline = "keep"
     examples = [
         "what did I miss?",
         "remind me about the dentist form",

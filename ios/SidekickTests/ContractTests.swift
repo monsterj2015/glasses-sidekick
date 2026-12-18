@@ -1,0 +1,430 @@
+import XCTest
+
+@testable import Sidekick
+
+/// The contract with the PC. `fixtures/contract` at the repo root holds one example of each
+/// main message. The backend's tests write the PC's messages there from what the real API
+/// sends (backend/tests/test_contract_fixtures.py); these tests read the same files with the
+/// app's own types.
+///
+/// Decoding alone would prove little: most fields are optional, so a renamed one would quietly
+/// become nil. Each example is therefore decoded, encoded again, and compared with the file
+/// both ways. Every field the app holds must be in the file with the same value, and every
+/// field in the file must be held by the app or be listed in `unread`. So a field renamed on
+/// the PC fails here, and a field renamed here fails on the PC's file.
+final class ContractTests: XCTestCase {
+  /// The fields the PC sends that the app does not read, for each example. Naming a field
+  /// covers everything inside it; an item of a list is named without its number. For a
+  /// stream, the list is for the `done` line. A field the PC stops sending, or the app
+  /// starts reading, must come off its list: the test says so.
+  private static let unread: [String: [String]] = [
+    "command_reply_receipt.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.card_last4", "data.category", "data.date", "data.items", "data.merchant", "data.payment_type",
+      "data.receipt_id", "data.return_by", "data.subtotal_cents", "data.tax_cents", "data.tip_cents",
+      "data.total_cents",
+    ],
+    "command_reply_replayed.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.card_last4", "data.category", "data.date", "data.items", "data.merchant", "data.payment_type",
+      "data.receipt_id", "data.return_by", "data.subtotal_cents", "data.tax_cents", "data.tip_cents",
+      "data.total_cents",
+    ],
+    "command_reply_game.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.asked", "data.game", "data.game_over", "data.right",
+    ],
+    "command_reply_game_ended.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.item", "data.place",
+    ],
+    "command_reply_ignored.json": ["data.timings"],
+    "command_reply_forget.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.forgot",
+    ],
+    "command_reply_glance.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.card_size", "data.cards.attribution",
+    ],
+    "command_reply_find.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.found", "data.item",
+      "data.place", "data.saved_at",
+    ],
+    "command_stream.ndjson": [
+      "server_ms", "server_split", "reply.data.capture_id", "reply.data.timings", "reply.data.route.calls",
+      "reply.data.route.models", "reply.data.route.escalated",
+    ],
+    "command_stream_translate.ndjson": [
+      "server_ms", "server_split", "reply.data.capture_id", "reply.data.timings", "reply.data.route.calls",
+      "reply.data.route.models", "reply.data.route.escalated", "reply.data.language", "reply.data.translated",
+      "reply.data.translating",
+    ],
+    "command_stream_error.ndjson": [],
+    "controls.json": ["contexts", "defaults", "mapping.version"],
+    "router_rules.json": [],
+    // The app writes this one, so it must match the example exactly.
+    "logs_upload.json": [],
+  ]
+
+  private static let replyExamples = [
+    "command_reply_receipt.json", "command_reply_replayed.json", "command_reply_game.json",
+    "command_reply_game_ended.json", "command_reply_ignored.json", "command_reply_forget.json",
+    "command_reply_glance.json", "command_reply_find.json",
+  ]
+  private static let streamExamples = [
+    "command_stream.ndjson", "command_stream_translate.ndjson", "command_stream_error.ndjson",
+  ]
+
+  // MARK: - Reading and comparing
+
+  /// One example from the test bundle. XcodeGen copies the files in one by one, so they sit
+  /// at the top of the bundle; a folder reference would keep them in "contract".
+  private func example(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws -> Data {
+    let bundle = Bundle(for: ContractTests.self)
+    let stem = (name as NSString).deletingPathExtension
+    let kind = (name as NSString).pathExtension
+    let found =
+      bundle.url(forResource: stem, withExtension: kind)
+      ?? bundle.url(forResource: stem, withExtension: kind, subdirectory: "contract")
+    let url = try XCTUnwrap(
+      found, "\(name) is not in the test bundle; project.yml copies fixtures/contract into it", file: file, line: line)
+    return try Data(contentsOf: url)
+  }
+
+  private static func tree(_ json: Data) throws -> Any {
+    try JSONSerialization.jsonObject(with: json)
+  }
+
+  /// Every value in a JSON tree by its path: "data.budget.cap_usd", "rules[0].mode". An empty
+  /// list or object counts as a value, so it is compared too.
+  private static func leaves(_ value: Any, at path: String, into out: inout [String: Any]) {
+    if let object = value as? [String: Any], !object.isEmpty {
+      for (key, child) in object {
+        leaves(child, at: path.isEmpty ? key : "\(path).\(key)", into: &out)
+      }
+    } else if let list = value as? [Any], !list.isEmpty {
+      for (index, child) in list.enumerated() {
+        leaves(child, at: "\(path)[\(index)]", into: &out)
+      }
+    } else {
+      out[path] = value
+    }
+  }
+
+  /// "data.cards[2].title" as "data.cards.title": the same field of every item in a list.
+  private static func plain(_ path: String) -> String {
+    path.replacingOccurrences(of: #"\[\d+\]"#, with: "", options: .regularExpression)
+  }
+
+  /// Whether two JSON values are the same. Numbers are compared as Doubles, so 15 and 15.0
+  /// are equal, but true is not 1.
+  private static func same(_ a: Any, _ b: Any) -> Bool {
+    if a is NSNull || b is NSNull { return a is NSNull && b is NSNull }
+    if let x = a as? String, let y = b as? String { return x == y }
+    if let x = a as? NSNumber, let y = b as? NSNumber {
+      let xIsBool = CFGetTypeID(x) == CFBooleanGetTypeID()
+      let yIsBool = CFGetTypeID(y) == CFBooleanGetTypeID()
+      if xIsBool || yIsBool { return xIsBool && yIsBool && x.boolValue == y.boolValue }
+      let size = max(1, abs(x.doubleValue), abs(y.doubleValue))
+      return abs(x.doubleValue - y.doubleValue) <= 1e-9 * size
+    }
+    // Only an empty list or object is ever a value here (see `leaves`).
+    if let x = a as? [Any], let y = b as? [Any] { return x.isEmpty && y.isEmpty }
+    if let x = a as? [String: Any], let y = b as? [String: Any] { return x.isEmpty && y.isEmpty }
+    return false
+  }
+
+  /// Both directions for one message. `app` is what the app's type held after decoding,
+  /// encoded again; `wire` is the example as it was sent.
+  private func assertSameFields(
+    app: Any, wire: Any, unread: [String], in name: String, file: StaticString = #filePath, line: UInt = #line
+  ) {
+    var held: [String: Any] = [:]
+    var sent: [String: Any] = [:]
+    Self.leaves(app, at: "", into: &held)
+    Self.leaves(wire, at: "", into: &sent)
+    // One failure for a field, not one for each item of a list.
+    var told: Set<String> = []
+    for (path, value) in held.sorted(by: { $0.key < $1.key }) {
+      let field = Self.plain(path)
+      if let onWire = sent[path] {
+        if !Self.same(value, onWire), told.insert(field).inserted {
+          XCTFail("\(name): \(path) is \(onWire) in the message, but the app read \(value)", file: file, line: line)
+        }
+      } else if told.insert(field).inserted {
+        XCTFail("\(name): the app reads \(field), which is not in the message", file: file, line: line)
+      }
+    }
+    var used: Set<String> = []
+    for (path, value) in sent.sorted(by: { $0.key < $1.key }) where held[path] == nil {
+      let field = Self.plain(path)
+      if let listed = unread.first(where: { field == $0 || field.hasPrefix($0 + ".") }) {
+        used.insert(listed)
+      } else if !(value is NSNull), told.insert(field).inserted {
+        // A null is passed over: the app's optional field is nil either way.
+        XCTFail(
+          "\(name): the PC sends \(field), which the app does not read: add it to the app's type or to this "
+            + "example's list in ContractTests.unread",
+          file: file, line: line)
+      }
+    }
+    for listed in unread where !used.contains(listed) {
+      XCTFail(
+        "\(name): \(listed) is in ContractTests.unread, but the PC no longer sends it or the app reads it now: "
+          + "take it off the list",
+        file: file, line: line)
+    }
+  }
+
+  /// Decodes a command reply as `BackendClient.sendCommand` does, and compares it both ways.
+  private func checkedReply(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws -> CommandReply {
+    let json = try example(name, file: file, line: line)
+    let reply = try JSONDecoder().decode(CommandReply.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(reply)), wire: try Self.tree(json), unread: Self.unread[name] ?? [],
+      in: name, file: file, line: line)
+    return reply
+  }
+
+  /// Parses a stream example line by line with `StreamEvent.parse`, as `streamCommand` does
+  /// with the live stream, and compares each line both ways.
+  private func checkedStream(_ name: String, file: StaticString = #filePath, line: UInt = #line) throws -> [StreamEvent] {
+    let json = try example(name, file: file, line: line)
+    let text = try XCTUnwrap(String(data: json, encoding: .utf8), "\(name) is not UTF-8", file: file, line: line)
+    var events: [StreamEvent] = []
+    for row in text.split(whereSeparator: { $0.isNewline }) {
+      let sent = String(row)
+      let place = "\(name), line \(events.count + 1)"
+      let event = try XCTUnwrap(
+        StreamEvent.parse(sent), "\(place): the app's stream parser does not take this line", file: file, line: line)
+      var app: [String: Any]
+      var unread: [String] = []
+      switch event {
+      case .sentence(let sentence):
+        let fields = try Self.tree(JSONEncoder().encode(sentence)) as? [String: Any]
+        app = try XCTUnwrap(fields, "\(place): a sentence is not a JSON object", file: file, line: line)
+        app["event"] = "sentence"
+      case .done(let reply):
+        let whole = try Self.tree(JSONEncoder().encode(reply))
+        app = ["event": "done", "reply": whole]
+        unread = Self.unread[name] ?? []
+      case .failed(let detail):
+        app = ["event": "error", "detail": detail]
+      }
+      assertSameFields(app: app, wire: try Self.tree(Data(sent.utf8)), unread: unread, in: place, file: file, line: line)
+      events.append(event)
+    }
+    return events
+  }
+
+  // MARK: - Command replies (POST /v1/command)
+
+  func testAReceiptReplyWithAudioCostAndBudget() throws {
+    let reply = try checkedReply("command_reply_receipt.json")
+    XCTAssertEqual(reply.speech, "$23.41 at Walmart, groceries. Saved.")
+    XCTAssertEqual(reply.data.mode, "receipt")
+    XCTAssertEqual(reply.data.saved, true)
+    XCTAssertEqual(reply.data.route?.step, "smart")
+    XCTAssertEqual(reply.data.budget?.cap_usd, 15)
+    XCTAssertNotNil(reply.data.cost_usd)
+    XCTAssertNotNil(reply.data.server_ms)
+    XCTAssertEqual(reply.audio?.wav?.prefix(4), Data("RIFF".utf8), "The audio is a WAV file the app can play")
+  }
+
+  func testAReplySentAgainForTheSameID() throws {
+    XCTAssertEqual(try checkedReply("command_reply_replayed.json").data.replayed, true)
+  }
+
+  func testAGameReplyThatWaitsForAnAnswer() throws {
+    let reply = try checkedReply("command_reply_game.json")
+    XCTAssertEqual(reply.data.awaiting_reply, true)
+    XCTAssertEqual(reply.data.route?.step, "fast")
+  }
+
+  func testAReplyThatEndedAGame() throws {
+    let reply = try checkedReply("command_reply_game_ended.json")
+    XCTAssertEqual(reply.data.game_ended, true)
+    XCTAssertEqual(reply.data.awaiting_reply, false)
+    XCTAssertTrue(reply.speech.hasPrefix("Game ended."))
+  }
+
+  func testTheReplyToAFragmentThatWasIgnored() throws {
+    let reply = try checkedReply("command_reply_ignored.json")
+    XCTAssertEqual(reply.data.ignored, true)
+    XCTAssertEqual(reply.speech, "")
+    XCTAssertNil(reply.audio)
+  }
+
+  func testAForgetReplyNamesWhatWasDeleted() throws {
+    let reply = try checkedReply("command_reply_forget.json")
+    XCTAssertEqual(reply.data.forgot_id, "contract-spot-0001")
+    XCTAssertEqual(reply.data.forgot_scope, "last")
+  }
+
+  func testAGlanceReplyWithCards() throws {
+    let cards = try XCTUnwrap(try checkedReply("command_reply_glance.json").data.cards)
+    XCTAssertEqual(cards.map { $0.type }, ["list", "map", "timer"])
+    XCTAssertEqual(cards.first?.body, "Four steps")
+    XCTAssertEqual(cards.first?.items?.count, 4)
+    XCTAssertEqual(cards.dropFirst().first?.query, "chandlery near the harbour")
+    XCTAssertEqual(cards.last?.seconds, 120)
+  }
+
+  func testAWhereIsReplyThatPointsAtAPhoto() throws {
+    XCTAssertEqual(try checkedReply("command_reply_find.json").data.photo_capture_id, "contract-spot-0002")
+  }
+
+  // MARK: - The reply stream (POST /v1/command/stream)
+
+  func testAStreamedReplySentenceBySentence() throws {
+    let events = try checkedStream("command_stream.ndjson")
+    guard events.count == 3, case .sentence(let first) = events[0], case .sentence(let second) = events[1],
+      case .done(let reply) = events[2]
+    else { return XCTFail("Expected two sentences and the whole reply, got \(events)") }
+    XCTAssertEqual([first.index, second.index], [0, 1])
+    XCTAssertEqual(first.text, "That's a monstera.")
+    XCTAssertNotNil(first.audio?.wav)
+    XCTAssertNotNil(first.server_ms)
+    XCTAssertEqual(first.server_split?.keys.sorted(), ["model", "route", "voice"])
+    XCTAssertEqual(reply.speech, "\(first.text) \(second.text)")
+    XCTAssertEqual(reply.data.mode, "ask")
+  }
+
+  func testAStreamedTranslationNamesItsLanguage() throws {
+    let events = try checkedStream("command_stream_translate.ndjson")
+    guard events.count == 2, case .sentence(let sentence) = events[0], case .done(let reply) = events[1]
+    else { return XCTFail("Expected one sentence and the whole reply, got \(events)") }
+    XCTAssertEqual(sentence.lang, "es-ES")
+    XCTAssertNil(sentence.audio, "The PC's voice is English; the phone says this one itself")
+    XCTAssertEqual(reply.data.speech_lang, "es-ES")
+  }
+
+  func testAStreamThatFailsEndsWithAnErrorLine() throws {
+    let events = try checkedStream("command_stream_error.ndjson")
+    XCTAssertEqual(events, [StreamEvent.failed("The model client stopped unexpectedly.")])
+  }
+
+  /// Every field of `CommandReply.Info` is set in at least one example. A field added to the
+  /// app that the PC never sends (a misspelt name, say) fails here until an example has it.
+  func testEveryFieldTheAppReadsFromAReplyIsInSomeExample() throws {
+    var replies: [CommandReply] = []
+    for name in Self.replyExamples {
+      replies.append(try JSONDecoder().decode(CommandReply.self, from: try example(name)))
+    }
+    for name in Self.streamExamples {
+      for event in try checkedStream(name) {
+        if case .done(let reply) = event { replies.append(reply) }
+      }
+    }
+    var fields: Set<String> = []
+    var seen: Set<String> = []
+    for reply in replies {
+      fields.formUnion(Mirror(reflecting: reply.data).children.compactMap { $0.label })
+      let encoded = try Self.tree(JSONEncoder().encode(reply.data)) as? [String: Any]
+      seen.formUnion(try XCTUnwrap(encoded).keys)
+    }
+    XCTAssertGreaterThan(fields.count, 10, "Mirror names the fields of CommandReply.Info")
+    XCTAssertEqual(
+      fields.subtracting(seen).sorted(), [],
+      "No example in fixtures/contract has these fields of CommandReply.Info; add one in "
+        + "backend/tests/test_contract_fixtures.py")
+  }
+
+  // MARK: - Controls and photo rules
+
+  func testTheControlsWithASavedMappingAndTheTuning() throws {
+    let json = try example("controls.json")
+    let controls = try JSONDecoder().decode(ControlsBundle.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(controls)), wire: try Self.tree(json),
+      unread: Self.unread["controls.json"] ?? [], in: "controls.json")
+    XCTAssertEqual(
+      controls.mapping.binding("finger_2", .idle),
+      ControlBinding(on: true, action: "say", text: "what am I looking at", photo: true))
+    XCTAssertEqual(controls.mapping.hold_seconds, 0.6)
+    XCTAssertNotNil(controls.mapping.updated_at)
+    XCTAssertNotNil(controls.mapping.camera_seconds)
+    XCTAssertEqual(controls.action("mode:ask")?.say, "What is this?")
+    XCTAssertNotNil(controls.input("point")?.note)
+    XCTAssertFalse(controls.conflicts.isEmpty)
+    XCTAssertNotNil(controls.tuning, "The tuning comes with the controls")
+  }
+
+  func testThePhotoRules() throws {
+    let json = try example("router_rules.json")
+    let rules = try JSONDecoder().decode(PhotoRules.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(rules)), wire: try Self.tree(json),
+      unread: Self.unread["router_rules.json"] ?? [], in: "router_rules.json")
+    XCTAssertEqual(rules.rules.map(\.mode), ["receipt", "games"])
+    XCTAssertFalse(rules.visual.isEmpty)
+  }
+
+  // MARK: - Phone to PC: the log upload (POST /v1/logs)
+
+  /// The other direction: the example is what the PC's test posts to the real endpoint, and
+  /// `sendLogs` must put exactly that on the wire for the same entries.
+  func testTheLogUploadIsExactlyTheExample() async throws {
+    let json = try example("logs_upload.json")
+    let batch = try JSONDecoder().decode([String: [LogEntry]].self, from: json)
+    let entries = try XCTUnwrap(batch["entries"])
+    XCTAssertEqual(entries.count, 3)
+
+    let setup = URLSessionConfiguration.ephemeral
+    setup.protocolClasses = [UploadCatcher.self]
+    UploadCatcher.caught = nil
+    let session = URLSession(configuration: setup)
+    defer { session.invalidateAndCancel() }
+    let config = try XCTUnwrap(BackendConfig.parse(url: "https://pc.example.ts.net", token: "contract-test"))
+    try await BackendClient(config: config, session: session).sendLogs(entries)
+
+    let request = try XCTUnwrap(UploadCatcher.caught, "sendLogs made no request")
+    XCTAssertEqual(request.path, "/v1/logs")
+    XCTAssertEqual(request.method, "POST")
+    assertSameFields(
+      app: try Self.tree(request.body), wire: try Self.tree(json), unread: Self.unread["logs_upload.json"] ?? [],
+      in: "logs_upload.json")
+  }
+}
+
+/// Stands in for the PC in the log upload test: keeps the request the app made and answers 200.
+private final class UploadCatcher: URLProtocol {
+  struct Request {
+    var path: String?
+    var method: String?
+    var body: Data
+  }
+
+  /// Written while the request is handled, read by the test once `sendLogs` has returned.
+  nonisolated(unsafe) static var caught: Request?
+
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+  override func startLoading() {
+    // URLSession hands a URLProtocol the body as a stream, not as `httpBody`.
+    var body = request.httpBody ?? Data()
+    if let stream = request.httpBodyStream {
+      let size = 4096
+      var buffer = [UInt8](repeating: 0, count: size)
+      stream.open()
+      while true {
+        let count = stream.read(&buffer, maxLength: size)
+        if count <= 0 { break }
+        body.append(contentsOf: buffer.prefix(count))
+      }
+      stream.close()
+    }
+    UploadCatcher.caught = Request(path: request.url?.path, method: request.httpMethod, body: body)
+    guard let url = request.url,
+      let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
+    else {
+      client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+      return
+    }
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(#"{"stored": 3}"#.utf8))
+    client?.urlProtocolDidFinishLoading(self)
+  }
+
+  override func stopLoading() {}
+}

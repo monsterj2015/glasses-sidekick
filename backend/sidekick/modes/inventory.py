@@ -74,6 +74,7 @@ def split_things(text: str) -> list[str]:
 
 class InventoryMode(Mode):
     name = "inventory"
+    offline = "keep"
     examples = [
         "inventory the fridge",
         "inventory my toolbox",

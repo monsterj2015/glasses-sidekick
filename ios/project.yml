@@ -78,6 +78,13 @@ targets:
     platform: iOS
     sources:
       - path: SidekickTests
+      # One example of each app-PC message, shared with the backend's tests
+      # (backend/tests/test_contract_fixtures.py). Each file is copied into the test bundle,
+      # where ContractTests.swift reads it. One group at the top of the project, since the
+      # folder is outside ios/.
+      - path: ../fixtures/contract
+        buildPhase: resources
+        createIntermediateGroups: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

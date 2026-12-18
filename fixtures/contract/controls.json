@@ -1,0 +1,957 @@
+{
+  "actions": [
+    {
+      "id": "none",
+      "title": "Nothing"
+    },
+    {
+      "id": "stop",
+      "title": "Stop talking"
+    },
+    {
+      "id": "repeat",
+      "title": "Say the last reply again"
+    },
+    {
+      "id": "pause_resume",
+      "title": "Pause or resume listening"
+    },
+    {
+      "id": "privacy_pause",
+      "title": "Privacy pause (microphone and camera off)"
+    },
+    {
+      "id": "save_that",
+      "title": "Save that"
+    },
+    {
+      "id": "volume_up",
+      "title": "Sidekick's voice louder"
+    },
+    {
+      "id": "volume_down",
+      "title": "Sidekick's voice quieter"
+    },
+    {
+      "id": "hq_photo",
+      "title": "High-quality photo to memory"
+    },
+    {
+      "id": "push_to_talk",
+      "title": "Push to talk"
+    },
+    {
+      "id": "camera_toggle",
+      "title": "Camera on or off (for hand signs)"
+    },
+    {
+      "id": "point_ask",
+      "title": "Ask about what I'm pointing at"
+    },
+    {
+      "id": "brief",
+      "title": "Spoken brief: what did I miss"
+    },
+    {
+      "id": "yes",
+      "title": "Yes"
+    },
+    {
+      "id": "no",
+      "title": "No / cancel"
+    },
+    {
+      "id": "option_1",
+      "title": "Pick option 1"
+    },
+    {
+      "id": "option_2",
+      "title": "Pick option 2"
+    },
+    {
+      "id": "option_3",
+      "title": "Pick option 3"
+    },
+    {
+      "id": "option_4",
+      "title": "Pick option 4"
+    },
+    {
+      "id": "option_5",
+      "title": "Pick option 5"
+    },
+    {
+      "id": "say",
+      "title": "Custom spoken command…"
+    },
+    {
+      "id": "mode:glance",
+      "photo": false,
+      "say": "show me my shopping list",
+      "title": "Glance: “show me my shopping list”"
+    },
+    {
+      "id": "mode:games",
+      "photo": false,
+      "say": "let's play trivia",
+      "title": "Games: “let's play trivia”"
+    },
+    {
+      "id": "mode:brain",
+      "photo": false,
+      "say": "what did I miss?",
+      "title": "Brain: “what did I miss?”"
+    },
+    {
+      "id": "mode:receipt",
+      "photo": true,
+      "say": "log this receipt",
+      "title": "Receipt: “log this receipt”"
+    },
+    {
+      "id": "mode:inventory",
+      "photo": true,
+      "say": "inventory this",
+      "title": "Inventory: “inventory this”"
+    },
+    {
+      "id": "mode:plant",
+      "photo": true,
+      "say": "check my plant",
+      "title": "Plant: “check my plant”"
+    },
+    {
+      "id": "mode:compare",
+      "photo": true,
+      "say": "is this a good price?",
+      "title": "Compare: “is this a good price?”"
+    },
+    {
+      "id": "mode:pet",
+      "photo": true,
+      "say": "check on my pet",
+      "title": "Pet: “check on my pet”"
+    },
+    {
+      "id": "mode:find",
+      "photo": true,
+      "say": "remember this is here",
+      "title": "Find: “remember this is here”"
+    },
+    {
+      "id": "mode:live",
+      "photo": true,
+      "say": "what's the weather tomorrow?",
+      "title": "Live: “what's the weather tomorrow?”"
+    },
+    {
+      "id": "mode:ask",
+      "photo": true,
+      "say": "What is this?",
+      "title": "Ask: “What is this?”"
+    }
+  ],
+  "conflicts": [
+    "While idle: “Two fingers” would start a new command. That works while “camera on” is running. During an ordinary photo a command is already running, so a sign that starts another one is ignored then.",
+    "Swipes are on. Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume and may never reach Sidekick. Untested until tried on real glasses."
+  ],
+  "contexts": [
+    "idle",
+    "answering"
+  ],
+  "defaults": {
+    "bindings": {
+      "action_button": {
+        "answering": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "capture_double": {
+        "answering": {
+          "action": "save_that",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "save_that",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "capture_hold": {
+        "answering": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "capture_short": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "mode:ask",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "donned": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "brief",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_1": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_2": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_3": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_4": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "frame": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "nod": {
+        "answering": {
+          "action": "yes",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "open_palm": {
+        "answering": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "point": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "shake": {
+        "answering": {
+          "action": "no",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_down": {
+        "answering": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_left": {
+        "answering": {
+          "action": "privacy_pause",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "privacy_pause",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_right": {
+        "answering": {
+          "action": "repeat",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "repeat",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_up": {
+        "answering": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "thumbs_down": {
+        "answering": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "thumbs_up": {
+        "answering": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "touch_double": {
+        "answering": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      }
+    },
+    "brief_hours": 4.0,
+    "camera_seconds": 30.0,
+    "hold_seconds": 0.5,
+    "silent_mode": false,
+    "updated_at": null,
+    "version": 2
+  },
+  "inputs": [
+    {
+      "group": "Hand signs",
+      "id": "finger_1",
+      "title": "One finger up",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "finger_2",
+      "title": "Two fingers",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "finger_3",
+      "title": "Three fingers",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "finger_4",
+      "title": "Four fingers",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "open_palm",
+      "title": "Open palm (five fingers)",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "thumbs_up",
+      "title": "Thumbs up",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "thumbs_down",
+      "title": "Thumbs down",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "point",
+      "note": "Told apart from one finger up by direction: up is a count, sideways or away is pointing. Expect these two to be confused sometimes.",
+      "title": "Pointing at something",
+      "via": "phone"
+    },
+    {
+      "group": "Hand signs",
+      "id": "frame",
+      "title": "Two-hand frame",
+      "via": "phone"
+    },
+    {
+      "group": "Capture button",
+      "id": "capture_short",
+      "title": "Short press",
+      "via": "exposed"
+    },
+    {
+      "group": "Capture button",
+      "id": "capture_double",
+      "title": "Double press",
+      "via": "exposed"
+    },
+    {
+      "group": "Capture button",
+      "id": "capture_hold",
+      "note": "The glasses report a hold once, when the button is let go. Push-to-talk therefore starts listening on that report and stops when you stop speaking.",
+      "title": "Press and hold",
+      "via": "exposed"
+    },
+    {
+      "group": "Touchpad",
+      "id": "touch_double",
+      "title": "Double tap",
+      "via": "exposed"
+    },
+    {
+      "group": "Touchpad",
+      "id": "swipe_up",
+      "note": "Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume and may never reach Sidekick. Untested until tried on real glasses.",
+      "title": "Swipe up",
+      "via": "unverified"
+    },
+    {
+      "group": "Touchpad",
+      "id": "swipe_down",
+      "note": "Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume and may never reach Sidekick. Untested until tried on real glasses.",
+      "title": "Swipe down",
+      "via": "unverified"
+    },
+    {
+      "group": "Touchpad",
+      "id": "swipe_left",
+      "note": "Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume and may never reach Sidekick. Untested until tried on real glasses.",
+      "title": "Swipe left",
+      "via": "unverified"
+    },
+    {
+      "group": "Touchpad",
+      "id": "swipe_right",
+      "note": "Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume and may never reach Sidekick. Untested until tried on real glasses.",
+      "title": "Swipe right",
+      "via": "unverified"
+    },
+    {
+      "group": "Head",
+      "id": "nod",
+      "title": "Nod",
+      "via": "exposed"
+    },
+    {
+      "group": "Head",
+      "id": "shake",
+      "title": "Head shake",
+      "via": "exposed"
+    },
+    {
+      "group": "Glasses",
+      "id": "donned",
+      "title": "Glasses put on",
+      "via": "exposed"
+    },
+    {
+      "group": "iPhone",
+      "id": "action_button",
+      "title": "Action Button",
+      "via": "phone"
+    }
+  ],
+  "mapping": {
+    "bindings": {
+      "action_button": {
+        "answering": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "capture_double": {
+        "answering": {
+          "action": "save_that",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "save_that",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "capture_hold": {
+        "answering": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "push_to_talk",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "capture_short": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "mode:ask",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "donned": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "brief",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_1": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_2": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "say",
+          "on": true,
+          "photo": true,
+          "text": "what am I looking at"
+        }
+      },
+      "finger_3": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "finger_4": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "frame": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "nod": {
+        "answering": {
+          "action": "yes",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "open_palm": {
+        "answering": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "point": {
+        "answering": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "none",
+          "on": false,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "shake": {
+        "answering": {
+          "action": "no",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_down": {
+        "answering": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_left": {
+        "answering": {
+          "action": "privacy_pause",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "privacy_pause",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_right": {
+        "answering": {
+          "action": "repeat",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "repeat",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "swipe_up": {
+        "answering": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "thumbs_down": {
+        "answering": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_down",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "thumbs_up": {
+        "answering": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "volume_up",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      },
+      "touch_double": {
+        "answering": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        },
+        "idle": {
+          "action": "stop",
+          "on": true,
+          "photo": false,
+          "text": ""
+        }
+      }
+    },
+    "brief_hours": 4.0,
+    "camera_seconds": 30.0,
+    "hold_seconds": 0.6,
+    "silent_mode": false,
+    "updated_at": "2026-12-18T15:00:00+00:00",
+    "version": 2
+  },
+  "tuning": {
+    "earcon_gain": 1.0,
+    "end_silence_s": 1.0,
+    "fragment_min_words": 3,
+    "hold_max_s": 1.2,
+    "hold_min_s": 0.4,
+    "hold_quiet_s": 0.3,
+    "mic_retry_s": [
+      1,
+      5,
+      15,
+      30
+    ],
+    "pc_voice_wait_s": 0.8,
+    "quick_ask_max_words": 15,
+    "short_commands": [
+      "again",
+      "camera off",
+      "camera on",
+      "cancel",
+      "forget that",
+      "forget today",
+      "go on",
+      "help",
+      "keep that",
+      "never mind",
+      "nevermind",
+      "next",
+      "no",
+      "nope",
+      "pause",
+      "privacy pause",
+      "read this",
+      "repeat",
+      "resume",
+      "save that",
+      "skip",
+      "start listening",
+      "stop",
+      "stop listening",
+      "stop talking",
+      "the time",
+      "translate this",
+      "unpause",
+      "what is",
+      "what time",
+      "what's this",
+      "yeah",
+      "yep",
+      "yes"
+    ],
+    "wake_alone_s": 6.0
+  }
+}

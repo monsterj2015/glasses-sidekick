@@ -80,6 +80,7 @@ def set_water_reminder(conn, plant, capture_id: str | None, days: int) -> str:
 
 class PlantMode(Mode):
     name = "plant"
+    offline = "keep"
     examples = ["check my plant", "how's my monstera doing?", "I watered the fern"]
     keywords = [r"\bplants?\b", r"\bwatered\b"]
     system_prompt = SYSTEM_PROMPT

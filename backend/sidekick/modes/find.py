@@ -128,6 +128,7 @@ def seen_in_frames(conn, name: str):
 
 class FindMode(Mode):
     name = "find"
+    offline = "keep"
     examples = [
         "remember my keys are here",
         "I left my keys on the desk",

@@ -146,6 +146,7 @@ def find_duplicate(
 
 class ReceiptMode(Mode):
     name = "receipt"
+    offline = "keep"
     examples = ["log this receipt", "save this receipt", "add this receipt to my expenses"]
     keywords = [r"\breceipts?\b"]
     system_prompt = SYSTEM_PROMPT

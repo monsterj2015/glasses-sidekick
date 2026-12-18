@@ -1,0 +1,81 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "awaiting_reply": false,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-glance-0001",
+    "card_size": 600,
+    "cards": [
+      {
+        "attribution": null,
+        "body": "Four steps",
+        "capture_id": null,
+        "items": [
+          "Make a loop",
+          "Up through",
+          "Round the back",
+          "Back down"
+        ],
+        "query": null,
+        "seconds": null,
+        "title": "Bowline",
+        "type": "list"
+      },
+      {
+        "attribution": null,
+        "body": null,
+        "capture_id": null,
+        "items": [],
+        "query": "chandlery near the harbour",
+        "seconds": null,
+        "title": "Harbour chandlery",
+        "type": "map"
+      },
+      {
+        "attribution": null,
+        "body": null,
+        "capture_id": null,
+        "items": [],
+        "query": null,
+        "seconds": 120,
+        "title": "Practice",
+        "type": "timer"
+      }
+    ],
+    "cost_usd": 0.0042,
+    "mode": "glance",
+    "route": {
+      "calls": 1,
+      "escalated": false,
+      "label": "Haiku 5.5",
+      "models": [
+        "claude-haiku-5-5"
+      ],
+      "step": "fast"
+    },
+    "server_ms": 120,
+    "server_split": {
+      "model": 0,
+      "route": 10,
+      "voice": 20
+    },
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "received": 30,
+      "routed": 40,
+      "stored": 50,
+      "tts_done": 60,
+      "tts_first": 70
+    }
+  },
+  "display": "Bowline\nFour steps\n  Make a loop\n  Up through\n  Round the back\n  Back down\nHarbour chandlery\nPractice",
+  "speech": "Here's the knot."
+}

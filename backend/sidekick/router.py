@@ -116,6 +116,8 @@ def photo_rules(modes: dict[str, Mode] = MODES) -> dict:
             # "quick" modes only need a small picture, so the phone can shrink it before upload.
             "camera": mode.camera,
             "no_photo": list(mode.no_photo),
+            # "keep" or "expire": what the phone does with the command if the PC is unreachable.
+            "offline": mode.offline,
         }
         for mode in modes.values()
         for pattern in mode.keywords

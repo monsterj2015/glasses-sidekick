@@ -1,0 +1,363 @@
+"""The contract between the PC and the phone: one example of every main message, kept in
+`fixtures/contract` at the repo root and read by the tests on both sides.
+
+PC to phone (command replies, the reply stream, the controls, the photo rules): each test here
+makes the message with the real API, with FakeClaude and a fake voice so it costs nothing, and
+compares it with the committed example. If they differ, the example is rewritten and the test
+fails. Commit the rewritten file: the iOS unit tests (ios/SidekickTests/ContractTests.swift)
+decode the same file with the app's own types and fail if the PC sends a field the app does
+not read, or the app reads one the PC does not send. So a field renamed on one side fails a
+test on the other.
+
+Phone to PC (the log upload): `logs_upload.json` is written by hand. It is posted to the real
+endpoint here, and the iOS tests check that the app sends exactly that.
+
+Values that differ from run to run (times, milliseconds, costs) are replaced by fixed ones.
+"""
+
+from __future__ import annotations
+
+import io
+import json
+import re
+import wave
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from sidekick.app import LogEntry, create_app
+from sidekick.claude_client import Claude
+from sidekick.modes.ask import AskAnswer
+from sidekick.modes.find import Spot
+from sidekick.modes.games import GameTurn
+from sidekick.modes.glance import GlanceAnswer, ModelCard
+from sidekick.modes.translate import SpokenTranslation
+from sidekick.pipeline import Deps
+from sidekick.voice import FakeVoice
+
+from .test_receipt import receipt
+
+REPO = Path(__file__).resolve().parents[2]
+CONTRACT = REPO / "fixtures" / "contract"
+IOS_TESTS = REPO / "ios" / "SidekickTests" / "ContractTests.swift"
+AUTH = {"Authorization": "Bearer test-token"}
+# The time on the phone when the command was given, as the app sends it.
+WHEN = "2026-12-18T15:00:00Z"
+
+# Every file in the folder. A new message gets a line here, a test below and an iOS test.
+MADE_HERE = (
+    "command_reply_receipt.json",
+    "command_reply_replayed.json",
+    "command_reply_game.json",
+    "command_reply_game_ended.json",
+    "command_reply_ignored.json",
+    "command_reply_forget.json",
+    "command_reply_glance.json",
+    "command_reply_find.json",
+    "command_stream.ndjson",
+    "command_stream_translate.ndjson",
+    "command_stream_error.ndjson",
+    "controls.json",
+    "router_rules.json",
+)
+WRITTEN_BY_HAND = ("logs_upload.json",)
+
+ISO_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
+CLOCK = re.compile(r"\d{1,2}:\d\d [AP]M")
+FIXED_TIME = "2026-12-18T15:00:00+00:00"
+
+
+class ShortVoice(FakeVoice):
+    """Four samples of silence, so the audio in an example is one short line."""
+
+    def speak(self, text: str, voice: str | None = None) -> bytes:
+        self.spoken.append((text, voice))
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(24000)
+            w.writeframes(b"\x00\x00" * 4)
+        return buf.getvalue()
+
+
+def steady(value, key: str = ""):
+    """`value` with everything that differs from run to run replaced by a fixed value: times,
+    milliseconds and costs. The kind of value is checked first, so a number that turns into
+    text still changes the example."""
+    if isinstance(value, dict):
+        if key in ("timings", "server_split"):
+            assert all(type(ms) is int for ms in value.values()), (key, value)
+            # By name, not in the order they happened: when a reply is streamed, the voice's
+            # stages and the model's are marked by two threads.
+            return {stage: 10 * i for i, stage in enumerate(sorted(value))}
+        return {k: steady(v, k) for k, v in value.items()}
+    if isinstance(value, list):
+        return [steady(v, key) for v in value]
+    if key == "server_ms":
+        assert type(value) is int, value
+        return 120
+    if key in ("cost_usd", "spent_usd"):
+        assert type(value) in (int, float), (key, value)
+        # A free command stays at 0. The month's total is always replaced: it would differ
+        # for two commands either side of midnight on the 1st.
+        return 0.0042 if value or key == "spent_usd" else value
+    if isinstance(value, str):
+        value = CLOCK.sub("10:00 AM", ISO_TIME.sub(FIXED_TIME, value))
+        return value.replace("yesterday at 10:00 AM", "today at 10:00 AM")
+    return value
+
+
+def check(name: str, made) -> None:
+    """Compare what the backend sends now with the committed example. If they differ, write
+    the new example and fail, so the change is seen, committed and run past the iOS tests."""
+    assert name in MADE_HERE, f"add {name} to MADE_HERE"
+    made = steady(made)
+    if name.endswith(".ndjson"):
+        # One event on each line, as on the wire.
+        text = "".join(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n" for e in made)
+    else:
+        text = json.dumps(made, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
+    path = CONTRACT / name
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return
+    CONTRACT.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8", newline="\n")
+    shown = path.relative_to(REPO).as_posix()
+    pytest.fail(
+        f"The app-PC contract changed: what the backend sends no longer matched {shown}, so "
+        "the file has been rewritten. If the change is meant, commit the file with the backend "
+        "change and let the iOS tests run: ContractTests.swift decodes it with the app's own "
+        f"types. If it is not meant, fix the backend and restore the file (git checkout {shown})."
+    )
+
+
+@pytest.fixture
+def api(deps) -> TestClient:
+    return TestClient(create_app(deps, ShortVoice()))
+
+
+def send(api: TestClient, transcript: str, command_id: str, photo: bytes | None = None, **form):
+    """One command, with the form fields the app sends."""
+    r = api.post(
+        "/v1/command",
+        headers=AUTH,
+        data={"id": command_id, "transcript": transcript, "time": WHEN, "audio": "true", **form},
+        files={"images": ("photo.jpg", photo, "image/jpeg")} if photo else None,
+    )
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def stream(api: TestClient, transcript: str, command_id: str, photo: bytes | None = None):
+    """The same command on the streaming route: the events, one for each line."""
+    r = api.post(
+        "/v1/command/stream",
+        headers=AUTH,
+        data={"id": command_id, "transcript": transcript, "time": WHEN, "audio": "true"},
+        files={"images": ("photo.jpg", photo, "image/jpeg")} if photo else None,
+    )
+    assert r.status_code == 200, r.text
+    assert r.headers["content-type"].startswith("application/x-ndjson")
+    return [json.loads(line) for line in r.text.splitlines() if line]
+
+
+def trivia() -> GameTurn:
+    return GameTurn(
+        speech="First question: what is the capital of France?",
+        answered_correctly=None,
+        game_over=False,
+        secret=None,
+    )
+
+
+# --- command replies (POST /v1/command) ---------------------------------------------------------
+
+
+def test_a_receipt_reply_with_audio_cost_and_budget(api, fake, photo):
+    fake.answers = [receipt()]
+    reply = send(api, "log this receipt", "contract-receipt-0001", photo)
+    assert reply["audio"] and reply["data"]["saved"] is True
+    check("command_reply_receipt.json", reply)
+
+
+def test_a_reply_sent_again_for_the_same_id(api, fake, photo):
+    fake.answers = [receipt()]
+    send(api, "log this receipt", "contract-receipt-0002", photo)
+    again = send(api, "log this receipt", "contract-receipt-0002", photo)
+    assert again["data"]["replayed"] is True and len(fake.calls) == 1
+    check("command_reply_replayed.json", again)
+
+
+def test_a_game_reply_that_waits_for_an_answer(api, fake):
+    fake.answers = [trivia()]
+    reply = send(api, "let's play trivia", "contract-game-0001")
+    assert reply["data"]["awaiting_reply"] is True
+    check("command_reply_game.json", reply)
+
+
+def test_a_reply_that_ended_a_game(api, fake):
+    fake.answers = [trivia()]
+    send(api, "let's play trivia", "contract-game-0002")
+    reply = send(api, "I left my keys on the desk", "contract-game-0003")
+    assert reply["data"]["game_ended"] is True and reply["speech"].startswith("Game ended.")
+    check("command_reply_game_ended.json", reply)
+
+
+def test_the_reply_to_a_fragment_that_was_ignored(api, fake):
+    reply = send(api, "Or", "contract-ignored-0001", heard="true")
+    assert reply["data"]["ignored"] is True and reply["audio"] is None and fake.calls == []
+    check("command_reply_ignored.json", reply)
+
+
+def test_a_forget_reply_names_what_was_deleted(api, fake):
+    send(api, "remember my passport is in the desk drawer", "contract-spot-0001")
+    reply = send(api, "forget that", "contract-forget-0001")
+    assert reply["data"]["forgot_id"] == "contract-spot-0001"
+    check("command_reply_forget.json", reply)
+
+
+def test_a_glance_reply_with_cards(api, fake):
+    fake.answers = [
+        GlanceAnswer(
+            speech="Here's the knot.",
+            cards=[
+                ModelCard(
+                    type="list",
+                    title="Bowline",
+                    body="Four steps",
+                    items=["Make a loop", "Up through", "Round the back", "Back down"],
+                    query=None,
+                    seconds=None,
+                ),
+                ModelCard(
+                    type="map",
+                    title="Harbour chandlery",
+                    body=None,
+                    items=[],
+                    query="chandlery near the harbour",
+                    seconds=None,
+                ),
+                ModelCard(
+                    type="timer", title="Practice", body=None, items=[], query=None, seconds=120
+                ),
+            ],
+        )
+    ]
+    reply = send(api, "show me how to tie a bowline", "contract-glance-0001")
+    assert [c["type"] for c in reply["data"]["cards"]] == ["list", "map", "timer"]
+    check("command_reply_glance.json", reply)
+
+
+def test_a_where_is_reply_that_points_at_a_photo(api, fake, photo):
+    fake.answers = [Spot(place="on the hall table")]
+    send(api, "remember my keys are here", "contract-spot-0002", photo)
+    reply = send(api, "where are my keys?", "contract-find-0001")
+    assert reply["data"]["photo_capture_id"] == "contract-spot-0002"
+    check("command_reply_find.json", reply)
+
+
+# --- the reply stream (POST /v1/command/stream) -------------------------------------------------
+
+
+def test_a_streamed_reply_sentence_by_sentence(api, fake, photo):
+    fake.answers = [
+        AskAnswer(
+            speech="That's a monstera. It needs watering about once a week.",
+            full="A monstera deliciosa, often called a Swiss cheese plant. Water weekly.",
+        )
+    ]
+    events = stream(api, "what is this?", "contract-stream-0001", photo)
+    assert [e["event"] for e in events] == ["sentence", "sentence", "done"]
+    assert all(e["audio"] for e in events[:2])
+    check("command_stream.ndjson", events)
+
+
+def test_a_streamed_translation_names_its_language(deps, fake):
+    settings = replace(deps.settings, translator=True)
+    on = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
+    fake.answers = [
+        SpokenTranslation(
+            translation="¿Dónde está la estación?",
+            language="Spanish",
+            language_code="es-ES",
+            pronunciation=None,
+            back="Where is the station?",
+        )
+    ]
+    events = stream(
+        TestClient(create_app(on, ShortVoice())),
+        "how do you say where is the station in Spanish",
+        "contract-stream-0002",
+    )
+    assert [e["event"] for e in events] == ["sentence", "done"]
+    assert events[0]["lang"] == "es-ES" and events[0]["audio"] is None
+    check("command_stream_translate.ndjson", events)
+
+
+def test_a_stream_that_fails_ends_with_an_error_line(api, fake):
+    # Anything but a ClaudeError (those are spoken as a reply) ends the stream this way.
+    fake.answers = [RuntimeError("The model client stopped unexpectedly.")]
+    events = stream(api, "what colour is that sign?", "contract-stream-0003")
+    assert [e["event"] for e in events] == ["error"]
+    check("command_stream_error.ndjson", events)
+
+
+# --- controls and photo rules -------------------------------------------------------------------
+
+
+def test_the_controls_with_a_saved_mapping_and_the_tuning(api):
+    # Saved once first, so the mapping has a time and one binding of every kind of value.
+    custom = {"on": True, "action": "say", "text": "what am I looking at", "photo": True}
+    saved = api.put(
+        "/v1/controls",
+        headers=AUTH,
+        json={"hold_seconds": 0.6, "bindings": {"finger_2": {"idle": custom}}},
+    )
+    assert saved.status_code == 200, saved.text
+    bundle = api.get("/v1/controls", headers=AUTH).json()
+    assert bundle["mapping"]["updated_at"] and bundle["tuning"]["short_commands"]
+    check("controls.json", bundle)
+
+
+def test_the_photo_rules_with_one_kept_and_one_expiring_mode(api):
+    table = api.get("/v1/router", headers=AUTH).json()
+    # Two rules stand for the list (a mode that saves, and one that needs an answer now), so
+    # the example changes when a field does and not with every new keyword.
+    picked = [next(r for r in table["rules"] if r["mode"] == mode) for mode in ("receipt", "games")]
+    check("router_rules.json", {**table, "rules": picked})
+
+
+# --- phone to PC: the log upload (POST /v1/logs) ------------------------------------------------
+
+
+def test_the_log_upload_example_is_accepted_and_stored_as_sent(api, deps):
+    batch = json.loads((CONTRACT / "logs_upload.json").read_text(encoding="utf-8"))
+    assert set(batch) == {"entries"}
+    for entry in batch["entries"]:
+        # Exactly the fields the backend has: one more or one fewer on either side fails here
+        # or in the iOS test, which compares the app's own upload with this file.
+        assert set(entry) == set(LogEntry.model_fields), entry
+    r = api.post("/v1/logs", headers=AUTH, json=batch)
+    assert r.status_code == 200, r.text
+    assert r.json() == {"stored": len(batch["entries"])}
+    rows = deps.conn.execute(
+        "SELECT ts, level, source, event, message, data_json FROM logs ORDER BY id"
+    ).fetchall()
+    stored = [{**dict(row), "data": json.loads(row["data_json"])} for row in rows]
+    for row in stored:
+        del row["data_json"]
+    assert stored == batch["entries"]
+
+
+# --- the folder ---------------------------------------------------------------------------------
+
+
+def test_every_example_is_checked_here_and_decoded_by_the_ios_tests():
+    names = {p.name for p in CONTRACT.iterdir()}
+    assert names == set(MADE_HERE) | set(WRITTEN_BY_HAND)
+    swift = IOS_TESTS.read_text(encoding="utf-8")
+    missing = sorted(name for name in names if f'"{name}"' not in swift)
+    assert not missing, f"ContractTests.swift does not read {missing}"

@@ -1,0 +1,59 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "awaiting_reply": false,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-receipt-0002",
+    "card_last4": "4417",
+    "category": "groceries",
+    "cost_usd": 0.0042,
+    "date": "2026-12-03",
+    "items": [
+      {
+        "name": "Milk",
+        "price_cents": 389,
+        "qty": 1.0
+      }
+    ],
+    "merchant": "Walmart",
+    "mode": "receipt",
+    "payment_type": "debit",
+    "receipt_id": 1,
+    "replayed": true,
+    "return_by": null,
+    "route": {
+      "calls": 1,
+      "escalated": false,
+      "label": "Sonnet 5.5",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "step": "smart"
+    },
+    "saved": true,
+    "server_ms": 120,
+    "server_split": {},
+    "subtotal_cents": 2210,
+    "tax_cents": 131,
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "received": 30,
+      "routed": 40,
+      "stored": 50,
+      "tts_done": 60,
+      "tts_first": 70
+    },
+    "tip_cents": null,
+    "total_cents": 2341
+  },
+  "display": "$23.41 at Walmart, groceries\nDate: 2026-12-03\nSubtotal: $22.10\nTax: $1.31\nPaid by: debit ending 4417\n1 item\n  Milk  $3.89",
+  "speech": "$23.41 at Walmart, groceries. Saved."
+}
