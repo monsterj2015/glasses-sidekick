@@ -717,12 +717,12 @@ final class AppModel: ObservableObject {
       do {
         let raw: Data
         if let taken { raw = taken } else { raw = try await source(for: selectedSource).capturePhoto() }
-        let checked = try FaceBlur.process(raw, maxSide: maxSide)
+        let checked = try await FaceBlur.processOffMain(raw, maxSide: maxSide)
         jpeg = checked.jpeg
         update(command.id) { $0.photo = checked.jpeg }
         if photoRules?.mode(for: transcript) == "compare" {
           // A price check: a barcode read here saves the model from guessing the product.
-          command.barcode = CodeReader.read(raw).compactMap(\.productDigits).first
+          command.barcode = await CodeReader.readOffMain(raw).compactMap(\.productDigits).first
         }
         clock.mark("photo")
         Log.info("command", "photo", "\(checked.jpeg.count) bytes", ["id": command.id, "faces_blurred": "\(checked.faces)"])
@@ -1019,8 +1019,8 @@ final class AppModel: ObservableObject {
       let raw: Data
       if let taken { raw = taken } else { raw = try await source(for: selectedSource).capturePhoto() }
       // The code is read here, on the phone. Only the face-blurred copy is shown and kept.
-      let codes = CodeReader.read(raw)
-      let kept = try FaceBlur.process(raw, maxSide: PhotoRules.unsureSide)
+      let codes = await CodeReader.readOffMain(raw)
+      let kept = try await FaceBlur.processOffMain(raw, maxSide: PhotoRules.unsureSide)
       Log.info("extras", "codes_read", "\(codes.count) found")
       showLocal(CodeSummary.describe(codes), for: transcript, photo: kept.jpeg)
     } catch {
@@ -2193,7 +2193,7 @@ final class AppModel: ObservableObject {
       do {
         let photo = try await source(for: selectedSource).capturePhoto()
         guard let client else { throw CaptureError.failed("The backend isn't set up yet.") }
-        let checked = try FaceBlur.process(photo)
+        let checked = try await FaceBlur.processOffMain(photo)
         try await client.sendFrame(checked.jpeg, labels: "gesture")
         if silent { buzz(1) } else { speaker.say("Saved the photo.") }
         Log.info("controls", "photo_kept", "\(checked.jpeg.count) bytes", ["faces_blurred": "\(checked.faces)"])

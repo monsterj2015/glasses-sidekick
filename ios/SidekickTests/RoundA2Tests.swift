@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @testable import Sidekick
@@ -196,5 +197,36 @@ final class RoundA2Tests: XCTestCase {
   func testACameraStoppedTwiceIsLeftOff() {
     XCTAssertTrue(
       GlassesCamera.gaveUpText(nil, startTimedOut: false).hasPrefix("The glasses stopped the camera twice"))
+  }
+
+  /// Face blur on a background thread gives the same photo as on the main thread, and still
+  /// refuses one it can't read, so nothing unchecked can be sent.
+  @MainActor
+  func testFaceBlurOffTheMainThreadGivesTheSamePhoto() async throws {
+    let size = CGSize(width: 800, height: 600)
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    let plain = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+      UIColor.white.setFill()
+      ctx.fill(CGRect(origin: .zero, size: size))
+    }
+    let png = try XCTUnwrap(plain.pngData())
+    let here = try FaceBlur.process(png)
+    let there = try await FaceBlur.processOffMain(png)
+    XCTAssertEqual(there.faces, here.faces)
+    XCTAssertEqual(UIImage(data: there.jpeg)?.size, UIImage(data: here.jpeg)?.size)
+    do {
+      _ = try await FaceBlur.processOffMain(Data("not an image".utf8))
+      XCTFail("A photo that can't be read must be refused")
+    } catch FaceBlur.BlurError.unreadable {
+    } catch {
+      XCTFail("Expected the unreadable-photo error, got \(error)")
+    }
+  }
+
+  /// The glasses check skips a question after 20 seconds; in UI tests it waits 120.
+  func testTheCheckWaitsLongerForAnAnswerInUITests() {
+    XCTAssertEqual(GlassesCheck.offerWait(uiTesting: false), 20)
+    XCTAssertEqual(GlassesCheck.offerWait(uiTesting: true), 120)
   }
 }

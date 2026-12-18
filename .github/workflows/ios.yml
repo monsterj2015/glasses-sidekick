@@ -344,7 +344,8 @@ jobs:
         # SidekickUITests 499 s, of which the pause test is 113 s and the background test 48 s.
         # The unit tests (about 3 minutes) run first in unit+ui-2: right after the simulator
         # boots, the first mock stream can miss DAT's start limit of about 5 s (runs 50224761032
-        # and 50227569584), and GlassesUITests streams in its first test.
+        # and 50227569584), and GlassesUITests streams in its first test. That helped in some
+        # runs only; it also saves a runner.
         # Every test gets its own -only-testing/-skip-testing flag here; new tests in
         # SidekickUITests fall into ui-3 by themselves.
         include:

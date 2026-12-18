@@ -55,6 +55,13 @@ enum FaceBlur {
     return Result(jpeg: jpeg, faces: rects.count)
   }
 
+  /// `process` on a background thread. Vision runs over the photo six times (the whole photo,
+  /// four quarters, people), long enough to hold up the screen on the main thread: in CI one
+  /// photo command kept the app's main thread busy for over 30 seconds (run 50248447495).
+  static func processOffMain(_ data: Data, maxSide: Int? = nil) async throws -> Result {
+    try await Task.detached(priority: .userInitiated) { try process(data, maxSide: maxSide) }.value
+  }
+
   /// Every area to blur, in pixels with the origin at the top left. See the three passes above.
   /// If any pass fails the error is thrown, so a photo that was not fully checked is not sent.
   static func areasToBlur(in cg: CGImage) throws -> [CGRect] {

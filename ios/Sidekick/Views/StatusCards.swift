@@ -43,7 +43,7 @@ struct GlassesCheckCard: View {
           VStack(alignment: .leading, spacing: 8) {
             Text(offer.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Palette.text)
               .accessibilityIdentifier("check_offer_question")
-            Text("It goes back off when the check ends. Skipped by itself after \(Int(GlassesCheck.offerWait)) seconds.")
+            Text("It goes back off when the check ends. Skipped by itself after \(Int(check.offerSeconds)) seconds.")
               .font(.footnote).foregroundStyle(Theme.Palette.text3)
             HStack(spacing: 12) {
               Button("Turn on") { check.answerOffer(true) }

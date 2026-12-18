@@ -114,7 +114,11 @@ final class GlassesCheck: ObservableObject {
   @Published private(set) var offer: SwitchOffer?
 
   /// How long an offer waits before the step is skipped, so a check left alone still ends.
-  static let offerWait: TimeInterval = 20
+  /// UI tests wait longer: on a slow runner XCTest took 24 s to come back from one tap, and the
+  /// check skipped its next question before the test could answer it (run 50248447495).
+  nonisolated static func offerWait(uiTesting: Bool) -> TimeInterval { uiTesting ? 120 : 20 }
+  /// The wait for this app: see `offerWait`.
+  let offerSeconds: TimeInterval
 
   private var answer: Bool?
   /// Switches turned on for this run, turned off again at the end.
@@ -128,6 +132,7 @@ final class GlassesCheck: ObservableObject {
 
   init(model: AppModel) {
     self.model = model
+    offerSeconds = GlassesCheck.offerWait(uiTesting: model.checkIsUITest)
   }
 
   func start() {
@@ -161,7 +166,7 @@ final class GlassesCheck: ObservableObject {
     offer = wanted
     Log.info("glasses_check", "offer", wanted.name, ["run": run])
     await model.checkSay(wanted.question + " Tap Turn on or Skip.")
-    let deadline = Date().addingTimeInterval(Self.offerWait)
+    let deadline = Date().addingTimeInterval(offerSeconds)
     while answer == nil, Date() < deadline, !Task.isCancelled {
       try? await Task.sleep(nanoseconds: 200_000_000)
     }

@@ -46,6 +46,11 @@ enum CodeReader {
     }
   }
 
+  /// `read` on a background thread, so Vision doesn't hold up the screen.
+  static func readOffMain(_ jpeg: Data) async -> [ScannedCode] {
+    await Task.detached(priority: .userInitiated) { read(jpeg) }.value
+  }
+
   /// Every code Vision can read in the photo, largest first.
   static func read(_ jpeg: Data) -> [ScannedCode] {
     guard let image = UIImage(data: jpeg)?.cgImage else { return [] }
