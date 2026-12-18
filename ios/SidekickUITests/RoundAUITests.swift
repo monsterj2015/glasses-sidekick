@@ -177,10 +177,16 @@ final class RoundAUITests: XCTestCase {
   }
 
   /// Taps a step's mock button whenever it shows, until the step passes. The button only shows
-  /// while its step is running. Swipes bring it between the screen's header and the tab bar,
-  /// then it is tapped by its place on screen. Neither step records a failure when the button
-  /// goes away as its step ends, as an element tap would (run 50233943642). Returns whether
-  /// the step passed.
+  /// while its step is running. Short drags bring it between the screen's header and the tab
+  /// bar, then it is tapped by its place on screen. Neither step records a failure when the
+  /// button goes away as its step ends, as an element tap would (run 50233943642). Returns
+  /// whether the step passed.
+  ///
+  /// Drags, not swipes: a swipe scrolls a whole screen, and when the button sat just below the
+  /// tab bar a swipe up put it under the header, a swipe down then scrolled it clean off the
+  /// list (which drops rows that leave the screen), and the test never found it again: the
+  /// touchpad step failed five times out of five in run 50293808411, after fifteen earlier
+  /// tests had left Status with more rows above the check. A drag of 250 pt can't overshoot.
   private func tapMock(_ button: String, until step: String) -> Bool {
     let row = element(step)
     let mock = element(button)
@@ -188,24 +194,41 @@ final class RoundAUITests: XCTestCase {
       XCTFail("\(button) should show on the step's card. On screen: \(onScreen())")
       return false
     }
+    // Which way the list was last moved, so a button that left the screen is looked for by
+    // moving back the other way.
+    var lastDrag: CGFloat = 250
     for _ in 0..<20 {
       if row.exists, row.label.contains("Passed") { return true }
+      let screen = app.frame
       // A snapshot throws, instead of failing the test, when the button has just gone.
       if let frame = try? mock.snapshot().frame {
-        let screen = app.frame
-        if frame.midY < screen.minY + 140 {
-          app.swipeDown()
-        } else if frame.midY > screen.maxY - 160 {
-          app.swipeUp()
+        if frame.minY < screen.minY + 140 {
+          lastDrag = 250
+          drag(by: lastDrag)
+        } else if frame.maxY > screen.maxY - 160 {
+          lastDrag = -250
+          drag(by: lastDrag)
         } else {
           app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: frame.midX, dy: frame.midY)).tap()
         }
+      } else if !mock.exists {
+        lastDrag = -lastDrag
+        drag(by: lastDrag)
       }
       Thread.sleep(forTimeInterval: 1.5)
     }
     let label = row.exists ? row.label : "not on screen"
     XCTAssertTrue(label.contains("Passed"), "\(step) should pass. It was: \(label). On screen: \(onScreen())")
     return label.contains("Passed")
+  }
+
+  /// Moves the content on screen by `dy` points (positive: down, so what is above comes into
+  /// view) with a slow drag from the middle of the screen, which does not fling.
+  private func drag(by dy: CGFloat) {
+    let screen = app.frame
+    let from = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: screen.midX, dy: screen.midY))
+    let to = from.withOffset(CGVector(dx: 0, dy: dy))
+    from.press(forDuration: 0.1, thenDragTo: to)
   }
 
   /// Waits until a check step has a result: passed, failed or skipped. Returns whether it has one.
