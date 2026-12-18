@@ -2,6 +2,7 @@
 
 ## Current state (2026-12-17)
 
+- Round A.2 (faster builds, numbers tuned from the PC, the Meta Developer Center setup, the Hey Meta step, mock buttons on the check's cards, and the head-gestures switch) is built: see "Round A.2" at the top of Done and "Round A.2: phone test" under Next. Backend: 466 tests. The CI run and its times are added once it is green.
 - Round A.1 (fixes from the phone test of build 50197085784) is built: see "Round A.1" at the top of Done and "Round A.1: phone test" under Next. Build: CI run 50212623605, green (192 unit tests, 25 simulator UI tests). Real-model spend: about 0.3 cents (`eval router` 22 of 22, `eval latency` twice). Backend: 445 tests.
 - Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: CI run 50197085784, green (170 unit tests, 24 simulator UI tests, all three .ipa files); it is the build to sideload. Real-model spend this round: $0.0004 (`eval router`, 16 of 17; the miss, an Apple stock question routed to ask instead of live, is not from this round). Backend: 383 tests.
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
@@ -46,6 +47,13 @@
 
 ## Waiting on Collan
 
+Round A.2 (2026-12-17):
+
+- **GitHub Pages:** it has to be on for the universal link `https://monsterj2015.github.io/glasses-sidekick/meta/` to exist. It serves the repo's `docs/` folder from `main`.
+- **Developer Center, Round A.2** (below): bundle ID, Team ID and universal link, then a new version on Beta.
+- **Secrets, only if the release-channel variant is needed:** `docs/SIDELOAD.md` step 5. You run the three `gh secret set` lines yourself.
+- **Dec 25:** "Hey Meta, start Sidekick" through the glasses check, in Developer Mode first (see "Dec 25 with the glasses").
+
 Needs real hardware:
 
 - Phase 0 manual test step 5 (real glasses stream under free signing), the Sideloadly log with the Team ID, and the Developer Center checklist below. Phase 3 needs all three.
@@ -89,7 +97,7 @@ What the log tells me: `pocket started`, `wake_command`, `command reply`, any `w
 
 Also to try that day, each a real-glasses check I cannot make from here:
 
-- "Hey Meta, start Sidekick" with the phone locked (needs Voice Invocation switched on in the Developer Center). Does Sidekick's tone play, and does the next thing you say get answered?
+- "Hey Meta, start Sidekick" with the phone locked (Voice Invocation is on in the Developer Center; it may also need a version on the Beta channel). Does Sidekick's tone play, and does the next thing you say get answered?
 - Action Button: iPhone Settings > Action Button > Shortcut > "Start Sidekick listening" (iOS 18 or later). Press it with the phone locked.
 - Swipe Sidekick away in the app switcher, lock the phone, and try the capture button, then the Action Button shortcut. This shows whether anything can bring it back after it is killed.
 - Camera on with hand signs while locked, and a head nod or shake after a question.
@@ -97,7 +105,7 @@ Also to try that day, each a real-glasses check I cannot make from here:
 
 Silent controls, to test on real glasses and with real hands (each has its own switch in Settings > Controls):
 
-- Developer Center: turn on **Inputs** and **Motion** for Sidekick (experimental capabilities), then make a new version on the Beta channel. Without this the status line says "error: permissionDenied".
+- Developer Center: **Inputs** and **Motion** are on (done 2026-12-17); a new version on the Beta channel may still be needed. Without it the status line says "error: permissionDenied".
 - Capture button: does a short press still take the glasses' own photo, and does a hold still start their own video, while Sidekick is listening? A short press now asks "what is this?", so it may take two photos.
 - Touchpad: a single tap pauses the glasses' session. Check that Sidekick says so, does **not** resume it by itself (wait a minute), and that a second tap, or Resume on the Status tab, brings it back. Check that a double tap stops Sidekick talking. Try all four swipes and watch the log for `swipe_seen`: it shows whether swipes reach the app at all.
 - Nod and shake: use "Learn from my nod" and "Learn from my head shake" first (Meta's known issue turns the axes by 90 degrees). Then say whether a normal nod is caught and whether walking sets it off.
@@ -124,6 +132,55 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Round A.2: faster builds, the Meta setup and the Hey Meta step (2026-12-17)
+
+- **Faster builds.** The iOS workflow now has four jobs:
+  - The .ipa job caches Swift packages and the precompiled SDK modules. As soon as it uploads, the run page shows the download command; it doesn't wait for the tests.
+  - A second job builds the app and both test bundles once, for the simulator.
+  - The tests run from that build on four runners at the same time: the unit tests, and the UI tests in three groups balanced by their past times.
+  - A pushed change only to the backend no longer starts the iOS workflow, unless it touches a file the app or the UI tests talk to (the list is in `ios.yml`).
+  - Before: the .ipa was ready about 2 min 46 s after the start, and the whole run took 29 min 10 s (run 50212623605). After: added with the run.
+- **Tuning from the PC.** These numbers now come from the PC: the end-of-speech silence, the talk-button release waits, the wake-word-alone wait, the fragment rule (minimum words and the short-command list), the wait for the PC's voice, the microphone retry times, the earcon level and the quick-question word limit.
+  - Put overrides in `data\tuning.json` and restart `sidekick serve`. `sidekick tuning` prints the values in use and where they came from.
+  - The phone reads them with the controls, every 30 seconds. It keeps the last values it got and uses them when the PC can't be reached. It falls back to its built-in values (the same numbers) only if it never got any.
+  - Status shows where the numbers came from.
+- **The real bundle ID and Team ID.** Status's signature card shows:
+  - the bundle ID the phone really runs (Sideloadly may change it);
+  - the Team ID from the signing profile;
+  - the variant (Developer Mode or Release channel);
+  - where the tuning came from.
+
+  The app logs them at launch (`app identity`). The countdown already used the profile's real expiry date.
+- **Universal link page.** `docs/meta/index.html` forwards `https://monsterj2015.github.io/glasses-sidekick/meta/<path>?<query>` to `sidekick://meta/<path>?<query>`, with an "Open Sidekick" button. `docs/404.html` does the same for longer paths. The page has no scripts from elsewhere and no tracking.
+- **Release-channel variant.** `gh workflow run ios.yml -f release_channel=true` builds `Sidekick-release.ipa`, kept for one day. It carries the Meta App ID, the client token and the Team ID from Actions secrets, and the Pages address as Meta AI's way back.
+  - The ordinary build is unchanged: it is the Developer Mode build, and the secrets never reach it.
+  - The app rebuilds the HTTPS callback before giving it to DAT.
+  - How to switch and switch back: `docs/SIDELOAD.md` step 5. The client token is the kind meant to ship inside apps: DAT_NOTES section 16.
+- **Hey Meta step.** The glasses check's tenth and last step asks you to say "Hey Meta, start Sidekick". It passes when a LaunchApp arrives within 30 seconds and Sidekick's sendSuccess answer is delivered.
+- **Mock buttons on the step's card.** With mock glasses, the step that is waiting shows its own buttons:
+  - Press capture
+  - Double tap and Swipe
+  - Nod
+  - Hey Meta
+
+  Both runs on Dec 17 failed with "No capture press in 15 s" because the presses were on another screen. Real glasses still need real presses.
+- **Head gestures stayed on (run bef70ab3).** At the end of the check, the two switches were turned off one after the other, and each change sent a `controls flags` line. The log's new repeat grouping keyed lines without their data. It took the second line (both off) for a repeat of the first (head still on) and held it back, so the log showed head gestures on.
+
+  Fixed both ways:
+  - Lines with different data are no longer grouped.
+  - The check now restores both switches in one change.
+
+  The UI test turns both switches on during a check and checks that both toggles are off afterwards.
+- Tests: backend 466 (21 new, for tuning). iOS: new unit tests for:
+  - the switch restore
+  - log grouping with data
+  - the Team ID from a profile
+  - the HTTPS callback
+  - the mock buttons
+  - reading, keeping and using the tuning
+
+  UI tests: the check now includes the Hey Meta step, and the Turn on test covers both switches, the card's mock buttons and the switches being off afterwards.
 
 ### Round A.1: phone test fixes (2026-12-17)
 
@@ -509,6 +566,21 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Round A.2: phone test (no glasses needed, about 10 minutes)
+
+Build: the CI run for the Round A.2 commit (added here once green). Restart `sidekick serve` on the PC first (the backend changed).
+
+1. **IDs.** Sideload the build. On Status, the signature card shows Bundle ID, Team ID, "Variant: Developer Mode" and "Tuning: From the PC (…)". Note the bundle ID and Team ID: the Developer Center steps need them. On the PC, `sidekick logs` shows an `app identity` line with the same two.
+2. **Glasses check on mock glasses.** Photo from = Mock glasses, then Status > Run the glasses check.
+   - At "Turn on glasses buttons?" tap **Turn on**. On the capture step tap the card's **Press capture**, and on the touchpad step **Double tap**.
+   - At "Turn on head gestures?" tap **Turn on**, then **Nod** (it may need two taps).
+   - Then tap **Hey Meta**.
+
+   Capture button, touchpad and Hey Meta should pass. Afterwards, Settings > Controls: both "Capture button and touchpad" and "Nod and head shake" are off.
+3. **Tuning.** On the PC, create `data\tuning.json` containing `{"end_silence_s": 1.5}`. Restart `sidekick serve` and run `.venv\Scripts\python -m sidekick tuning`: it names the file. Within half a minute, `sidekick logs` shows `tuning adopted` with `end_silence_s` 1.5, and Status's Tuning line has a new time. A wake-word command now waits 1.5 s of silence.
+4. **Offline tuning.** Stop the PC, close Sidekick from the app switcher and open it again: Status still says "From the PC (…)", not "Built in". Delete `data\tuning.json` and start the PC again.
+5. **The link page** (once Pages is on). On the phone, open `https://monsterj2015.github.io/glasses-sidekick/meta/?test=1` in Safari. Safari asks to open Sidekick; tap Open, and Sidekick opens. Nothing else should happen (it isn't a Meta callback).
+
 ## Round A.1: phone test (no glasses needed, about 10 minutes)
 
 Build: CI run 50212623605 (`gh run download 50212623605 --name Sidekick-unsigned-ipa --dir builds`). Keep the PC running `sidekick serve`.
@@ -541,7 +613,8 @@ Tell me what failed, if anything.
 ## Dec 25 with the glasses
 
 - Update the Meta AI app (V302 or newer) and the glasses firmware (V130 or newer), then **restart the glasses**: photos can fail until then.
-- Developer Center: turn on Inputs and Motion (and the rest of the checklist), make a new version on the Beta channel.
+- Developer Center: the Round A.2 steps in the checklist below (Voice Invocation, Inputs, Motion and the app name are already done). Make a new version, wait until it says Ready, and assign it to Beta.
+- **Hey Meta first, in Developer Mode:** with the ordinary build, run the glasses check; its last step asks you to say "Hey Meta, start Sidekick". If it fails with "No LaunchApp in 30 s", switch to the release-channel variant (`docs/SIDELOAD.md` step 5), connect it through the Beta channel and run the check again. Then switch back.
 - Settings > Controls: turn on "Capture button and touchpad" and "Nod and head shake", pick Photo from = Glasses, then Status > Run the glasses check and follow what it says. `sidekick logs --check` on the PC keeps the result.
 - Then try "High-quality photos" on, and take a receipt photo: Status > Glasses > Last glasses photo says "high-quality" if Camera.photo works over Bluetooth Classic.
 - An iPhone 17 on iOS 26 may connect hands-free with no audio (known issue); an iPhone 16 should be fine.
@@ -719,13 +792,18 @@ Site: https://wearables.developer.meta.com
 - [ ] Meta AI app: update it to **V302 or newer** and the glasses firmware to **V130 or newer** (the minimums for DAT 1.2.0 on the Version Dependencies page). After a firmware update, restart the glasses: photo capture can fail until then (known issue).
 - [ ] Meta AI app: Settings > App Info > tap the App version number five times > turn on Developer Mode.
 - [ ] Create a project for Sidekick.
-- [ ] Configuration: add the iOS app with bundle ID `com.collan.sidekick` and the Apple Team ID.
-- [ ] Product listing: set the app name to **Sidekick** (this is the word matched for "Hey Meta, start Sidekick").
-- [ ] Configuration > Capabilities > **Show experimental capabilities**: turn on Voice Invocation, Speech, Inputs, **Motion** and Camera Capture. Leave Audio Streaming off.
+- [ ] **Round A.2:** Configuration > iOS app details. Enter:
+  - the **bundle ID** and **Team ID** exactly as Status shows them on the signature card;
+  - **Universal link**: `https://monsterj2015.github.io/glasses-sidekick/meta/` (needs GitHub Pages on).
+
+  Without the Team ID the site refuses to create a version ("Add a Team ID before creating a new version"). It refuses a custom scheme like `sidekick://` in the universal link field. See DAT_NOTES section 16.
+- [x] Product listing: the app name is **Sidekick** (done by Collan, 2026-12-17). It is the word matched for "Hey Meta, start Sidekick".
+- [x] Configuration > Capabilities > **Show experimental capabilities**: Voice Invocation, Inputs and **Motion** are on (done by Collan, 2026-12-17). Leave Audio Streaming off.
+- [ ] Speech and Camera Capture: only if those features are tried.
 - [ ] Only if you try `Sidekick-entitled.ipa` with a paid team: turn on **Wi-Fi Aware** too (DAT 1.2.0, iOS 26.5 or later, development and beta only).
-- [ ] Distribute: create a **new version** after saving capabilities (a saved change does not update existing versions).
+- [ ] Distribute > Versions: create a **new version** after the iOS details are saved, and wait until its Build says **Ready** (10 to 30 minutes). A saved change does not update existing versions.
 - [ ] Distribute > Release channels > Beta: assign that version and invite your own Meta account as a tester. Needs the organization verified.
-- [ ] Later, only if a release-channel build is needed: store the project's `META_APP_ID` and `CLIENT_TOKEN` as Actions secrets.
+- [ ] Only if the release-channel variant is needed: store `META_APP_ID`, `CLIENT_TOKEN` and `APPLE_TEAM_ID` as Actions secrets (`docs/SIDELOAD.md` step 5).
 
 The last five items are not needed until Phase 3/4. The exact labels come from Meta's docs and may differ slightly on the site.
 
@@ -784,6 +862,29 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-17, Round A.2. Approved by Collan:
+  - My three defaults:
+    - The full UI test set runs on every push, split three ways.
+    - Tuning overrides live in `data/tuning.json`.
+    - The release variant is built only when started by hand.
+  - His changes:
+    - The phone keeps the last tuning it got, and uses built-in values only if it never got any.
+    - The release artifact is kept for one day, and the client token was confirmed as the kind that ships inside apps (DAT_NOTES section 16).
+    - Voice Invocation, Inputs, Motion and the app name were already done in the Developer Center.
+- 2026-12-17, Round A.2, my choices:
+  - The unit tests run on their own fourth runner instead of after the simulator build, so the UI groups don't wait for them.
+  - Only the precompiled modules are cached, not the whole DerivedData: a fresh checkout dates every file anew, so cached object files would be rebuilt anyway.
+  - A bad value in `data/tuning.json` throws out the whole file (defaults, with a warning on the PC). The phone also refuses an out-of-range value on its own, keeping its built-in value for that one number.
+  - The tuning reaches the phone with the controls refresh (every 30 s), so a server restart is applied within half a minute. The values are stored on the phone only when they change.
+  - `earcon_gain` multiplies the earcon level. A player can't go above full volume, so values above 1 only matter when the speech volume is below full.
+  - The Pages site serves the whole `docs/` folder, which is already public in the repo. `.nojekyll` makes Pages serve the files as they are.
+  - The app first gives DAT the HTTPS address rebuilt from the redirect, then the `sidekick://` form if DAT refuses it (answers false or throws).
+  - The Hey Meta step starts the voice invocation stream for its 30 seconds even with pocket mode off, without asking first. You start the check yourself, and the stream stops after the step. With every switch off, nothing else starts it.
+  - Besides `app.py`, the iOS workflow also runs for changes to `__main__.py` (CI starts `serve --fake` and reads `logs`), `config.py` and `pipeline.py` (the reply fields the phone reads). Changes to modes and the database don't start it.
+  - The redirect sends the callback's address through GitHub's servers (Pages access logs); only a real universal link, which free signing can't have, would avoid that.
+  - The Hey Meta step is last, waits 30 seconds, and passes only when sendSuccess reports the answer delivered. During the check, a Hey Meta does not start a pocket-mode command.
+  - The mock buttons show only with mock glasses, only on the step that is running, and not while a Turn on / Skip question is up.
+  - The ordinary build no longer receives `APPLE_TEAM_ID`. Developer Mode doesn't check it, and only the release variant needs it.
 - 2026-12-17, Round A.1, my choices:
   - Fragments are dropped without a sound; a held talk button that caught only a fragment shows "too short to send".
   - "Help", "again", "camera on/off", "keep that" and "forget today" count as short commands too.

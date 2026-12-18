@@ -238,7 +238,10 @@ Doc: [voice invocations](https://wearables.developer.meta.com/docs/develop/dat/v
 - iOS: create `VoiceInvocationsStream(wearables:)`, register listeners, then `start(deviceIdentifier:)`. Keep the stream and both tokens as stored properties or invocations stop arriving. Call `start` for each device in `wearables.devices` and on each `devicesStream()` update.
 - **Answer every invocation exactly once** with `launchApp.responseHandle.sendSuccess(actionOutput:)`. Not answering leaves Meta AI waiting and may show the wearer a fallback.
 - The spoken name is the app name set in the Developer Center project, not anything in `Info.plist`.
-- Setup needed in the Developer Center: the iOS bundle ID, the app name, **Voice Invocation** ticked under experimental capabilities, and a **new version assigned to a testing release channel**. See section 12 for what that requires.
+- Setup needed in the Developer Center: the iOS bundle ID, the app name, **Voice Invocation** ticked under experimental capabilities, and a **new version assigned to a testing release channel**. See section 12 for what that requires, and section 16 for what a version needs first.
+- "If voice invocations still don't work, confirm that your testing release channel uses the version with **Voice Invocation** enabled." `LaunchApp` is "dev and beta only" ([reference](https://wearables.developer.meta.com/docs/reference/ios_swift/dat/1.2/mwdatcore_launchapp)).
+- Mock: `glasses.services.voiceInvocation.simulateLaunchAppAction()` sends a `LaunchApp` to the app's stream; check `hasConnectedApps` first. Both are on `MockGlassesServices` in 1.2.0 and on the UI test client.
+- **Sidekick (Round A.2):** the glasses check's last step starts the stream (if pocket mode hasn't), asks for "Hey Meta, start Sidekick", and passes when a `LaunchApp` arrives and `sendSuccess` reports it delivered, within 30 seconds. With mock glasses, the step's card has a "Hey Meta" button that calls the mock.
 
 ## 11. MockDeviceKit and the MockDevice MCP
 
@@ -272,9 +275,9 @@ Experimental features (Speech, Inputs, Voice Invocations, standalone Camera Capt
 
 | Item | Needs | Free Apple ID (Sideloadly) |
 |---|---|---|
-| `MWDAT > TeamID` | Matters only for attestation outside Developer Mode | Skipped in Developer Mode. A personal team still has a Team ID; set it once known |
+| `MWDAT > TeamID` | Matters only for attestation outside Developer Mode | Empty in the Developer Mode build. A personal team still has a Team ID: Status shows it, read from the app's provisioning profile. Only the release-channel variant carries it (section 16) |
 | Callback | Custom URL scheme in Developer Mode | Works; needs no entitlement |
-| Universal Link callback | Associated Domains entitlement | Not available, not needed |
+| Universal Link callback | Associated Domains entitlement | **Not available to a personal team.** The release-channel variant uses a GitHub Pages redirect instead (section 16) |
 | Wi-Fi streaming | `com.apple.developer.networking.HotspotConfiguration` (in `ios/Sidekick.entitlements`) | **Not available.** Apple's [capability table](https://developer.apple.com/help/account/reference/supported-capabilities-ios/) lists "Hotspot" for the paid programmes only (read 2026-12-15). CI builds `Sidekick-entitled.ipa`, which asks for it, so Sideloadly's log can confirm what free signing does. Whether a photo from real glasses works without it is still unknown |
 | `com.apple.developer.networking.wifi-info` | Requested by the sample; Sidekick does not ask for it | Also paid programmes only in Apple's table ("Access WiFi information") |
 | Wi-Fi Aware (1.2.0) | `com.apple.developer.wifi-aware` = `[Subscribe]` plus Info.plist `WiFiAwareServices` and `NSAccessorySetupKitSupports` (section 15) | Unknown. Only `Sidekick-entitled.ipa` asks for it (`ios/Sidekick-entitled.entitlements`); Sideloadly's log will say whether it is kept |
@@ -325,3 +328,44 @@ Sidekick: only `Sidekick-entitled.ipa` (the Wi-Fi build, without the Bluetooth C
 - Dev and beta: motion data is rotated 90 degrees on glasses without a display (handled by the axis setting).
 - Dev and beta: taking the glasses off and on with Wear Detection on stops Inputs; re-add it (handled, section 9).
 - The page mentions neither Wi-Fi Aware, `Camera.photo` nor streaming.
+
+## 16. Creating a version, and the release-channel variant (checked 2026-12-17, DAT 1.2)
+
+Docs: [manage projects](https://wearables.developer.meta.com/docs/develop/dat/manage-projects) (Configuration, iOS Universal Link), [release channels](https://wearables.developer.meta.com/docs/develop/dat/set-up-release-channels) (Create versions), [iOS integration](https://wearables.developer.meta.com/docs/develop/dat/build-integration-ios) (Step 1: Add info properties), [submit and publish](https://wearables.developer.meta.com/docs/develop/dat/submit-and-publish) (Verify your app's ownership), [voice invocations](https://wearables.developer.meta.com/docs/develop/dat/voice-invocations) (Prerequisites).
+
+**What the Developer Center needs before it will create a version.** A version is what a release channel serves, and Voice Invocation only reaches the glasses through a version on a testing channel (section 10).
+
+1. **The iOS app details with the bundle ID.** It must be the bundle ID the phone really runs. Sideloadly can change it when it signs, so read it from the signature card on Status ("Bundle ID"), which shows `Bundle.main.bundleIdentifier`. The app also logs it at launch (`app identity`).
+2. **An Apple Team ID in each iOS configuration.** "If your project has iOS app details, each iOS configuration must include an Apple Team ID before you can create a version. Until you add one, Wearables Developer Center blocks version creation and shows **Add a Team ID before creating a new version.**" A free Apple ID's personal team has one: the signature card on Status ("Team ID") reads it from the `embedded.mobileprovision` Sideloadly puts in the app (`TeamIdentifier`, or the prefix of `application-identifier`).
+3. **An HTTPS universal link.** "Meta Wearables Developer Center doesn't accept a custom URL scheme in this field; use custom schemes only in Developer Mode, which doesn't use these details. If your project still has a custom URL scheme saved, change it to an HTTPS Universal Link the next time you edit your iOS details, and before you create a new version." Sidekick's: `https://monsterj2015.github.io/glasses-sidekick/meta/` (GitHub Pages from `docs/`, once Pages is on).
+4. **Then wait for the build.** "Builds usually complete within 10 minutes, but may take up to 30 minutes." A version can be assigned to a channel only when its Build column says **Ready**. Failed or Stale: create a new version. "Saving a capability change does not update an existing version."
+
+Already done in Sidekick's project (Collan, 2026-12-17): Voice Invocation, Inputs and Motion are ticked, and the app name is "Sidekick".
+
+**Ownership.** "the attested app must match the version's bundle ID and **Team ID**." Attestation needs a build with the project's Application ID and client token; "Developer Mode doesn't use attestation, so a build running in Developer Mode doesn't verify ownership." This matters for submitting for review, which Sidekick doesn't do; a testing channel is enough for voice invocations.
+
+**Universal links and free signing.** A real universal link needs three things: `AppLinkURLScheme` set to the HTTPS URL, the **Associated Domains** capability with `applinks:<domain>`, and an `apple-app-site-association` file at `https://<domain>/.well-known/apple-app-site-association`, "over HTTPS with a valid certificate and no redirects".
+
+- **Free signing can't carry Associated Domains.** A personal team can't sign that capability (Xcode refuses it for "Personal development teams"), so iOS never hands the HTTPS link to a sideloaded Sidekick.
+- A GitHub Pages *project* site also can't serve the AASA file: it lives under `/glasses-sidekick/`, and the file must be at the domain root.
+- **What Sidekick does instead (the release-channel variant):** the link is a plain web page, `docs/meta/index.html`. With no app claiming the link, it opens in Safari, and the page forwards to `sidekick://meta/<same path>?<same query>`. It also shows an "Open Sidekick" button in case Safari asks first. `docs/404.html` does the same for longer paths under `/meta/`. The app rebuilds the HTTPS address from what arrives and gives that to `Wearables.shared.handleUrl`, then the `sidekick://` form if DAT refuses it (answers false or throws). The page has no scripts from elsewhere, no cookies and no tracking.
+- The callback's path and query pass through GitHub's servers on the way, so they can appear in GitHub's Pages access logs. A real universal link would keep them on the phone. The `#` part never leaves the phone either way.
+- **Untested until the glasses:** whether the Meta AI app opens the link in Safari at all when no app claims it (if it asks iOS for universal links only, nothing opens), and whether DAT accepts the rebuilt URL.
+
+**The client token is meant to ship inside apps.** Evidence from the docs:
+
+- "`ClientToken` and `MetaAppID` are autogenerated in the Wearables Developer Center."
+- The integration guide's `Info.plist` sample puts it in the app: `<key>ClientToken</key><string>$(CLIENT_TOKEN)</string>`, "set this key using the ClientToken in Wearables Developer Center". Its instructions say: "Copy and paste the integration details into your iOS or Android application build."
+
+Anything in `Info.plist` can be read by anyone who has the `.ipa`. Authenticity comes from attestation ("These same identifiers are needed for **attestation** of your app, which ensures its authenticity"), which checks the bundle ID and Team ID, not from keeping the token hidden. It is an app identifier like a Facebook client token, not a server secret. The docs don't say "public" in so many words.
+
+Sidekick still keeps it out of the repo: it lives in GitHub Actions secrets. The release `.ipa` that contains it is kept for one day, because any signed-in GitHub user can download a public repo's artifacts.
+
+**The variant, in short.** `gh workflow run ios.yml -f release_channel=true` builds `Sidekick-release.ipa` (artifact `Sidekick-release-ipa`, one day). It differs from the Developer Mode build in four `MWDAT` values:
+
+- `MetaAppID` from the `META_APP_ID` secret
+- `ClientToken` from `CLIENT_TOKEN`
+- `TeamID` from `APPLE_TEAM_ID`
+- `AppLinkURLScheme`, the Pages address
+
+The ordinary build keeps all four Developer Mode values: empty, empty, empty and `sidekick://`. CI checks the built `Info.plist`: the link in both builds, and in the release build also that the App ID, client token and Team ID are filled in (without printing them). The signature card on Status shows which variant is installed. How to switch, and back: `docs/SIDELOAD.md`.
