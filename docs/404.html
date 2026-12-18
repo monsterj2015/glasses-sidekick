@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Open Sidekick</title>
+<!--
+  GitHub Pages serves this for any missing address. Under /meta/ it does what meta/index.html
+  does, so a callback with a longer path still reaches Sidekick.
+
+  The Meta AI app hands control back to Sidekick through this address (the "universal link"
+  in Meta's Wearables Developer Center). A sideloaded app with free signing cannot claim an
+  HTTPS link, so this page passes the same path and query on to Sidekick's own sidekick://
+  scheme. No tracking, no cookies, nothing loaded from anywhere else, nothing stored.
+-->
+<style>
+  body { font: 17px/1.5 -apple-system, system-ui, sans-serif; margin: 0; min-height: 100vh;
+         display: flex; align-items: center; justify-content: center;
+         background: #0b1020; color: #e8ecf5; text-align: center; }
+  main { padding: 24px; max-width: 360px; }
+  a.button { display: inline-block; margin-top: 16px; padding: 14px 28px; border-radius: 12px;
+             background: #7cc4ff; color: #0b1020; font-weight: 600; text-decoration: none; }
+  p.small { color: #9aa6bf; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Opening Sidekick&hellip;</h1>
+  <a class="button" id="open" href="sidekick://meta/">Open Sidekick</a>
+  <p class="small">If Sidekick doesn't open by itself, tap the button.</p>
+</main>
+<script>
+  // /glasses-sidekick/meta/<rest>?<query> becomes sidekick://meta/<rest>?<query>.
+  (function () {
+    var marker = "/meta/";
+    var path = location.pathname;
+    var at = path.indexOf(marker);
+    if (at < 0) {
+      // Not a Sidekick callback: an ordinary "not found".
+      document.querySelector("h1").textContent = "Page not found";
+      document.getElementById("open").style.display = "none";
+      document.querySelector("p.small").style.display = "none";
+      return;
+    }
+    var rest = path.slice(at + marker.length);
+    var target = "sidekick://meta/" + rest + location.search + location.hash;
+    document.getElementById("open").setAttribute("href", target);
+    location.replace(target);
+  })();
+</script>
+</body>
+</html>
