@@ -2,14 +2,14 @@
 
 ## Current state (2026-12-17)
 
-- Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: RUN_ID_PENDING. Backend: 383 tests.
+- Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: CI run 50197085784, green (170 unit tests, 24 simulator UI tests, all three .ipa files); it is the build to sideload. Real-model spend this round: $0.0004 (`eval router`, 16 of 17; the miss, an Apple stock question routed to ask instead of live, is not from this round). Backend: 383 tests.
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
 - Silent controls are built behind feature flags (all off by default) and were reworked after the outside review: no hand-over-the-lens sign, nothing on a single tap or tap-and-hold, swipes added as "may not arrive", and no gesture window. See "Review fixes" under Done.
 - "Save that" keeps text only (your decision of 2026-12-15). The backend's clip storage, the dashboard player and the clip endpoints are removed; an old database has its clips deleted and the column dropped the next time the backend starts.
 - Phase 3 (real glasses) has not started. Its plan was shown on 2026-12-14 and is not approved yet.
 - The latency pass is built on both sides. On the PC, the first audio of a quick answer is ready 1.5 s after the command arrives; the old way took 7.3 s. The phone's share (photo, upload, playback) is built but not measured, because that needs the phone. See "Latency pass" under Done.
-- The newest green iOS build is CI run 49831579231 (140 unit tests, 16 simulator UI tests). It is run 49749778339 (stage 3, which Collan checked on the phone and said looks good) plus the fixes from the code review of 2026-12-16, and it is the build to sideload. Backend: 369 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
+- Before Round A, the newest green iOS build was CI run 49831579231 (140 unit tests, 16 simulator UI tests). It is run 49749778339 (stage 3, which Collan checked on the phone and said looks good) plus the fixes from the code review of 2026-12-16, and it is the build to sideload. Backend: 369 tests. `Sidekick-unsigned.ipa` declares Bluetooth Classic; `Sidekick-entitled.ipa` is the Wi-Fi variant for a paid team.
 - Camera on and pocket mode (both 2026-12-15, night) are built behind their own switches. Neither has run on an iPhone or with real glasses. The pocket test for Dec 25 is under "Waiting on Collan".
 - Phone test of 2026-12-16 (run 49717590521, phone camera, no glasses): every step of the combined test passed: receipt with the new voice, speed, chips, interrupt, timer, call confirm, QR, hand signs (8 of 8), offline queue, and pocket mode with the phone locked for a minute (wake word answered in 1.6 s). One bug, the missing camera-off sound, is fixed in code and waits for a phone check.
 - The redesign was approved on 2026-12-16. Stage 1 (theme, lens, Home, Status, Settings, first-run screen, haptics), the polish from the build 34 screenshots and stage 2 (Brain and Glance tabs) are built; see Done. The Brain and Glance polish, "Forget this", the budget ring and stage 3 (gesture editor, launch animation, app icon) are built too; see "Brain and Glance polish, and stage 3" at the top of Done. The redesign's three stages are all in.
@@ -496,7 +496,7 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 Download and sideload the build in PowerShell, from the repo folder:
 
 ```powershell
-gh run download RUN_ID_PENDING --name Sidekick-unsigned-ipa --dir builds
+gh run download 50197085784 --name Sidekick-unsigned-ipa --dir builds
 ```
 
 Then sign `builds\Sidekick-unsigned.ipa` with Sideloadly as before (bundle ID `com.collan.sidekick`). Start the PC backend (`.venv\Scripts\python -m sidekick serve`).
