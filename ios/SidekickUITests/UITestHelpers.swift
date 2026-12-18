@@ -36,16 +36,15 @@ extension XCTestCase {
 
 /// What every UI test launches the app with.
 enum TestLaunch {
-  /// `--ui-testing`, plus an effects level when a CI run asks for one: a run started by hand
-  /// with `-f effects=still` draws the home screen's lens 4 times a second instead of 30 to
-  /// 60, to tell whether the drawing is what keeps XCTest waiting for the app to go idle.
-  /// It uses the switch that Settings > Developer already has (`effects.pin`).
+  /// `--ui-testing`, plus the effects level, through the switch Settings > Developer already
+  /// has (`effects.pin`, for this process only). The tests run with the lens "still", drawn 4
+  /// times a second instead of 30 to 60: XCTest waits for the app's run loop to go idle before
+  /// every tap, and a lens redrawn 60 times a second while a command runs keeps it awake (the
+  /// probe saw 9 to 11 s of that during a reply in run 50293808411). No test looks at the lens
+  /// move; the phone test does. A run started by hand with `-f effects=full` has it back.
   static var arguments: [String] {
-    var arguments = ["--ui-testing"]
-    if let level = ProcessInfo.processInfo.environment["SIDEKICK_EFFECTS"], !level.isEmpty {
-      arguments += ["-effects.pin", level]
-    }
-    return arguments
+    let level = ProcessInfo.processInfo.environment["SIDEKICK_EFFECTS"] ?? ""
+    return ["--ui-testing", "-effects.pin", level.isEmpty ? "still" : level]
   }
 }
 

@@ -258,7 +258,15 @@ final class AppModel: ObservableObject {
       config = Keychain.loadConfig()
     }
     restoreOutbox()
-    if options.uiTesting { IdleProbe.shared.start() }
+    if options.uiTesting {
+      IdleProbe.shared.start()
+      // XCTest waits for the app's animations to end before every tap, for up to 30 s. An
+      // indeterminate spinner never ends: the photo placeholder in a Brain item held a test
+      // for 31 s while the first photo came from a cold PC (run 50312494114). With animations
+      // off, a spinner is a still picture and a tap goes through at once. The phone is not
+      // affected; the lens is a Canvas drawing, not an animation, and keeps its own rate.
+      UIView.setAnimationsEnabled(false)
+    }
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
     // What the Developer Center needs, as the phone really has it: Sideloadly can change the
