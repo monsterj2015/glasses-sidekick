@@ -140,6 +140,7 @@ enum SigningReminder {
 
   /// Asks once for permission to notify, then (re)schedules the reminder. Safe to call on
   /// every launch: the one pending reminder is replaced.
+  @MainActor
   static func schedule(now: Date = Date()) async {
     guard let expiry = SigningInfo.expiry(), let fire = when(expiry: expiry, now: now) else { return }
     let center = UNUserNotificationCenter.current()
