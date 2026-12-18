@@ -16,11 +16,17 @@ final class SidekickUITests: XCTestCase {
   private static let savedReply = "$10.41 at Corner Brew Cafe, dining. Saved."
 
   override func setUp() async throws {
-    continueAfterFailure = false
+    // Keep going after a failure. In these async tests, stopping at the first failure ends
+    // XCTest's taps and then restarts the test runner, and the restart loses CI's retry of the
+    // test (runs 50233943642 and 50238764571). Apple calls it a known issue in Xcode 26 and
+    // gives this as a workaround: https://developer.apple.com/forums/thread/809989
+    // The first failure in the log is the one to read.
+    continueAfterFailure = true
     addTeardownBlock { [portFilePath] in try? FileManager.default.removeItem(atPath: portFilePath) }
   }
 
   override func tearDown() async throws {
+    keepScreenIfFailed()
     if let glasses { try? await mockClient.kit.unpairDevice(glasses) }
     glasses = nil
     app.terminate()
@@ -217,7 +223,7 @@ final class SidekickUITests: XCTestCase {
     app.activate()
     XCTAssertTrue(app.buttons["send_button"].waitForExistence(timeout: 15))
     let home = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
-    app.tabBars.buttons["Status"].tap()
+    app.openTab("Status")
     let done = anyElement(containing: "Finished while locked: 1")
     for _ in 0..<4 where !done.exists { app.swipeUp() }
     if done.waitForExistence(timeout: 5) { return }
@@ -237,14 +243,14 @@ final class SidekickUITests: XCTestCase {
     try await glasses.services.camera.setCapturedImage(resourceName: "mock_receipt", ext: "png")
     XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
 
-    app.tabBars.buttons["Settings"].tap()
+    app.openTab("Settings")
     app.buttons["silent_controls_link"].tap()
     let tap = app.buttons["try_pause_tap"]
     for _ in 0..<30 where !(tap.exists && tap.isHittable) { app.swipeUp() }
     XCTAssertTrue(tap.exists, "The mock single tap should be listed under \"Try it on the mock glasses\"")
     tap.tap()
 
-    app.tabBars.buttons["Status"].tap()
+    app.openTab("Status")
     let resume = app.buttons["resume_glasses"]
     XCTAssertTrue(resume.waitForExistence(timeout: 20), "A tap on the touchpad should pause the session")
     // Longer than the 30-second upkeep that used to switch the session back on.
@@ -257,7 +263,7 @@ final class SidekickUITests: XCTestCase {
   func testControlsAreOffByDefaultAndTheEditorListsTheBackendsInputs() async throws {
     await launch(source: "testImage")
     XCTAssertFalse(anyElement(containing: "Silent controls:").exists, "Nothing is shown with the flags off")
-    app.tabBars.buttons["Settings"].tap()
+    app.openTab("Settings")
     app.buttons["silent_controls_link"].tap()
     XCTAssertTrue(anyElement(containing: "Experimental features").waitForExistence(timeout: 10))
     // The switches are in three groups, in this order down the screen.
@@ -277,7 +283,10 @@ final class SidekickUITests: XCTestCase {
       return
     }
     XCTAssertEqual(row.label, "One finger up")
-    XCTAssertTrue(anyElement(containing: "Answering a question").exists)
+    // An input's choices are in the list row under it, which can still be below the screen.
+    let choices = anyElement(containing: "Answering a question")
+    if !choices.waitForExistence(timeout: 5) { app.swipeUp() }
+    XCTAssertTrue(choices.waitForExistence(timeout: 10), "Each input should show its choices")
   }
 
   /// The two new tabs read saved data from the backend: the receipt just logged is on the
@@ -286,7 +295,7 @@ final class SidekickUITests: XCTestCase {
     await launch(source: "testImage")
     send()
     assertReceiptSaved(timeout: 60)
-    app.tabBars.buttons["Brain"].tap()
+    app.openTab("Brain")
     // Other tests log the same receipt on the same backend, and each saved photo is its own
     // row, so there may be several. This test works on the newest.
     let receipts = app.buttons.matching(identifier: "brain_item_receipt")
@@ -317,7 +326,7 @@ final class SidekickUITests: XCTestCase {
     }
     XCTAssertEqual(left, before - 1, "Forgetting one receipt should remove that row and no other")
 
-    app.tabBars.buttons["Glance"].tap()
+    app.openTab("Glance")
     let example = app.buttons["glance_example_my reminders"]
     XCTAssertTrue(example.waitForExistence(timeout: 15), "The Glance tab should offer examples")
     example.tap()
@@ -329,7 +338,7 @@ final class SidekickUITests: XCTestCase {
 
   func testSettingsListsTheBackendVoices() async throws {
     await launch(source: "testImage")
-    app.tabBars.buttons["Settings"].tap()
+    app.openTab("Settings")
     XCTAssertTrue(anyElement(containing: "Backend default").waitForExistence(timeout: 20), "The voice picker should appear")
   }
 
@@ -342,7 +351,7 @@ final class SidekickUITests: XCTestCase {
 
   func testStatusScreenShowsBackendAndBuild() async throws {
     await launch(source: "testImage")
-    app.tabBars.buttons["Status"].tap()
+    app.openTab("Status")
     // A row's label and value can be read out as one element, so match on part of the text.
     XCTAssertTrue(anyElement(containing: "connected").waitForExistence(timeout: 20), "Status should show the backend as connected")
     XCTAssertTrue(anyElement(containing: "Spent today").exists, "Status should show today's spend")

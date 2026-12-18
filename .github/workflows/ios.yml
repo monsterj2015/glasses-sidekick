@@ -424,9 +424,10 @@ jobs:
           set -o pipefail
           # Parallel testing is off: simulator clones stalled on the hosted runner.
           # $TESTS is left unquoted on purpose: it holds several flags.
-          # A failed test is run once more before the job fails; the log shows both runs.
+          # A failed test is run once more in place before the job fails ("Iteration 2 of 2" in
+          # the log); the UI tests keep going after a failure so that the runner survives it.
           # A test stopped for running past its time allowance is not run again, so the
-          # allowance sits well above every test's own waits (the longest is 180 s) and only
+          # allowance sits well above any single wait in a test (the longest is 180 s) and only
           # catches a hang: on a slow runner one app launch took 109 s (run 50227569584).
           xcodebuild test-without-building \
             -xctestrun "$XCTESTRUN" \
@@ -447,14 +448,16 @@ jobs:
           python -m sidekick logs --lines 5000 > "$RUNNER_TEMP/app-logs.txt" || true
           tail -n 150 "$RUNNER_TEMP/app-logs.txt" || true
 
-      # The screenshots XCTest took at each failure, as PNG files: the log can't show the screen.
-      - name: Export the failure screenshots
+      # What each failed test attached: a screenshot of the screen at its end (the tests'
+      # tearDown takes it), and the full text of a failure whose message was long. All of it:
+      # `--only-failures` may leave out the tearDown screenshot. The log alone can't show the screen.
+      - name: Export the failure attachments
         if: failure()
         run: |
-          mkdir -p "$RUNNER_TEMP/screenshots"
+          mkdir -p "$RUNNER_TEMP/attachments"
           xcrun xcresulttool export attachments --path "$RUNNER_TEMP/results.xcresult" \
-            --output-path "$RUNNER_TEMP/screenshots" --only-failures || true
-          ls "$RUNNER_TEMP/screenshots" | head -n 20 || true
+            --output-path "$RUNNER_TEMP/attachments" || true
+          ls "$RUNNER_TEMP/attachments" | head -n 20 || true
 
       - name: Upload logs
         if: always()
@@ -465,7 +468,7 @@ jobs:
             ${{ runner.temp }}/xcodebuild-test.log
             ${{ runner.temp }}/app-logs.txt
             ${{ runner.temp }}/backend.log
-            ${{ runner.temp }}/screenshots
+            ${{ runner.temp }}/attachments
           retention-days: 3
 
   # The release-channel variant: started by hand only (gh workflow run ios.yml -f release_channel=true).

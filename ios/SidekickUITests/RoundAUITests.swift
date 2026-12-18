@@ -12,11 +12,17 @@ final class RoundAUITests: XCTestCase {
   private var glasses: MockDeviceTestGlasses?
 
   override func setUp() async throws {
-    continueAfterFailure = false
+    // Keep going after a failure. In these async tests, stopping at the first failure ends
+    // XCTest's taps and then restarts the test runner, and the restart loses CI's retry of the
+    // test (runs 50233943642 and 50238764571). Apple calls it a known issue in Xcode 26 and
+    // gives this as a workaround: https://developer.apple.com/forums/thread/809989
+    // The first failure in the log is the one to read.
+    continueAfterFailure = true
     addTeardownBlock { [portFilePath] in try? FileManager.default.removeItem(atPath: portFilePath) }
   }
 
   override func tearDown() async throws {
+    keepScreenIfFailed()
     if let glasses { try? await mockClient.kit.unpairDevice(glasses) }
     glasses = nil
     app.terminate()
@@ -62,7 +68,7 @@ final class RoundAUITests: XCTestCase {
 
   /// Scrolls the Status tab until `id` is on screen.
   private func onStatus(_ id: String) -> XCUIElement {
-    app.tabBars.buttons["Status"].tap()
+    app.openTab("Status")
     let found = element(id)
     for _ in 0..<10 where !(found.exists && found.isHittable) { app.swipeUp() }
     return found
@@ -78,22 +84,33 @@ final class RoundAUITests: XCTestCase {
   func testTheGlassesCheckRunsAgainstMockGlasses() async throws {
     await launch(command: "log this receipt", source: "mockGlasses")
     try await pairWornGlasses()
+    // Each wait ends the test when it fails: the steps after it would only wait out their own
+    // time, and a failed first try must end within the time allowance for the retry to run.
     let run = onStatus("glasses_check_run")
-    XCTAssertTrue(run.waitForExistence(timeout: 10), "Status should have the glasses check button")
+    guard run.waitForExistence(timeout: 10) else {
+      XCTFail("Status should have the glasses check button")
+      return
+    }
     run.tap()
     allowLocalNetworkIfAsked()
     // The button and head steps offer their switches: Skip both (the touchpad is not asked
     // again once the glasses buttons were skipped).
     for _ in 0..<2 {
       let skip = element("check_offer_skip")
-      XCTAssertTrue(skip.waitForExistence(timeout: 120), "The check should offer a switch. On screen: \(onScreen())")
+      guard skip.waitForExistence(timeout: 120) else {
+        XCTFail("The check should offer a switch. On screen: \(onScreen())")
+        return
+      }
       skip.tap()
       _ = waitUntilGone(skip, timeout: 5)
     }
     // The Hey Meta step: the mock's LaunchApp, from the step's own card.
-    tapMock("check_mock_hey_meta", until: "check_hey_meta")
+    guard tapMock("check_mock_hey_meta", until: "check_hey_meta") else { return }
     let summary = element("glasses_check_summary")
-    XCTAssertTrue(summary.waitForExistence(timeout: 180), "The check should finish. On screen: \(onScreen())")
+    guard summary.waitForExistence(timeout: 180) else {
+      XCTFail("The check should finish. On screen: \(onScreen())")
+      return
+    }
     XCTAssertTrue(summary.label.contains("5 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
     XCTAssertTrue(summary.label.contains("5 skipped"), "Summary was: \(summary.label)")
     XCTAssertTrue(element("check_photo").label.contains("Passed"), element("check_photo").label)
@@ -106,33 +123,48 @@ final class RoundAUITests: XCTestCase {
   func testTheGlassesCheckTurnsOnTheSwitchesItNeedsAndTurnsThemOffAfter() async throws {
     await launch(command: "log this receipt", source: "mockGlasses")
     try await pairWornGlasses()
+    // Each wait ends the test when it fails, as in the test above.
     let run = onStatus("glasses_check_run")
-    XCTAssertTrue(run.waitForExistence(timeout: 10), "Status should have the glasses check button")
+    guard run.waitForExistence(timeout: 10) else {
+      XCTFail("Status should have the glasses check button")
+      return
+    }
     run.tap()
     allowLocalNetworkIfAsked()
     let turnOn = element("check_offer_on")
-    XCTAssertTrue(turnOn.waitForExistence(timeout: 120), "The check should offer glasses buttons. On screen: \(onScreen())")
+    guard turnOn.waitForExistence(timeout: 120) else {
+      XCTFail("The check should offer glasses buttons. On screen: \(onScreen())")
+      return
+    }
     XCTAssertTrue(element("check_offer_question").label.contains("glasses buttons"), element("check_offer_question").label)
     turnOn.tap()
-    tapMock("check_mock_capture_short", until: "check_capture_button")
-    tapMock("check_mock_touch_double", until: "check_touchpad")
+    guard tapMock("check_mock_capture_short", until: "check_capture_button"),
+      tapMock("check_mock_touch_double", until: "check_touchpad")
+    else { return }
     let turnOnHead = element("check_offer_on")
-    XCTAssertTrue(turnOnHead.waitForExistence(timeout: 60), "The check should offer head gestures. On screen: \(onScreen())")
+    guard turnOnHead.waitForExistence(timeout: 60) else {
+      XCTFail("The check should offer head gestures. On screen: \(onScreen())")
+      return
+    }
     XCTAssertTrue(element("check_offer_question").label.contains("head gestures"), element("check_offer_question").label)
     turnOnHead.tap()
     // The nod is learned over four seconds, less than a tap took on a slow runner: the Nod
     // button went away mid-tap in run 50233943642, and the step never learned the mock nod in
     // any run. So the step finishes on its own; RoundA2Tests checks Nod is its card's button.
-    waitForResult("check_motion")
-    tapMock("check_mock_hey_meta", until: "check_hey_meta")
+    guard waitForResult("check_motion"),
+      tapMock("check_mock_hey_meta", until: "check_hey_meta")
+    else { return }
     let summary = element("glasses_check_summary")
-    XCTAssertTrue(summary.waitForExistence(timeout: 120), "The check should finish. On screen: \(onScreen())")
+    guard summary.waitForExistence(timeout: 120) else {
+      XCTFail("The check should finish. On screen: \(onScreen())")
+      return
+    }
     XCTAssertTrue(summary.label.contains("passed"), "Summary was: \(summary.label)")
     XCTAssertTrue(element("check_capture_button").label.contains("Passed"), element("check_capture_button").label)
     XCTAssertTrue(element("check_touchpad").label.contains("Passed"), element("check_touchpad").label)
     XCTAssertTrue(element("check_hey_meta").label.contains("Passed"), element("check_hey_meta").label)
     // Both switches the check turned on are off again.
-    app.tabBars.buttons["Settings"].tap()
+    app.openTab("Settings")
     let link = app.buttons["silent_controls_link"]
     for _ in 0..<6 where !(link.exists && link.isHittable) { app.swipeUp() }
     XCTAssertTrue(link.exists, "Settings should link to the controls. On screen: \(onScreen())")
@@ -148,15 +180,17 @@ final class RoundAUITests: XCTestCase {
   /// Taps a step's mock button whenever it shows, until the step passes. The button only shows
   /// while its step is running. Swipes bring it between the screen's header and the tab bar,
   /// then it is tapped by its place on screen. Neither step records a failure when the button
-  /// goes away as its step ends (an element tap would), and that matters: after an async UI
-  /// test's first failure, XCTest sends no more taps or swipes, so the rest of the test only
-  /// idles and its own errors are never shown (run 50233943642).
-  private func tapMock(_ button: String, until step: String) {
+  /// goes away as its step ends, as an element tap would (run 50233943642). Returns whether
+  /// the step passed.
+  private func tapMock(_ button: String, until step: String) -> Bool {
     let row = element(step)
     let mock = element(button)
-    XCTAssertTrue(mock.waitForExistence(timeout: 120), "\(button) should show on the step's card. On screen: \(onScreen())")
+    guard mock.waitForExistence(timeout: 120) else {
+      XCTFail("\(button) should show on the step's card. On screen: \(onScreen())")
+      return false
+    }
     for _ in 0..<20 {
-      if row.exists, row.label.contains("Passed") { return }
+      if row.exists, row.label.contains("Passed") { return true }
       // A snapshot throws, instead of failing the test, when the button has just gone.
       if let frame = try? mock.snapshot().frame {
         let screen = app.frame
@@ -172,10 +206,11 @@ final class RoundAUITests: XCTestCase {
     }
     let label = row.exists ? row.label : "not on screen"
     XCTAssertTrue(label.contains("Passed"), "\(step) should pass. It was: \(label). On screen: \(onScreen())")
+    return label.contains("Passed")
   }
 
-  /// Waits until a check step has a result: passed, failed or skipped.
-  private func waitForResult(_ step: String, timeout: TimeInterval = 60) {
+  /// Waits until a check step has a result: passed, failed or skipped. Returns whether it has one.
+  private func waitForResult(_ step: String, timeout: TimeInterval = 60) -> Bool {
     let row = element(step)
     // `exists` first: reading the label of a row that isn't there would fail the test.
     let finished = NSPredicate(
@@ -183,6 +218,7 @@ final class RoundAUITests: XCTestCase {
     let waited = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: finished, object: row)], timeout: timeout)
     let label = row.exists ? row.label : "not on screen"
     XCTAssertEqual(waited, .completed, "\(step) should finish. It was: \(label)")
+    return waited == .completed
   }
 
   private func waitUntilGone(_ item: XCUIElement, timeout: TimeInterval) -> Bool {

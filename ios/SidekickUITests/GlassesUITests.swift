@@ -18,11 +18,17 @@ final class GlassesUITests: XCTestCase {
   private static let savedReply = "$10.41 at Corner Brew Cafe, dining. Saved."
 
   override func setUp() async throws {
-    continueAfterFailure = false
+    // Keep going after a failure. In these async tests, stopping at the first failure ends
+    // XCTest's taps and then restarts the test runner, and the restart loses CI's retry of the
+    // test (runs 50233943642 and 50238764571). Apple calls it a known issue in Xcode 26 and
+    // gives this as a workaround: https://developer.apple.com/forums/thread/809989
+    // The first failure in the log is the one to read.
+    continueAfterFailure = true
     addTeardownBlock { [portFilePath] in try? FileManager.default.removeItem(atPath: portFilePath) }
   }
 
   override func tearDown() async throws {
+    keepScreenIfFailed()
     if let glasses { try? await mockClient.kit.unpairDevice(glasses) }
     glasses = nil
     app.terminate()
@@ -85,7 +91,7 @@ final class GlassesUITests: XCTestCase {
 
   /// The Status row that says which path the last glasses photo took ("high-quality" or "stream").
   private func lastPhotoPath() -> String? {
-    app.tabBars.buttons["Status"].tap()
+    app.openTab("Status")
     let row = app.descendants(matching: .any).matching(identifier: "last_photo_path").firstMatch
     for _ in 0..<8 where !row.exists { app.swipeUp() }
     return row.waitForExistence(timeout: 5) ? row.label : nil
