@@ -10,6 +10,7 @@ from pydantic import BaseModel, create_model
 from .claude_client import Claude, ClaudeError
 from .modes import DEFAULT_MODE, Mode
 from .modes import STANDARD as MODES
+from .tuning import DEFAULTS
 
 
 def match_keywords(transcript: str, modes: dict[str, Mode] = MODES) -> str | None:
@@ -50,7 +51,8 @@ SIMPLE_ASK = (
     SIMPLE_LEAD + r"(?:what|what's|whats|who|who's|whose|which|when|why|how|is|are|can|could|"
     r"does|do|should|would|define|explain)\b"
 )
-SIMPLE_MAX_WORDS = 15
+# The default; the value in use is Tuning.quick_ask_max_words (data/tuning.json).
+SIMPLE_MAX_WORDS = DEFAULTS.quick_ask_max_words
 NOT_SIMPLE = (
     # The wearer's own things and people (find, brain, spend, pet), and "I", which is often a
     # note or a log ("how much did I spend").
@@ -68,22 +70,22 @@ NOT_SIMPLE = (
 )
 
 
-def quick_ask(transcript: str) -> bool:
+def quick_ask(transcript: str, max_words: int = SIMPLE_MAX_WORDS) -> bool:
     if re.search(NOT_QUICK, transcript, re.IGNORECASE):
         return False
     if re.search(QUICK_ASK, transcript, re.IGNORECASE):
         return True
-    return simple_ask(transcript)
+    return simple_ask(transcript, max_words)
 
 
-def simple_ask(transcript: str) -> bool:
+def simple_ask(transcript: str, max_words: int = SIMPLE_MAX_WORDS) -> bool:
     """A short general-knowledge question with no visual word (see SIMPLE_ASK)."""
     words = re.findall(r"[\w']+", transcript)
     # "Tell me" and "can you" are not about the wearer, so they are taken off before the check.
     rest = re.sub(SIMPLE_LEAD, "", transcript, count=1, flags=re.IGNORECASE)
     return bool(
         words
-        and len(words) <= SIMPLE_MAX_WORDS
+        and len(words) <= max_words
         and re.search(SIMPLE_ASK, transcript, re.IGNORECASE)
         and not re.search(VISUAL, rest, re.IGNORECASE)
         and not re.search(NOT_SIMPLE, rest, re.IGNORECASE)
@@ -160,6 +162,7 @@ def route(
     capture_id: str | None = None,
     modes: dict[str, Mode] = MODES,
     shortcut: bool = True,
+    quick_max_words: int = SIMPLE_MAX_WORDS,
 ) -> str:
     """Return the name of the mode that should handle this command.
 
@@ -170,7 +173,7 @@ def route(
     hit = match_keywords(transcript, modes)
     if hit:
         return hit
-    if shortcut and DEFAULT_MODE in modes and quick_ask(transcript):
+    if shortcut and DEFAULT_MODE in modes and quick_ask(transcript, quick_max_words):
         return DEFAULT_MODE
     # With only one candidate there is nothing to decide, so don't pay for a call.
     if not transcript or not allow_model or len(modes) < 2:

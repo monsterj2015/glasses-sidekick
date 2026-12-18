@@ -337,7 +337,10 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     @app.get("/v1/controls", dependencies=auth)
     def get_controls() -> dict:
         with deps.lock:
-            return controls.bundle(deps.conn)
+            doc = controls.bundle(deps.conn)
+        # Tunable numbers (silence timing, fragment rule, retries...), from data/tuning.json.
+        doc["tuning"] = deps.tuning.as_json()
+        return doc
 
     @app.put("/v1/controls", dependencies=auth)
     def put_controls(mapping: dict[str, Any]) -> dict:

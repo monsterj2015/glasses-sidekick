@@ -24,6 +24,7 @@ from .modes.games import active_game, clearly_a_turn, end_game, game_input
 from .modes.translate import session_language
 from .router import match_keywords, quick_ask, route
 from .timing import Spans
+from .tuning import Tuning, load_tuning
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
 
@@ -47,11 +48,18 @@ class Deps:
     lock: threading.Lock = field(default_factory=threading.Lock)
     # Commands that are running now, by ID, so a retry of one waits instead of running it again.
     running: dict[str, threading.Event] = field(default_factory=dict)
+    # Tunable numbers, read once at start from data/tuning.json (see tuning.py).
+    tuning: Tuning = field(default_factory=Tuning)
 
 
 def build_deps(settings: Settings, backend: Backend) -> Deps:
     conn = connect(settings.db_path)
-    return Deps(settings=settings, conn=conn, claude=Claude(backend, settings, conn))
+    return Deps(
+        settings=settings,
+        conn=conn,
+        claude=Claude(backend, settings, conn),
+        tuning=load_tuning(settings.data_dir),
+    )
 
 
 @contextmanager
@@ -65,6 +73,7 @@ def session(deps: Deps) -> Iterator[Deps]:
             claude=Claude(deps.claude.backend, deps.settings, conn),
             lock=deps.lock,
             running=deps.running,
+            tuning=deps.tuning,
         )
     finally:
         conn.close()
@@ -164,49 +173,25 @@ def handle_command(
             mine.set()
 
 
-# Heard text under this many words is a fragment (a cough, "or", "game") and is not run,
-# unless it is one of the short commands below or matches a keyword rule.
-MIN_WORDS = 3
-SHORT_COMMANDS = {
-    "stop",
-    "pause",
-    "resume",
-    "yes",
-    "no",
-    "yeah",
-    "nope",
-    "next",
-    "cancel",
-    "skip",
-    "repeat",
-    "again",
-    "help",
-    "save that",
-    "keep that",
-    "forget that",
-    "forget today",
-    "camera on",
-    "camera off",
-    "what time",
-    "the time",
-    "go on",
-    "stop talking",
-    "never mind",
-    "nevermind",
-}
+# Heard text under Tuning.fragment_min_words words is a fragment (a cough, "or", "game") and is
+# not run, unless it is one of Tuning.short_commands or matches a keyword rule.
 _WAKE = re.compile(r"^(?:hey\s+)?sidekick\b", re.IGNORECASE)
 GAME_ENDED = "Game ended."
 
 
-def fragment(transcript: str, modes) -> bool:
-    """True for heard text too short to be a command: fewer than 3 words that are not a known
-    short command, a keyword rule or a plain question such as "what's this?"."""
+def fragment(transcript: str, modes, tuning: Tuning | None = None) -> bool:
+    """True for heard text too short to be a command: fewer than `fragment_min_words` words
+    that are not a known short command, a keyword rule or a plain question such as
+    "what's this?"."""
+    tuning = tuning or Tuning()
     words = re.findall(r"[a-z0-9']+", _WAKE.sub("", transcript.lower()))
-    if len(words) >= MIN_WORDS:
+    if len(words) >= tuning.fragment_min_words:
         return False
-    if " ".join(words) in SHORT_COMMANDS:
+    if " ".join(words) in tuning.short_commands:
         return False
-    return match_keywords(transcript, modes) is None and not quick_ask(transcript)
+    return match_keywords(transcript, modes) is None and not quick_ask(
+        transcript, tuning.quick_ask_max_words
+    )
 
 
 def ignored(transcript: str, spans: Spans) -> Reply:
@@ -258,7 +243,13 @@ def _handle(
     # A fragment heard by the always-on listener ("or", "game") is dropped before anything is
     # stored or a model is asked. A game waiting for an answer and a translate session take
     # every word; a photo means the wearer meant it.
-    if heard and not images and game is None and not translating and fragment(transcript, modes):
+    if (
+        heard
+        and not images
+        and game is None
+        and not translating
+        and fragment(transcript, modes, deps.tuning)
+    ):
         return ignored(transcript, spans)
     # "Forget everything" asked "are you sure?". Only a plain yes, said next, answers it;
     # any other command drops the question.
@@ -298,6 +289,7 @@ def _handle(
             allow_model=not before.blocked,
             capture_id=capture_id,
             modes=modes,
+            quick_max_words=deps.tuning.quick_ask_max_words,
         )
     mode = modes[mode_name]
     spans.mark("routed")

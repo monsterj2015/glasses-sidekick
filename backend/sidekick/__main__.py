@@ -1,4 +1,5 @@
-"""Command line: python -m sidekick <ingest | serve | logs | eval | voice | brain | retention>."""
+"""Command line: python -m sidekick <ingest | say | serve | logs | eval | voice | brain |
+retention | tuning>."""
 
 from __future__ import annotations
 
@@ -357,6 +358,21 @@ def cmd_eval(args: argparse.Namespace) -> int:
     return 0 if passed >= min(PASS_MARK, len(results)) else 1
 
 
+def cmd_tuning(args: argparse.Namespace) -> int:
+    from .tuning import load_tuning_with_source
+
+    tuning, source = load_tuning_with_source(load_settings().data_dir)
+    print(f"Source: {source}")
+    for key, value in tuning.as_json().items():
+        if key == "short_commands":
+            print(f"{key} ({len(value)}):")
+            for phrase in value:
+                print(f"    {phrase}")
+        else:
+            print(f"{key}: {value}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m sidekick")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -418,6 +434,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--voice", help="voice ID from `voice list`")
     p.add_argument("--out", default="voice-sample.wav", help="where `say` writes the audio")
     p.set_defaults(func=cmd_voice)
+
+    p = sub.add_parser("tuning", help="the tunable numbers in use and where they came from")
+    p.set_defaults(func=cmd_tuning)
 
     args = parser.parse_args(argv)
     return args.func(args)
