@@ -191,9 +191,9 @@ No new features. What changed:
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |
 |---|---|---|---|
 | Before A.3 | 2,313 | 38 | 108 |
-| A.3 | 2,290 | 36 | 110 |
+| A.3 | 2,238 | 33 | 107 |
 
-`try?` went up by two: App health reads four pieces of JSON that may be malformed, and two older ones were removed or now log. Counted with `grep -c` over `ios/Sidekick`.
+`try?` is down by one: App health reads four pieces of JSON that may be malformed, and five older ones were removed or now log. `Task.sleep` is down by five: the glasses check's offer, sentence, controls and input waits, and the camera-on and pocket waits that polled, now wait for the event (`Pending`). Counted with `grep -c` over `ios/Sidekick`.
 
 ### Round A.2: faster builds, the Meta setup and the Hey Meta step (2026-12-17)
 
@@ -951,6 +951,7 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
   - Contract fixtures: times, milliseconds and costs are replaced with fixed values so the files only change when a field does. A null in a fixture is not checked against the fields the app ignores.
   - UI tests crash the app on purpose if face blur runs on the main thread.
   - The three counts are taken with `grep -c` over `ios/Sidekick`, so a count also moves when a line with it moves between files.
+  - The glasses check's app side (its waits for an input, the speaker and the controls, and the Hey Meta, say and mock-button helpers) moved out of `AppModel.swift` into `CheckWaits.swift` and `AppModel+GlassesCheck.swift`; the UI-test setup into `UITestMode.swift`. Four `AppModel` members lost `private` for it (`speaker`, `options`, `silent`, `buzz`).
 - 2026-12-17, Round A.2. Approved by Collan:
   - My three defaults:
     - The full UI test set runs on every push, split three ways.

@@ -242,4 +242,28 @@ final class RoundA3Tests: XCTestCase {
     let got = await pending.wait(upTo: 0.05, for: "test")
     XCTAssertNil(got)
   }
+
+  // MARK: - What the glasses check waits on
+
+  @MainActor
+  func testAStepTakesOnlyTheInputItWaitsFor() async {
+    let waits = CheckWaits()
+    XCTAssertFalse(waits.take("capture_short"), "nothing waits yet, so the press is a command")
+    let waiting = Task { await waits.waitForInput(60) { $0.hasPrefix("capture") } }
+    while !waits.waitingForInput { await Task.yield() }
+    XCTAssertFalse(waits.take("touch_double"), "not the input the step waits for")
+    XCTAssertTrue(waits.take("capture_short"))
+    let got = await waiting.value
+    XCTAssertEqual(got, "capture_short")
+    XCTAssertFalse(waits.waitingForInput)
+    XCTAssertFalse(waits.take("capture_short"), "the step has its input; the next press is a command")
+  }
+
+  @MainActor
+  func testAStepStopsWaitingForAnInputWhenItsTimeRunsOut() async {
+    let waits = CheckWaits()
+    let got = await waits.waitForInput(0.05) { _ in true }
+    XCTAssertNil(got)
+    XCTAssertFalse(waits.waitingForInput)
+  }
 }

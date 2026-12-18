@@ -193,10 +193,10 @@ final class AppModel: ObservableObject {
   private let glassesSource: GlassesSource
   /// Wi-Fi Aware pairing (DAT 1.2, the entitled build only, behind its switch).
   let wifiAware: WiFiAwarePairing
-  private let speaker = Speaker()
+  let speaker = Speaker()
   private let outbox: Outbox
   private var earlyInputs = EarlyInputs<HandReading?>()
-  private let options: LaunchOptions
+  let options: LaunchOptions
   private var timer: Timer?
   private var draining = false
   private var talkStart: Task<Bool, Never>?
@@ -258,15 +258,7 @@ final class AppModel: ObservableObject {
       config = Keychain.loadConfig()
     }
     restoreOutbox()
-    if options.uiTesting {
-      IdleProbe.shared.start()
-      // XCTest waits for the app's animations to end before every tap, for up to 30 s. An
-      // indeterminate spinner never ends: the photo placeholder in a Brain item held a test
-      // for 31 s while the first photo came from a cold PC (run 50312494114). With animations
-      // off, a spinner is a still picture and a tap goes through at once. The phone is not
-      // affected; the lens is a Canvas drawing, not an animation, and keeps its own rate.
-      UIView.setAnimationsEnabled(false)
-    }
+    if options.uiTesting { UITestMode.prepare() }
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
     // What the Developer Center needs, as the phone really has it: Sideloadly can change the
@@ -282,7 +274,7 @@ final class AppModel: ObservableObject {
     controls.onInput = { [weak self] input in self?.handle(input) }
     controls.onStateChange = { [weak self] in
       guard let self, self.controlsAttached else { return }
-      self.controlsReady.resolve(true)
+      self.checkWaits.controlsReady.resolve(true)
     }
     // The talk button's listening is part of the one app state, so a change in it is a
     // change in the model. Only this flag is forwarded, not every word as it is heard.
@@ -291,7 +283,7 @@ final class AppModel: ObservableObject {
       .store(in: &watchers)
     speaker.onSpeaking = { [weak self] talking in
       if self?.speaking != talking { self?.speaking = talking }
-      if !talking, self?.speaker.isQuiet == true { self?.speakerQuiet.resolve(true) }
+      if !talking, self?.speaker.isQuiet == true { self?.checkWaits.speakerQuiet.resolve(true) }
       // Sidekick does not listen to its own voice.
       self?.listener.muted = talking
     }
@@ -1335,7 +1327,7 @@ final class AppModel: ObservableObject {
 
   // MARK: - Silent controls
 
-  private var silent: Bool { controlsBundle?.mapping.silent_mode == true }
+  var silent: Bool { controlsBundle?.mapping.silent_mode == true }
 
   /// Sidekick is "answering" for a short while after a reply that asked something.
   var context: ControlContext { awaitingReply ? .answering : .idle }
@@ -1481,8 +1473,7 @@ final class AppModel: ObservableObject {
   /// Every recognised input arrives here, whatever it came from.
   private func handle(_ input: String, reading: HandReading? = nil, retried: Bool = false) {
     // The glasses check is waiting for this press: it is the check's, not a command.
-    if let waiter = checkWaiter, waiter(input) {
-      checkWaiter = nil
+    if checkWaits.take(input) {
       Log.info("glasses_check", "input", input)
       return
     }
@@ -1786,11 +1777,13 @@ final class AppModel: ObservableObject {
 
   // MARK: The glasses check
 
+  /// The check itself; what it asks of the app is in `AppModel+GlassesCheck.swift`.
   private(set) lazy var glassesCheck = GlassesCheck(model: self)
-  private var checkWaiter: ((String) -> Bool)?
-  private let checkHeard = Pending<String>()
+  /// What the check waits on; resolved here as the events come.
+  let checkWaits = CheckWaits()
 
-  var checkIsUITest: Bool { options.uiTesting }
+  /// The glasses controls are connected for the switches that are on.
+  var controlsAttached: Bool { controls.healthy(for: flags, needs: inputNeeds) }
 
   /// A word or two that is not a command: not a short command, not an answer Sidekick is
   /// waiting for, and no keyword rule from the PC ("weather", "read this", "quiz me").
@@ -1798,82 +1791,6 @@ final class AppModel: ObservableObject {
     guard ListeningRules.isFragment(text, awaitingAnswer: awaitingReply) else { return false }
     if let rules = photoRules?.rules, rules.contains(where: { PhotoRules.matches($0.pattern, text) }) { return false }
     return true
-  }
-
-  /// The glasses check's Hey Meta step: starts the voice invocation stream if pocket mode has
-  /// not, asks (`ask`), and waits for a LaunchApp invocation answered with sendSuccess.
-  /// "answered", "not delivered", or nil after `seconds`; `problem` says why the stream could
-  /// not start. The stream stops after, unless pocket mode uses it.
-  /// https://wearables.developer.meta.com/docs/develop/dat/voice-invocations
-  func checkHeyMeta(seconds: Double, ask: () async -> Void) async -> (answer: String?, problem: String?) {
-    // An answer that comes while the step is still being said is kept; after that, the wait
-    // ends the moment it arrives.
-    var early: Bool?
-    let answered = Pending<Bool>()
-    invocations.onAnswered = {
-      early = $0
-      answered.resolve($0)
-    }
-    defer {
-      invocations.onAnswered = nil
-      if !pocketOn { invocations.stop() }
-    }
-    invocations.startIfPossible()
-    guard invocations.running else {
-      return (nil, invocations.text == "off" ? "no glasses connected" : invocations.text)
-    }
-    await ask()
-    var answer = early
-    if answer == nil { answer = await answered.wait(upTo: seconds, for: "Hey Meta in the glasses check") }
-    return (answer.map { $0 ? "answered" : "not delivered" }, nil)
-  }
-
-  /// The glasses check on mock glasses: a step's input, pressed from the step's card.
-  func checkMockInput(_ input: String) {
-    guard selectedSource == .mockGlasses else { return }
-    // Logged so a test log shows whether a tap on the card's button reached the app at all.
-    Log.info("glasses_check", "mock_input", input)
-    _ = mockSource.simulate(input, nodAxis: nodAxis, shakeAxis: shakeAxis)
-  }
-
-  /// The glasses controls are connected for the switches that are on.
-  var controlsAttached: Bool { controls.healthy(for: flags, needs: inputNeeds) }
-
-  /// Says a step of the glasses check and waits until it has been said. Quiet in UI tests,
-  /// where nothing listens.
-  func checkSay(_ text: String) async {
-    guard !text.isEmpty, !options.uiTesting else { return }
-    if silent {
-      buzz(1)
-      return
-    }
-    speaker.say(text)
-    guard !speaker.isQuiet else { return }
-    _ = await speakerQuiet.wait(upTo: 20, for: "the glasses check's sentence to end")
-  }
-
-  /// The glasses check waits for its sentence to be said: resolved by `speaker.onSpeaking`.
-  private let speakerQuiet = Pending<Bool>()
-  /// The glasses check waits for a switch it turned on to connect its controls.
-  private let controlsReady = Pending<Bool>()
-
-  /// Waits until the controls for the switches that are on are connected, up to `seconds`.
-  func checkWaitForControls(_ seconds: Double) async -> Bool {
-    await armControls()
-    if controlsAttached { return true }
-    return await controlsReady.wait(upTo: seconds, for: "the glasses controls to connect") ?? false
-  }
-
-  /// Waits for a glasses input that `matches`, which is then not acted on. Nil after `seconds`.
-  func checkWaitForInput(_ seconds: Double, matches: @escaping (String) -> Bool) async -> String? {
-    checkWaiter = { [weak self] input in
-      guard matches(input) else { return false }
-      self?.checkHeard.resolve(input)
-      return true
-    }
-    let heard = await checkHeard.wait(upTo: seconds, for: "an input in the glasses check")
-    checkWaiter = nil
-    return heard
   }
 
   // MARK: Listening (SPEC sections 3 and 6)
@@ -2241,7 +2158,7 @@ final class AppModel: ObservableObject {
   }
 
   /// Silent mode's replies: one buzz for yes or done, two for no or an error.
-  private func buzz(_ times: Int) {
+  func buzz(_ times: Int) {
     Task {
       let generator = UIImpactFeedbackGenerator(style: .heavy)
       for index in 0..<times {
