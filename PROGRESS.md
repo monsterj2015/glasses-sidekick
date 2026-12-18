@@ -2,6 +2,7 @@
 
 ## Current state (2026-12-17)
 
+- Round A.1 (fixes from the phone test of build 50197085784) is built: see "Round A.1" at the top of Done and "Round A.1: phone test" under Next. Build: CI run PENDING. Real-model spend: about 0.3 cents (`eval router` 22 of 22, `eval latency` twice). Backend: 445 tests.
 - Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: CI run 50197085784, green (170 unit tests, 24 simulator UI tests, all three .ipa files); it is the build to sideload. Real-model spend this round: $0.0004 (`eval router`, 16 of 17; the miss, an Apple stock question routed to ask instead of live, is not from this round). Backend: 383 tests.
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
@@ -123,6 +124,23 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Round A.1: phone test fixes (2026-12-17)
+
+Evidence: the app's logs of the Dec 18 01:38 to 01:49 UTC test.
+
+- **Microphone recovery.** When iOS refuses the microphone (the phone locked, a call), Sidekick tries again after 1, 5, 15 and then every 30 seconds, and at once when iOS says the interruption ended or the audio route changed. One error per outage is logged with the retry time, and "microphone_back" with the number of tries and how long it was gone. In pocket mode a failed try asks iOS for background time, so the app is not suspended straight away.
+- **Steady listener.** The cause of the 13 restarts and 10 "nothing heard": the upkeep stopped the listener whenever the talk button was held, so the hold heard nothing. Now a hold goes through the running listener and never stops it; replies only mute its input. A wake-word command ends after one second of silence (was 1.2 s), and a hold ends as soon as the words stand still for 0.3 s (at most 1 s, was up to 1.5 s). The words show on the lens as they are said.
+- **Fragments.** Heard text under three words is dropped silently unless it is a short command (stop, pause, resume, yes, no, next, cancel, skip, repeat, save that, forget that, camera on/off and a few more) or Sidekick is waiting for an answer. The PC applies the same rule, so a typed or queued fragment is not run either.
+- **Games.** Mid-game, input goes to the game only if it could be a turn (five words or fewer, a game word like "skip" or "hint", "is it…", "I think…", or a yes/no question in 20 questions or I spy). Anything else ends the game, is handled normally and starts with "Game ended." A game is dropped after 3 idle minutes (was 15).
+- **Find.** "I left my keys on the desk", "I put my wallet in the car", "my keys are on the counter", "I dropped my glasses case by the door" and "I parked on level 3" save where it is, free and without a photo. Questions ("are my keys on the counter?") don't.
+- **Voice.** Answers the phone makes itself (the time, offline replies) are spoken in the PC's voice when the PC answers within 0.8 s, otherwise in the chosen iPhone voice. Settings > Phone voice lists the installed English voices with their quality and a preview; Automatic picks the best Premium or Enhanced one. A tip shows how to download one when none is installed.
+- **Sounds.** New earcons made on the phone: 120 to 180 ms, soft attack and fade, 523 to 1,175 Hz, about 12 dB under speech. Listening rises, done settles, error falls. Settings > Sounds has Soft (default), Wood, Glass and Haptic only, with a preview. A failed command now plays the error sound.
+- **Speed.** Short plain questions ("why is the sky blue") skip the routing call, and a short first sentence is spoken on its own. On the PC, first audio for a simple ask went from 1.8 s to 1.4 s (median of 3). Status shows each command's PC split (picking the mode, the model's first sentence, the voice) and, for the wake word, the wait for the end of speech.
+- **Reply card.** The written reply shows only what the headline doesn't already say.
+- **Logs.** A line repeated within a minute is sent once, then once more with its count. A photo you cancel is logged as info. `sidekick logs` prints repeats once with "×N".
+- **Glasses check.** A step that needs glasses buttons or head gestures asks "Turn on … for this test?" with Turn on and Skip (said too; skipped after 20 seconds). A switch turned on for the check goes back off at the end, and one you skip isn't asked again in that run.
+- Tests: backend 445. iOS: new unit tests for fragments, the retry schedule, log grouping, the reply card, the speed line and the sounds; UI tests for the check's Turn on and Skip.
 
 ### Round A: ready for the glasses (2026-12-17)
 
@@ -491,6 +509,17 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Round A.1: phone test (no glasses needed, about 10 minutes)
+
+Build: CI run PENDING (`gh run download PENDING --name Sidekick-unsigned-ipa --dir builds`). Keep the PC running `sidekick serve`.
+
+1. **Mic recovery and pocket mode.** Turn on pocket mode, lock the phone for a minute, then say "Sidekick, what time is it". It should answer in the PC's voice. On the PC, `sidekick logs` should show at most one `start_failed` per outage and a `microphone_back` line, not a run of errors.
+2. **Hold and the lens.** Hold the talk button and say a slow sentence with a pause in the middle. Your words show on the lens as you speak and the whole sentence is sent. Then say "Sidekick" followed by a sentence with a one-second pause: it waits for you. Status > Speed shows the end-of-speech wait and the PC split.
+3. **Fragments and games.** Hold and say just "game": "too short to send", nothing starts. Say "Sidekick, let's play trivia", answer one question, then say "I left my keys on the desk": you hear "Game ended", then the keys are saved. Ask "where are my keys": "on the desk".
+4. **Speed.** Say "Sidekick, why is the sky blue". On Status > Speed the total should be under 1.5 s plus the one-second end-of-speech wait, with "pick 0.0 s".
+5. **Sounds and voice.** Settings > Sounds: try each set with Play, pick one, then try Haptic only. Settings > Phone voice: preview two voices, pick one, stop the PC, ask "what time is it": your picked voice answers. Start the PC again.
+6. **Reply card and glasses check.** A reply card shows its headline once. On Status, run the glasses check with mock glasses: at the capture button step it asks to turn on glasses buttons; tap Turn on, then within 15 seconds go to Settings > Controls and tap the capture button's short press in the mock glasses list (the touchpad step after it can fail; that's fine). Back on Status, tap Skip at the nod step. Afterwards glasses buttons are off again.
+
 ## Round A: phone test (no glasses needed, about 15 minutes)
 
 Download and sideload the build in PowerShell, from the repo folder:
@@ -755,6 +784,22 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-17, Round A.1, my choices:
+  - Fragments are dropped without a sound; a held talk button that caught only a fragment shows "too short to send".
+  - "Help", "again", "camera on/off", "keep that" and "forget today" count as short commands too.
+  - The PC lets a fragment through when it comes with a photo, while a game or translate session is on, or when it matches a keyword or quick-question rule.
+  - The PC drops fragments only from spoken commands (the phone sends `heard`); typed text and `sidekick say` always run. The phone also lets through anything that matches the PC's keyword rules ("weather", "read this", "quiz me").
+  - Mid-game, a turn that also matches another mode's keyword stays in the game when it is three words or fewer, starts like an answer ("is it…", "I think…"), or is a yes/no question in 20 questions or I spy.
+  - "Where is" phrasing never saves people, events or times ("my mom is in the kitchen", "my flight is in an hour"), and "I set…" is not a place verb.
+  - While the glasses check runs, glasses inputs it isn't waiting for are ignored.
+  - Review notes not changed: a switch you turn on in Settings during the check is still turned off at its end; Status's "pick" time includes reading the photo; a wake word followed by a dropped fragment gets no closing sound.
+  - Typing another mode's command mid-game ends the game (it used to keep running underneath).
+  - "Will", "did" and "where" questions still go through the routing call; only plain what/who/when/why/how/is/are/can/does questions of up to 15 words with no personal, visual or "now" words skip it.
+  - Phone-made answers wait at most 0.8 s for the PC's voice.
+  - Soft is the default sound set. The old earcon code in SilentControls.swift is no longer played; it stays until a cleanup.
+  - Microphone retries: 1, 5, 15, then every 30 s, with no limit while listening is wanted.
+  - Log lines are grouped on the phone when level, source, event and message all match within 60 s.
+  - The glasses check waits 20 s for Turn on or Skip, then skips the step.
 - 2026-12-17, Round A, my choices:
   - Listening is on by default and stops only on "pause" or its switch (Settings > Controls > Listening). Outside pocket mode it runs only while Sidekick is on screen.
   - Listening mixes with other audio, so music keeps playing; pocket mode keeps its own route as before.
