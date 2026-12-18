@@ -29,6 +29,7 @@ struct HomeView: View {
             sourceRow
             // Above the lens, so they are on screen without scrolling: one says a camera is
             // running, the other waits for a tap.
+            GlassesWarningSlot(glasses: model.glasses)
             if model.cameraOn { cameraCard }
             if let tap = model.pendingTap { tapCard(tap) }
             lens
@@ -212,7 +213,7 @@ struct HomeView: View {
   private var stateDetail: String {
     switch state {
     case .idle:
-      return model.pocketOn
+      return model.listeningLive
         ? "Say \u{201C}Sidekick\u{201D}, or hold the button." : "Hold the button and ask about what you see."
     case .listening: return talk.partial.isEmpty ? "Go ahead." : "\u{201C}\(talk.partial)\u{201D}"
     case .thinking: return "Usually takes a few seconds."
@@ -523,6 +524,7 @@ struct ModeTag: View {
 /// The spoken reply and the words you said stay separate pieces of text, each readable on
 /// its own.
 struct ReplyCard: View {
+  @EnvironmentObject private var model: AppModel
   let item: HistoryItem
   let compact: Bool
 
@@ -555,6 +557,10 @@ struct ReplyCard: View {
               .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous))
               .accessibilityLabel("Photo for this command")
               .accessibilityIdentifier("reply_photo")
+          } else if !compact, let saved = item.photoID {
+            // "Where are my keys?": the photo of where they were seen.
+            CaptureThumb(id: saved, side: 76)
+              .accessibilityIdentifier("reply_found_photo")
           }
           VStack(alignment: .leading, spacing: 4) {
             if !item.speech.isEmpty {
@@ -589,6 +595,16 @@ struct ReplyCard: View {
             }
             if let route = item.route {
               Text(route).accessibilityIdentifier("reply_route")
+            }
+            if !compact, item.mode != "glance", AppModel.deck(for: item) != nil {
+              Spacer()
+              Button {
+                model.showOnGlance(item)
+              } label: {
+                Label("Show on Glance", systemImage: "rectangle.inset.filled").frame(minHeight: 36)
+              }
+              .buttonStyle(.borderless)
+              .accessibilityIdentifier("reply_show_glance")
             }
           }
           .font(.footnote)

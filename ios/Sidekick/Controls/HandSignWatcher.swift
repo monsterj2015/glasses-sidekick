@@ -10,6 +10,55 @@ struct HandReading: Sendable {
   /// Tip of the index finger and the way it points, in Vision coordinates (0 to 1, y up).
   var fingertip: CGPoint?
   var direction: CGVector?
+  /// Each hand's 21 joints in `HandSkeleton.joints` order, in Vision coordinates (0 to 1,
+  /// y up), nil where Vision was unsure. For drawing the skeleton in "Try it"; never kept.
+  var hands: [[CGPoint?]] = []
+}
+
+/// The bones of a hand, for drawing what Vision found. Pure, so it is unit tested.
+enum HandSkeleton {
+  /// Wrist, then thumb, index, middle, ring and little finger, each from base to tip.
+  static let joints: [VNHumanHandPoseObservation.JointName] = [
+    .wrist,
+    .thumbCMC, .thumbMP, .thumbIP, .thumbTip,
+    .indexMCP, .indexPIP, .indexDIP, .indexTip,
+    .middleMCP, .middlePIP, .middleDIP, .middleTip,
+    .ringMCP, .ringPIP, .ringDIP, .ringTip,
+    .littleMCP, .littlePIP, .littleDIP, .littleTip,
+  ]
+
+  /// Pairs of joint positions joined by a bone: each finger from the wrist to its tip.
+  static let bones: [(Int, Int)] = {
+    var pairs: [(Int, Int)] = []
+    for finger in 0..<5 {
+      let base = 1 + finger * 4
+      pairs.append((0, base))
+      for step in 0..<3 { pairs.append((base + step, base + step + 1)) }
+    }
+    // Across the palm, knuckle to knuckle.
+    pairs += [(5, 9), (9, 13), (13, 17)]
+    return pairs
+  }()
+
+  /// Where a Vision point lands in a view of `size` showing the frame with aspect fill.
+  /// `aspect` is the frame's width over its height; `mirrored` for the front camera, whose
+  /// preview is shown mirrored.
+  static func place(_ point: CGPoint, in size: CGSize, aspect: CGFloat, mirrored: Bool) -> CGPoint {
+    guard size.width > 0, size.height > 0, aspect > 0 else { return .zero }
+    let x = mirrored ? 1 - point.x : point.x
+    let y = 1 - point.y
+    // Aspect fill: scale so the frame covers the view, centred, edges cut off.
+    let viewAspect = size.width / size.height
+    var drawn = size
+    if aspect > viewAspect {
+      drawn.width = size.height * aspect
+    } else {
+      drawn.height = size.width / aspect
+    }
+    let left = (size.width - drawn.width) / 2
+    let top = (size.height - drawn.height) / 2
+    return CGPoint(x: left + x * drawn.width, y: top + y * drawn.height)
+  }
 }
 
 /// Looks for a hand sign in camera frames, using Apple Vision's hand pose on the phone.
@@ -132,6 +181,11 @@ final class HandSignWatcher: @unchecked Sendable {
       else { continue }
       hands.append(.init(wrist: wrist, tips: tips, middles: middles, indexBase: base))
       confidences.append(lowest)
+      reading.hands.append(
+        HandSkeleton.joints.map { joint in
+          guard let found = points[joint], found.confidence > 0.3 else { return nil }
+          return found.location
+        })
     }
     guard let first = hands.first else { return reading }
     reading.sign = HandSignClassifier.classify(hands)

@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 import Security
 
 /// Backend URL and token in the iOS Keychain (SPEC section 3: no secrets compiled into the app).
@@ -113,5 +114,45 @@ enum SigningInfo {
   static func daysLeft(now: Date = Date()) -> Int? {
     guard let date = expiry() else { return nil }
     return max(0, Int(date.timeIntervalSince(now) / 86_400))
+  }
+}
+
+/// A reminder the day before the signature runs out, with the steps to sideload again.
+enum SigningReminder {
+  static let id = "signing-expiry"
+  static let title = "Sidekick stops opening tomorrow"
+  static let steps = [
+    "On the PC, in the repo folder: gh run download --name Sidekick-unsigned-ipa --dir builds (the newest green build).",
+    "Plug the iPhone into the PC and open Sideloadly.",
+    "Pick builds\\Sidekick-unsigned.ipa, keep the bundle ID com.collan.sidekick, sign in with your Apple ID and press Start.",
+    "On the iPhone: Settings > General > VPN & Device Management, trust your Apple ID if asked.",
+  ]
+
+  /// 9 AM on the day before `expiry`, in the phone's time zone. If that has passed but the
+  /// signature has not yet run out, a minute from now. Nil when it has run out.
+  static func when(expiry: Date, now: Date, calendar: Calendar = .current) -> Date? {
+    guard expiry > now else { return nil }
+    let dayBefore = calendar.date(byAdding: .day, value: -1, to: expiry) ?? expiry
+    let nine = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: dayBefore) ?? dayBefore
+    let target = min(nine, expiry.addingTimeInterval(-3_600))
+    return target > now ? target : now.addingTimeInterval(60)
+  }
+
+  /// Asks once for permission to notify, then (re)schedules the reminder. Safe to call on
+  /// every launch: the one pending reminder is replaced.
+  static func schedule(now: Date = Date()) async {
+    guard let expiry = SigningInfo.expiry(), let fire = when(expiry: expiry, now: now) else { return }
+    let center = UNUserNotificationCenter.current()
+    let allowed = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+    guard allowed else { return }
+    let content = UNMutableNotificationContent()
+    content.title = title
+    content.body = "Sideload a fresh build today. " + steps.joined(separator: " ")
+    content.sound = .default
+    let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire)
+    let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+    center.removePendingNotificationRequests(withIdentifiers: [id])
+    try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
+    Log.info("signing", "reminder_scheduled", "", ["days_left": "\(SigningInfo.daysLeft(now: now) ?? -1)"])
   }
 }

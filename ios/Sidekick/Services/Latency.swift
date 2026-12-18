@@ -67,6 +67,8 @@ enum StreamEvent: Equatable {
     var audio: CommandReply.Audio?
     /// Set when the sentence is not English (a translation).
     var lang: String? = nil
+    /// Milliseconds the backend had spent on the command when it sent this sentence.
+    var server_ms: Int? = nil
   }
 
   case sentence(Sentence)
@@ -79,6 +81,7 @@ enum StreamEvent: Equatable {
     var text: String?
     var audio: CommandReply.Audio?
     var lang: String?
+    var server_ms: Int?
     var reply: CommandReply?
     var detail: String?
   }
@@ -90,7 +93,8 @@ enum StreamEvent: Equatable {
     switch parsed.event {
     case "sentence":
       guard let text = parsed.text else { return nil }
-      return .sentence(Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio, lang: parsed.lang))
+      return .sentence(
+        Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio, lang: parsed.lang, server_ms: parsed.server_ms))
     case "done":
       guard let reply = parsed.reply else { return nil }
       return .done(reply)
@@ -112,6 +116,13 @@ final class CommandTimer {
 
   private let start: UInt64
   private(set) var marks: [String: Int] = ["press": 0]
+  /// The backend's share, from the first sentence of the reply (or the whole reply).
+  var serverMs: Int?
+  /// How the command was given: "hold", "wake word", "typed", "gesture".
+  var kind = "typed"
+  /// Time before this timer started that the wearer was already waiting: for the wake word,
+  /// from the last word heard to the command being taken.
+  var leadMs = 0
   private var unsent: [String] = []
   /// The command these timings belong to. Stages marked before it is known are logged once
   /// it is set.
@@ -137,5 +148,72 @@ final class CommandTimer {
       Log.info("timing", stage, id, ["ms": "\(marks[stage] ?? 0)"])
     }
     unsent.removeAll()
+  }
+}
+
+/// The phone's share of one command, for the Status tab: how long the photo took, the upload,
+/// the backend and the first sound. Numbers only; no words.
+struct LatencyRecord: Codable, Equatable, Identifiable {
+  var id: String
+  var at: Date
+  var kind: String
+  /// Release to the request leaving: photo, face blur, preparing the upload.
+  var capture: Int?
+  /// The request and the reply's first line on the network, the backend's own time taken out.
+  var upload: Int?
+  var server: Int?
+  /// The reply's first line arriving to its first sound.
+  var firstAudio: Int?
+  /// Release (or, for the wake word, the last word heard) to the first sound.
+  var total: Int?
+
+  /// Nil when the command never reached the backend.
+  static func make(
+    id: String, at: Date, kind: String, marks: [String: Int], serverMs: Int?, leadMs: Int = 0
+  ) -> LatencyRecord? {
+    guard let sent = marks["upload"], let back = marks["first_byte"] else { return nil }
+    let release = marks["release"] ?? 0
+    let network = max(0, back - sent)
+    let server = serverMs.map { min(max(0, $0), network) }
+    return LatencyRecord(
+      id: id, at: at, kind: kind,
+      capture: max(0, sent - release),
+      upload: server.map { network - $0 } ?? network,
+      server: server,
+      firstAudio: marks["first_audio"].map { max(0, $0 - back) },
+      total: marks["first_audio"].map { max(0, $0 - release) + max(0, leadMs) })
+  }
+
+  /// "1.2 s", or a dash when not measured.
+  static func seconds(_ ms: Int?) -> String {
+    guard let ms else { return "\u{2014}" }
+    return String(format: "%.1f s", Double(ms) / 1000)
+  }
+}
+
+/// The last ten commands' timings, kept on the phone (numbers only).
+enum LatencyLog {
+  static let keep = 10
+  private static let key = "latency.recent"
+
+  static func load(from store: UserDefaults = .standard) -> [LatencyRecord] {
+    guard let data = store.data(forKey: key) else { return [] }
+    return (try? JSONDecoder().decode([LatencyRecord].self, from: data)) ?? []
+  }
+
+  /// Newest first, at most ten.
+  static func adding(_ record: LatencyRecord, to list: [LatencyRecord]) -> [LatencyRecord] {
+    Array(([record] + list.filter { $0.id != record.id }).prefix(keep))
+  }
+
+  static func save(_ list: [LatencyRecord], to store: UserDefaults = .standard) {
+    if let data = try? JSONEncoder().encode(list) { store.set(data, forKey: key) }
+  }
+
+  /// The middle value of the wake-word answers, in milliseconds.
+  static func wakeMedian(_ list: [LatencyRecord]) -> Int? {
+    let times = list.filter { $0.kind == "wake word" }.compactMap(\.total).sorted()
+    guard !times.isEmpty else { return nil }
+    return times[times.count / 2]
   }
 }

@@ -1,0 +1,287 @@
+import AVFoundation
+import Foundation
+
+/// The Dec 25 hardware test, one step at a time, from one button on the Status tab. Each
+/// step is said aloud and logged to the PC with source "glasses_check", where
+/// `sidekick logs --check` prints the last run as a table.
+///
+/// Nothing here identifies anyone: the photo is checked for size only and is not kept or sent.
+enum CheckResult: String, Equatable {
+  case waiting, running, pass, fail, skipped
+
+  var word: String {
+    switch self {
+    case .waiting: return "Waiting"
+    case .running: return "Running"
+    case .pass: return "Passed"
+    case .fail: return "Failed"
+    case .skipped: return "Skipped"
+    }
+  }
+}
+
+struct CheckStep: Identifiable, Equatable {
+  /// The log event: registration, permissions, photo, stream, capture_button, touchpad,
+  /// motion, mic_route, speaker.
+  var id: String
+  var title: String
+  /// What the wearer is asked to do, said before the step.
+  var ask: String
+  var result: CheckResult = .waiting
+  var detail = ""
+  var seconds: Double = 0
+
+  static let all: [CheckStep] = [
+    CheckStep(id: "registration", title: "Registration", ask: "Checking that the glasses are registered."),
+    CheckStep(id: "permissions", title: "Camera permission", ask: "Checking camera permission."),
+    CheckStep(id: "photo", title: "Photo", ask: "Taking a photo."),
+    CheckStep(id: "stream", title: "Ten second stream", ask: "Streaming video for ten seconds."),
+    CheckStep(id: "capture_button", title: "Capture button", ask: "Press the capture button once."),
+    CheckStep(id: "touchpad", title: "Touchpad", ask: "Double tap the touchpad."),
+    CheckStep(id: "motion", title: "Head motion", ask: "Nod your head a few times."),
+    CheckStep(id: "mic_route", title: "Glasses microphone", ask: "Checking the glasses microphone."),
+    CheckStep(id: "speaker", title: "Glasses speaker", ask: "If you hear this on the glasses, press the capture button."),
+  ]
+}
+
+/// The outcome of a run in words. Pure, so it is unit tested.
+enum CheckSummary {
+  static func line(_ steps: [CheckStep]) -> String {
+    let passed = steps.filter { $0.result == .pass }.count
+    let failed = steps.filter { $0.result == .fail }.count
+    let skipped = steps.filter { $0.result == .skipped }.count
+    var parts = ["\(passed) passed"]
+    if failed > 0 { parts.append("\(failed) failed") }
+    if skipped > 0 { parts.append("\(skipped) skipped") }
+    return parts.joined(separator: ", ")
+  }
+
+  /// Said at the end: the count, and the first failure if there was one.
+  static func spoken(_ steps: [CheckStep]) -> String {
+    let base = "Glasses check done. " + line(steps) + "."
+    guard let first = steps.first(where: { $0.result == .fail }) else { return base }
+    return base + " \(first.title) failed: \(first.detail)"
+  }
+
+  /// "4.2" seconds, as the log line carries it.
+  static func seconds(_ value: Double) -> String { String(format: "%.1f", value) }
+
+  /// Frames per second over a stretch, one decimal.
+  static func fps(frames: Int, seconds: Double) -> String {
+    guard seconds > 0 else { return "0" }
+    return String(format: "%.1f", Double(frames) / seconds)
+  }
+}
+
+@MainActor
+final class GlassesCheck: ObservableObject {
+  @Published private(set) var steps = CheckStep.all
+  @Published private(set) var running = false
+  @Published private(set) var summary = ""
+  /// Facts about the glasses, shown under the steps and sent with the "facts" line.
+  @Published private(set) var facts: [(String, String)] = []
+
+  private weak var model: AppModel?
+  private var task: Task<Void, Never>?
+  private var run = ""
+
+  init(model: AppModel) {
+    self.model = model
+  }
+
+  func start() {
+    guard !running, let model else { return }
+    running = true
+    steps = CheckStep.all
+    summary = ""
+    facts = []
+    run = String(UUID().uuidString.prefix(8)).lowercased()
+    Log.info("glasses_check", "start", "", ["run": run])
+    task = Task { [weak self] in
+      await self?.runAll(model)
+    }
+  }
+
+  func stop() {
+    task?.cancel()
+  }
+
+  private func runAll(_ model: AppModel) async {
+    defer {
+      running = false
+      task = nil
+    }
+    await model.checkSay("Starting the glasses check. Nine steps.")
+    for index in steps.indices {
+      if Task.isCancelled { break }
+      steps[index].result = .running
+      await model.checkSay(steps[index].ask)
+      let began = Date()
+      var (result, detail) = await perform(steps[index].id, model)
+      if Task.isCancelled {
+        // Stopped during the step: it did not fail, it was not finished.
+        (result, detail) = (.skipped, "Stopped")
+      }
+      steps[index].result = result
+      steps[index].detail = detail
+      steps[index].seconds = Date().timeIntervalSince(began)
+      report(steps[index])
+      await model.checkSay(result == .fail ? "Failed. \(detail)" : result.word + ".")
+    }
+    if Task.isCancelled {
+      for index in steps.indices where steps[index].result == .waiting || steps[index].result == .running {
+        steps[index].result = .skipped
+        steps[index].detail = "Stopped"
+      }
+    }
+    sendFacts(model)
+    summary = CheckSummary.line(steps)
+    let level = steps.contains { $0.result == .fail }
+    let data = ["result": level ? "fail" : "pass", "run": run]
+    if level {
+      Log.error("glasses_check", "summary", summary, data)
+    } else {
+      Log.info("glasses_check", "summary", summary, data)
+    }
+    await model.checkSay(CheckSummary.spoken(steps))
+    await RemoteLogger.shared.flush()
+  }
+
+  private func report(_ step: CheckStep) {
+    let data = ["result": step.result.rawValue, "run": run, "seconds": CheckSummary.seconds(step.seconds)]
+    if step.result == .fail {
+      Log.error("glasses_check", step.id, step.detail, data)
+    } else {
+      Log.info("glasses_check", step.id, step.detail, data)
+    }
+  }
+
+  /// What DAT tells about the glasses. DAT does not give the firmware or Meta AI app version
+  /// numbers, so the minimums this build needs are sent for checking by hand.
+  private func sendFacts(_ model: AppModel) {
+    let info = model.glasses.deviceInfo
+    var list: [(String, String)] = [
+      ("device", [info.name, info.model].filter { !$0.isEmpty }.joined(separator: ", ")),
+      ("compatibility", info.compatibility),
+      ("sdk", DATVersions.sdk),
+      ("min_app", DATVersions.metaAIApp),
+      ("min_firmware", DATVersions.rayBanFirmware),
+      ("photo_path", model.glasses.lastPhotoPath),
+    ]
+    if info.firmwareUpdateRequired { list.append(("firmware", "update required")) }
+    if info.glassesAppUpdateRequired { list.append(("glasses_app", "update required")) }
+    if let battery = info.battery { list.append(("battery", "\(battery)%")) }
+    list.append(("thermal", info.thermal))
+    facts = list
+    var data = Dictionary(list, uniquingKeysWith: { first, _ in first })
+    data["result"] = "pass"
+    data["run"] = run
+    Log.info("glasses_check", "facts", "", data)
+  }
+
+  // MARK: The steps
+
+  private func perform(_ id: String, _ model: AppModel) async -> (CheckResult, String) {
+    let glasses = model.glasses
+    switch id {
+    case "registration":
+      if model.selectedSource == .mockGlasses {
+        do { try await model.mockSource.prepareIfNeeded() } catch { return (.fail, error.localizedDescription) }
+      }
+      let ok = await waitFor(10) { glasses.hasActiveDevice && glasses.isRegistered }
+      return ok
+        ? (.pass, "Registered, glasses connected")
+        : (.fail, "Registration is \(glasses.registrationText), glasses \(glasses.hasActiveDevice ? "connected" : "not connected")")
+
+    case "permissions":
+      do {
+        try await glasses.checkCameraPermission()
+        return (.pass, "Camera allowed")
+      } catch {
+        return (.fail, error.localizedDescription)
+      }
+
+    case "photo":
+      do {
+        let data = try await glasses.capturePhoto()
+        return (.pass, "\(data.count / 1024) KB photo by \(glasses.lastPhotoPath)")
+      } catch {
+        return (.fail, error.localizedDescription)
+      }
+
+    case "stream":
+      guard !model.cameraOn else { return (.skipped, "Camera on is running; stop it first") }
+      do {
+        try await glasses.openStream()
+      } catch {
+        return (.fail, error.localizedDescription)
+      }
+      let began = Date()
+      let first = glasses.framesSeen
+      try? await Task.sleep(nanoseconds: 10_000_000_000)
+      let frames = glasses.framesSeen - first
+      let seconds = Date().timeIntervalSince(began)
+      let stopped = glasses.streamStopReason
+      glasses.closeStream()
+      if let stopped { return (.fail, "Stopped: \(stopped)") }
+      let rate = CheckSummary.fps(frames: frames, seconds: seconds)
+      return frames > 0 ? (.pass, "\(frames) frames in 10 s (\(rate) fps)") : (.fail, "No video frames in 10 s")
+
+    case "capture_button":
+      guard model.flags.inputs else { return (.skipped, "Glasses buttons switch is off (Settings > Controls)") }
+      await model.armControls()
+      let input = await model.checkWaitForInput(15) { $0.hasPrefix("capture") }
+      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No capture press in 15 s")
+
+    case "touchpad":
+      guard model.flags.inputs else { return (.skipped, "Glasses buttons switch is off (Settings > Controls)") }
+      let input = await model.checkWaitForInput(15) { $0 == "touch_double" || $0.hasPrefix("swipe") }
+      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No double tap or swipe in 15 s")
+
+    case "motion":
+      guard model.flags.headGestures else { return (.skipped, "Head gestures switch is off (Settings > Controls)") }
+      await model.armControls()
+      let said = await model.learnAxis(for: .nod)
+      return said.hasPrefix("Learned") ? (.pass, said) : (.fail, said)
+
+    case "mic_route":
+      guard !model.checkIsUITest else { return (.skipped, "No microphone in the simulator") }
+      let session = AVAudioSession.sharedInstance()
+      let input = session.currentRoute.inputs.first
+      if input?.portType == .bluetoothHFP {
+        return (.pass, "\(input?.portName ?? "Glasses") over hands-free")
+      }
+      let offered = session.availableInputs?.contains { $0.portType == .bluetoothHFP } == true
+      return (
+        .fail,
+        offered
+          ? "The glasses offer a microphone but the phone is using \(input?.portName ?? "none"). Turn Listening on."
+          : "The glasses' microphone is not offered (no hands-free connection)"
+      )
+
+    case "speaker":
+      guard !model.checkIsUITest else { return (.skipped, "No speaker in the simulator") }
+      let output = AVAudioSession.sharedInstance().currentRoute.outputs.first
+      let bluetooth = [AVAudioSession.Port.bluetoothHFP, .bluetoothA2DP, .bluetoothLE].contains(output?.portType)
+      if model.flags.inputs {
+        let input = await model.checkWaitForInput(10) { $0.hasPrefix("capture") }
+        if input != nil { return (.pass, "Heard on \(output?.portName ?? "the glasses")") }
+      }
+      return bluetooth
+        ? (.pass, "Sound goes to \(output?.portName ?? "Bluetooth") (not confirmed by a press)")
+        : (.fail, "Sound goes to \(output?.portName ?? "nothing"), not the glasses")
+
+    default:
+      return (.skipped, "Unknown step")
+    }
+  }
+
+  private func waitFor(_ seconds: Double, _ condition: () -> Bool) async -> Bool {
+    let deadline = Date().addingTimeInterval(seconds)
+    while Date() < deadline {
+      if condition() { return true }
+      try? await Task.sleep(nanoseconds: 250_000_000)
+    }
+    return condition()
+  }
+}

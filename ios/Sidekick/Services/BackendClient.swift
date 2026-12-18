@@ -45,6 +45,10 @@ struct CommandReply: Codable, Equatable {
     var cards: [GlanceCard]?
     /// BCP 47 code when the spoken reply is not English.
     var speech_lang: String?
+    /// "Where are my keys?": the capture whose photo shows the spot.
+    var photo_capture_id: String?
+    /// The backend's own time on the command (the plain, unstreamed reply).
+    var server_ms: Int?
   }
 
   /// Spoken reply made by the backend. Absent when the backend has no voice set up.
@@ -135,6 +139,9 @@ struct PendingCommand: Codable, Equatable, Identifiable {
   /// queue is written to disk, and a location must never be.
   var lat: Double? = nil
   var lon: Double? = nil
+  /// "Save that": the last two minutes heard, as text. Also left out of `CodingKeys`: what was
+  /// heard is never written to disk, so a "save that" is not kept in the offline queue.
+  var buffer: String? = nil
 
   enum CodingKeys: String, CodingKey { case id, transcript, time, hasImage, barcode }
 }
@@ -202,6 +209,7 @@ struct BackendClient {
     ]
     if let voice { fields.append(("voice", voice)) }
     if let barcode = command.barcode { fields.append(("barcode", barcode)) }
+    if let buffer = command.buffer { fields.append(("buffer", buffer)) }
     if let lat = command.lat, let lon = command.lon {
       fields.append(("lat", String(lat)))
       fields.append(("lon", String(lon)))

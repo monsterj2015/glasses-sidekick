@@ -75,6 +75,7 @@ struct RootView: View {
         LaunchView { launching = false }.zIndex(1)
       }
     }
+    .modifier(WiFiAwareHost(pairing: model.wifiAware))
   }
 
   @ViewBuilder private var screens: some View {

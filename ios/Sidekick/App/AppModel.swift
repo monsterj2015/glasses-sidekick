@@ -25,6 +25,10 @@ struct HistoryItem: Identifiable, Equatable {
   var mode: String?
   var saved: Bool?
   var seconds: Double?
+  /// "Where are my keys?": the saved photo that shows where they were.
+  var photoID: String?
+  /// Cards the reply can show on the Glance tab.
+  var cards: [GlanceCard]?
 }
 
 /// How the app was launched. UI tests pass the backend in the environment instead of the Keychain.
@@ -113,7 +117,31 @@ final class AppModel: ObservableObject {
   /// Commands that were finished while the app was not on screen, and times it came back.
   @Published private(set) var pocketDone = 0
   @Published private(set) var pocketReturns = 0
-  private let pocketListener = PocketListener()
+  /// The microphone and the last two minutes as text (SPEC sections 3 and 6).
+  let listener = Listener()
+  /// The Listening switch in Settings: on unless switched off.
+  @Published var listeningOn = false {
+    didSet {
+      guard listeningOn != oldValue else { return }
+      if !options.uiTesting { ListeningSettings.setOn(listeningOn) }
+      Task { await listenUpkeep() }
+    }
+  }
+  /// For the Status tab: the listener's state, and how much text it holds.
+  @Published private(set) var listeningText = "Off"
+  @Published private(set) var listeningLive = false
+  @Published private(set) var heardWords = 0
+  @Published private(set) var heardSeconds = 0
+  @Published private(set) var listeningEngine = "none"
+  @Published private(set) var listeningModel = "not checked"
+  /// The talk button is held while the listener has the microphone.
+  @Published private(set) var holding = false
+  /// The last ten commands' timings, numbers only.
+  @Published private(set) var latency = LatencyLog.load()
+  private var listenWatch: Task<Void, Never>?
+  private var listenStarting = false
+  private var listenWhy = ""
+  private var appActive = true
   private let pocketStatus = PocketStatus()
   let invocations = PocketInvocations()
   private var pocketWatch: Task<Void, Never>?
@@ -122,7 +150,6 @@ final class AppModel: ObservableObject {
   private var pocketLost = false
   private var pocketWasListening = false
   private var pocketHadGlasses = false
-  private var pocketWhy = ""
   private var pocketTick = Date()
   private var pocketBattery: (Float, Date) = (-1, Date())
   private var pocketDrainLogged = Date.distantPast
@@ -209,7 +236,10 @@ final class AppModel: ObservableObject {
   let phoneSource = PhoneCameraSource()
   let talk = PushToTalk()
   private let testSource = TestImageSource()
-  private let glassesSource = GlassesSource()
+  /// Real glasses: photos through the same DAT camera as the mock (ready for Dec 25).
+  private let glassesSource: GlassesSource
+  /// Wi-Fi Aware pairing (DAT 1.2, the entitled build only, behind its switch).
+  let wifiAware: WiFiAwarePairing
   private let speaker = Speaker()
   private let queue: OfflineQueue
   private let options: LaunchOptions
@@ -259,6 +289,8 @@ final class AppModel: ObservableObject {
       }
     }
     glasses = GlassesCamera(wearables: Wearables.shared)
+    glassesSource = GlassesSource(camera: glasses)
+    wifiAware = WiFiAwarePairing(wearables: Wearables.shared)
     mockSource = MockGlassesSource(camera: glasses, drivenByTest: options.uiTesting && !options.mockSelf)
     flags = FeatureFlags.load(launch: options.flags)
     extras = ExtraFlags.load(launch: options.extras)
@@ -283,10 +315,13 @@ final class AppModel: ObservableObject {
     speaker.onSpeaking = { [weak self] talking in
       if self?.speaking != talking { self?.speaking = talking }
       // Sidekick does not listen to its own voice.
-      self?.pocketListener.muted = talking
+      self?.listener.muted = talking
     }
     controls.titles = Dictionary(
       (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+    setUpListening()
+    // A reminder the day before the signature runs out (none in the simulator: no profile).
+    if !options.uiTesting { Task { await SigningReminder.schedule() } }
     glasses.onSessionStarted = { [weak self] session in
       guard let self, self.flags.inputs || self.flags.headGestures else { return }
       // Known issue in DAT 1.1: experimental capabilities do not come back by themselves after
@@ -302,9 +337,22 @@ final class AppModel: ObservableObject {
         "The glasses are paused (a tap on the touchpad). Tap again, or press Resume on the Status tab."
     }
     glasses.onDonned = { [weak self] in
-      guard let self, self.flags.wearBrief else { return }
+      guard let self else { return }
+      // DAT 1.2 known issue: Inputs stop after the glasses come off and go back on.
+      // https://wearables.developer.meta.com/docs/develop/dat/knownissues
+      self.controls.glassesPutBackOn()
+      guard self.flags.wearBrief else { return }
       self.controls.report("donned")
     }
+    // Battery low, too hot, power limit: said once (at most every ten minutes per kind) and
+    // shown on Home. Silent mode buzzes twice instead.
+    glasses.$warning.compactMap { $0 }.removeDuplicates()
+      .sink { [weak self] warning in
+        guard let self, !self.micPaused else { return }
+        if self.silent { self.buzz(2) } else { self.speaker.say(warning.text) }
+        Log.info("app", "glasses_warning_spoken", warning.kind.rawValue)
+      }
+      .store(in: &watchers)
     // The Action Button's App Intent lands here, including one that launched the app.
     IntentInbox.shared.handler = { [weak self] in
       guard let self else { return }
@@ -346,6 +394,8 @@ final class AppModel: ObservableObject {
   @Published var tab: Tab = .home
   /// The newest "show me" reply. The Glance tab shows it until another one arrives.
   @Published private(set) var deck: GlanceDeck?
+  /// The last deck shown, so the Glance tab can show it again after it was closed.
+  @Published private(set) var lastDeck: GlanceDeck?
   private var tabBeforeDeck: Tab = .home
 
   /// A new deck opens the Glance tab by itself; "Done" goes back to where the wearer was.
@@ -353,7 +403,30 @@ final class AppModel: ObservableObject {
     // Asked for from the Glance tab itself, "Done" stays there.
     tabBeforeDeck = tab
     self.deck = deck
+    lastDeck = deck
     tab = .glance
+  }
+
+  /// Shows the last deck again, from the start (a timer counts afresh).
+  func reopenDeck() {
+    guard var again = lastDeck else { return }
+    again.started = Date()
+    show(again)
+  }
+
+  /// A reply's cards on the Glance tab: its own glance cards, or, for "where are my keys?",
+  /// the photo of the spot.
+  nonisolated static func deck(for item: HistoryItem) -> GlanceDeck? {
+    if let cards = item.cards, !cards.isEmpty {
+      return GlanceDeck(asked: item.transcript, speech: item.speech, cards: cards)
+    }
+    guard let photo = item.photoID else { return nil }
+    let card = GlanceCard(type: "image", title: "Last seen", body: item.speech, capture_id: photo)
+    return GlanceDeck(asked: item.transcript, speech: item.speech, cards: [card])
+  }
+
+  func showOnGlance(_ item: HistoryItem) {
+    if let deck = Self.deck(for: item) { show(deck) }
   }
 
   func closeDeck() {
@@ -432,6 +505,8 @@ final class AppModel: ObservableObject {
   /// the log itself are finished, not cut off.
   func wentToBackground() {
     backgroundedAt = Date()
+    appActive = false
+    Task { await listenUpkeep() }
     Log.info(
       "app", "background", "",
       [
@@ -458,6 +533,8 @@ final class AppModel: ObservableObject {
         ["session": glasses.sessionText, "stream": glasses.streamText])
     }
     BackgroundTime.end()
+    appActive = true
+    Task { await listenUpkeep() }
     Task { await refresh() }
   }
 
@@ -568,6 +645,11 @@ final class AppModel: ObservableObject {
     lastError = nil
     cancelRequested = false
     pendingTap = nil
+    // "Pause", however it was said: the microphone goes off until "resume".
+    if ListeningRules.pauseCommand(transcript) == true {
+      setPaused(true)
+      return
+    }
     // Things the phone does by itself, with no model and no backend: a phone action, or
     // reading a QR code or barcode. Each only when its switch is on.
     if await answeredOnPhone(transcript, taken: taken, earcon: timer == nil) { return }
@@ -583,6 +665,12 @@ final class AppModel: ObservableObject {
     if isLiveQuestion(transcript), LiveRules.needsLocation(transcript), let spot = await cityLocation.find() {
       command.lat = spot.lat
       command.lon = spot.lon
+    }
+    // "Sidekick, save that": the text of the last two minutes goes with it, and nothing else
+    // ever does. Without listening there is nothing, and the backend says so.
+    if ListeningRules.isSaveThat(transcript) {
+      command.buffer = listener.saved()
+      Log.info("listen", "save_that", "\(listener.words()) words", ["id": command.id])
     }
     // A tick says "heard you" at once. The spoken reply follows so closely that saying
     // "On it" first would only delay it. The talk button has already made its own sound.
@@ -607,7 +695,7 @@ final class AppModel: ObservableObject {
         let checked = try FaceBlur.process(raw, maxSide: maxSide)
         jpeg = checked.jpeg
         update(command.id) { $0.photo = checked.jpeg }
-        if extras.codes, photoRules?.mode(for: transcript) == "compare" {
+        if photoRules?.mode(for: transcript) == "compare" {
           // A price check: a barcode read here saves the model from guessing the product.
           command.barcode = CodeReader.read(raw).compactMap(\.productDigits).first
         }
@@ -638,6 +726,7 @@ final class AppModel: ObservableObject {
   /// after the sentence before it.
   private func hear(_ sentence: StreamEvent.Sentence, id: String, speak: Bool, timer: CommandTimer?) {
     timer?.mark("first_byte")
+    if timer?.serverMs == nil { timer?.serverMs = sentence.server_ms }
     let wav = sentence.audio?.wav
     if arriving.isEmpty, speak, !silent, !cancelRequested {
       // A new reply cuts off whatever was still being said.
@@ -672,7 +761,7 @@ final class AppModel: ObservableObject {
       let voice = speaker.voice.isEmpty ? nil : speaker.voice
       let away = UIApplication.shared.applicationState != .active
       let reply: CommandReply
-      if flags.pocketMode, away, jpeg != nil {
+      if flags.pocketMode, away, jpeg != nil, command.buffer == nil {
         // Locked, with a photo to send: saved in the queue first, then sent by an upload that
         // iOS finishes even if it suspends the app. If the app is gone by then, the queue
         // sends the same id again later and the backend answers without running it twice.
@@ -688,6 +777,7 @@ final class AppModel: ObservableObject {
         hear(
           StreamEvent.Sentence(index: 0, text: reply.speech, audio: reply.audio, lang: reply.data.speech_lang),
           id: id, speak: speak, timer: timer)
+        timer?.serverMs = reply.data.server_ms
       } else {
         reply = try await client.streamCommand(command, jpeg: jpeg, voice: voice) { sentence in
           self.hear(sentence, id: id, speak: speak, timer: timer)
@@ -710,6 +800,8 @@ final class AppModel: ObservableObject {
         $0.mode = reply.data.mode
         $0.saved = reply.data.saved
         $0.seconds = Date().timeIntervalSince($0.date)
+        $0.photoID = reply.data.photo_capture_id
+        $0.cards = reply.data.cards
       }
       Log.info(
         "command", "reply", "\(reply.speech.count) characters",
@@ -747,6 +839,7 @@ final class AppModel: ObservableObject {
         seconds = speaker.remaining
         if let timer { speaker.afterSpeech { timer.mark("playback_done") } }
       }
+      recordLatency(timer)
       expectAnswer(reply.data.awaiting_reply == true, speechSeconds: seconds)
     } catch let error as BackendError where error.shouldRetry {
       if case .unreachable = error { backendOK = false }
@@ -784,6 +877,7 @@ final class AppModel: ObservableObject {
   }
 
   private func forgetOnPhone(_ info: CommandReply.Info, keeping current: String) {
+    if info.forgot_scope != nil { lastDeck = nil }
     switch info.forgot_scope {
     case "last":
       guard let id = info.forgot_id else { return }
@@ -794,6 +888,8 @@ final class AppModel: ObservableObject {
       history.removeAll { $0.id != current }
       for waiting in queue.pending() where waiting.id != current { queue.remove(waiting.id) }
       RemoteLogger.shared.forgetAll()
+      // What was heard in the last two minutes goes too.
+      listener.forgetHeard()
     default:
       return
     }
@@ -1002,6 +1098,13 @@ final class AppModel: ObservableObject {
 
   /// Puts a command in the offline queue (or leaves it there) and says so once.
   private func keep(_ command: PendingCommand, jpeg: Data?, why: String) {
+    if command.buffer != nil {
+      // What was heard is never written to disk, so a "save that" cannot wait in the queue.
+      // The text stays on the phone for two minutes: say it again once the PC is back.
+      fail(command.id, "\(why) The last two minutes were not saved. Say \u{201C}save that\u{201D} again once your PC is back.", event: "save_that_unsent")
+      if silent { buzz(2) } else { speaker.say("I can't reach your PC, so that wasn't saved.") }
+      return
+    }
     let alreadyQueued = queue.pending().contains { $0.id == command.id }
     if !alreadyQueued {
       do {
@@ -1055,6 +1158,15 @@ final class AppModel: ObservableObject {
     if attachPhoto, selectedSource == .mockGlasses, warmUp == nil {
       warmUp = Task { await mockSource.warmUp() }
     }
+    pressTimer?.kind = "hold"
+    if listener.running {
+      // The listener already has the microphone: what is said while the button is held is
+      // the command. A second recogniser would fight it for the microphone.
+      listener.startHold()
+      holding = true
+      talkStart = Task { true }
+      return
+    }
     talkStart = Task {
       do {
         try await talk.start()
@@ -1077,7 +1189,13 @@ final class AppModel: ObservableObject {
       pressTimer = nil
       timer?.mark("release")
       if started, !silent { playEarcon("release") }
-      let heard = await talk.stop()
+      let heard: String
+      if holding {
+        heard = await listener.stopHold()
+        holding = false
+      } else {
+        heard = await talk.stop()
+      }
       talkStart = nil
       guard started else {
         dropWarmUp()
@@ -1098,14 +1216,19 @@ final class AppModel: ObservableObject {
   /// Push-to-talk from a gesture. The glasses report a held capture button once, when it is let
   /// go, so there is no "while held": listening starts here and stops when the words stop.
   func listenOnce() {
-    guard !micPaused, talkStart == nil, !talk.isListening, !busy else { return }
+    if micPaused {
+      resumeByVoice()
+      return
+    }
+    guard talkStart == nil, !talk.isListening, !holding, !busy else { return }
     playEarcon("listening")
-    if pocketListener.running {
-      // Pocket mode already has the microphone: the next thing said is the command.
-      pocketListener.armOnce()
+    if listener.running {
+      // The listener already has the microphone: the next thing said is the command.
+      listener.armOnce()
       return
     }
     talkPressed(earcon: false)
+    pressTimer?.kind = "gesture"
     Task {
       var last = ""
       var quiet = 0.0
@@ -1123,6 +1246,37 @@ final class AppModel: ObservableObject {
     }
   }
 
+  /// Paused, and a glasses button or "Hey Meta, start Sidekick" asks to listen: the
+  /// microphone opens for five seconds for "resume" only. Anything else is dropped.
+  private func resumeByVoice() {
+    guard talkStart == nil, !talk.isListening else { return }
+    playEarcon("listening")
+    talkStart = Task {
+      do {
+        try await talk.start()
+        return true
+      } catch {
+        Log.error("talk", "resume_listen_failed", error.localizedDescription)
+        return false
+      }
+    }
+    Task {
+      let started = await talkStart?.value ?? false
+      var waited = 0.0
+      while started, waited < 5, ListeningRules.pauseCommand(talk.partial) != false {
+        try? await Task.sleep(nanoseconds: 250_000_000)
+        waited += 0.25
+      }
+      let heard = started ? await talk.stop() : ""
+      talkStart = nil
+      if ListeningRules.pauseCommand(heard) == false || ListeningRules.pauseCommand(talk.partial) == false {
+        setPaused(false)
+      } else {
+        Log.info("talk", "still_paused", "")
+      }
+    }
+  }
+
   // MARK: - Silent controls
 
   private var silent: Bool { controlsBundle?.mapping.silent_mode == true }
@@ -1131,6 +1285,8 @@ final class AppModel: ObservableObject {
   var context: ControlContext { awaitingReply ? .answering : .idle }
 
   private func applyFlags() {
+    glasses.highQualityPhoto = flags.hqPhoto
+    wifiAware.setEnabled(flags.wifiAware)
     if !flags.cameraOn, cameraOn { stopCamera("its switch was turned off", force: true) }
     if flags.pocketMode != pocketOn {
       if flags.pocketMode { startPocket() } else { stopPocket() }
@@ -1248,6 +1404,12 @@ final class AppModel: ObservableObject {
 
   /// Every recognised input arrives here, whatever it came from.
   private func handle(_ input: String, reading: HandReading? = nil, retried: Bool = false) {
+    // The glasses check is waiting for this press: it is the check's, not a command.
+    if let waiter = checkWaiter, waiter(input) {
+      checkWaiter = nil
+      Log.info("glasses_check", "input", input)
+      return
+    }
     // Interrupt: while Sidekick is talking, a capture press or a double tap cuts it off and
     // listens, whatever those inputs are otherwise assigned to.
     if extras.interrupt, speaking, input == "capture_short" || input == "touch_double" {
@@ -1371,7 +1533,7 @@ final class AppModel: ObservableObject {
   /// order is: listening, thinking, speaking, paused, error, offline, idle.
   var state: SidekickState {
     SidekickState.resolve(
-      listening: talk.isListening, busy: busy, speaking: speaking, paused: micPaused,
+      listening: talk.isListening || holding, busy: busy, speaking: speaking, paused: micPaused,
       error: lastError != nil, offline: backendOK == false || queued > 0)
   }
 
@@ -1397,15 +1559,10 @@ final class AppModel: ObservableObject {
     pocketLost = false
     UIDevice.current.isBatteryMonitoringEnabled = true
     pocketBattery = (UIDevice.current.batteryLevel, Date())
-    pocketListener.onCommand = { [weak self] words in
-      guard let self, !self.micPaused else { return }
-      Log.info("pocket", "wake_command", "\(words.count) characters")
-      Task { await self.send(words) }
-    }
-    pocketListener.onWake = { [weak self] in self?.playEarcon("listening") }
     invocations.onLaunch = { [weak self] in
-      guard let self, self.pocketOn, !self.micPaused else { return }
-      // "Hey Meta, start Sidekick": the next thing said is the command.
+      guard let self, self.pocketOn else { return }
+      // "Hey Meta, start Sidekick": the next thing said is the command (or, while paused,
+      // only "resume").
       self.listenOnce()
     }
     Log.info("pocket", "started", "")
@@ -1422,11 +1579,12 @@ final class AppModel: ObservableObject {
     pocketOn = false
     pocketWatch?.cancel()
     pocketWatch = nil
-    pocketListener.stop()
     invocations.stop()
     AudioRoute.pocket = false
     pocketWakeOnly = false
     pocketText = "off"
+    // Listening goes on only if its own switch is on and the app is on screen.
+    Task { await listenUpkeep() }
     Task { await pocketStatus.clear() }
     Log.info("pocket", "stopped", "")
   }
@@ -1460,17 +1618,11 @@ final class AppModel: ObservableObject {
 
     // The microphone. UI tests run without it: the simulator has no on-device recogniser,
     // and its permission prompts would block the test.
-    var listening = pocketListener.healthy
+    var listening = listener.healthy
     if !micPaused, !options.uiTesting {
-      if pocketListener.running, !pocketListener.healthy {
-        pocketListener.recover()
-      }
-      if !pocketListener.running {
-        pocketLost = pocketLost || pocketWasListening
-        pocketWhy = await pocketListener.start() ?? ""
-        if !pocketWhy.isEmpty { Log.error("pocket", "listen_failed", pocketWhy) }
-      }
-      listening = pocketListener.healthy
+      if !listener.running { pocketLost = pocketLost || pocketWasListening }
+      await listenUpkeep()
+      listening = listener.healthy
       pocketWasListening = pocketWasListening || listening
     }
 
@@ -1516,7 +1668,7 @@ final class AppModel: ObservableObject {
     if micPaused {
       state = "Paused"
     } else if !listening {
-      state = options.uiTesting ? "On (no microphone in tests)" : "Not listening: \(pocketWhy.isEmpty ? "starting" : pocketWhy)"
+      state = options.uiTesting ? "On (no microphone in tests)" : "Not listening: \(listenWhy.isEmpty ? "starting" : listenWhy)"
     } else if wakeOnly {
       state = "Listening for \u{201C}Sidekick\u{201D} only (battery low)"
     } else {
@@ -1541,7 +1693,155 @@ final class AppModel: ObservableObject {
     pocketDrain = String(format: "%.1f%% an hour over %d min", rate, Int(seconds / 60))
     Log.info(
       "pocket", "battery", pocketDrain,
-      ["from": "\(Int(pocketBattery.0 * 100))", "to": "\(Int(level * 100))", "listening": "\(pocketListener.healthy)"])
+      ["from": "\(Int(pocketBattery.0 * 100))", "to": "\(Int(level * 100))", "listening": "\(listener.healthy)"])
+  }
+
+  // MARK: The glasses check
+
+  private(set) lazy var glassesCheck = GlassesCheck(model: self)
+  private var checkWaiter: ((String) -> Bool)?
+  private var checkHeard: String?
+
+  var checkIsUITest: Bool { options.uiTesting }
+
+  /// Says a step of the glasses check and waits until it has been said. Quiet in UI tests,
+  /// where nothing listens.
+  func checkSay(_ text: String) async {
+    guard !text.isEmpty, !options.uiTesting else { return }
+    if silent {
+      buzz(1)
+      return
+    }
+    speaker.say(text)
+    try? await Task.sleep(nanoseconds: 300_000_000)
+    var waited = 0.0
+    while !speaker.isQuiet, waited < 20 {
+      try? await Task.sleep(nanoseconds: 200_000_000)
+      waited += 0.2
+    }
+  }
+
+  /// Waits for a glasses input that `matches`, which is then not acted on. Nil after `seconds`.
+  func checkWaitForInput(_ seconds: Double, matches: @escaping (String) -> Bool) async -> String? {
+    checkHeard = nil
+    checkWaiter = { [weak self] input in
+      guard matches(input) else { return false }
+      self?.checkHeard = input
+      return true
+    }
+    let deadline = Date().addingTimeInterval(seconds)
+    while checkHeard == nil, Date() < deadline, !Task.isCancelled {
+      try? await Task.sleep(nanoseconds: 200_000_000)
+    }
+    checkWaiter = nil
+    return checkHeard
+  }
+
+  // MARK: Listening (SPEC sections 3 and 6)
+
+  private func setUpListening() {
+    // A launch in the background (an App Intent, a finished upload) must not start the
+    // microphone: outside pocket mode it runs only while Sidekick is on screen.
+    appActive = UIApplication.shared.applicationState == .active
+    listeningOn = ListeningSettings.isOn(uiTesting: options.uiTesting)
+    listener.onCommand = { [weak self] words, lastWord, woken in
+      self?.heardCommand(words, lastWord: lastWord, woken: woken)
+    }
+    listener.onWake = { [weak self] in self?.playEarcon("listening") }
+    // UI tests have no microphone. They hand in what was "heard", one piece per line.
+    if options.uiTesting, let heard = ProcessInfo.processInfo.environment["SIDEKICK_HEARD"] {
+      for line in heard.split(separator: "|") { listener.inject(String(line)) }
+    }
+    listenWatch = Task { [weak self] in
+      while !Task.isCancelled {
+        await self?.listenUpkeep()
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
+      }
+    }
+  }
+
+  /// The microphone is on while listening is switched on (or pocket mode is), nothing is
+  /// paused, and the app is on screen or pocket mode keeps it going. Safe to repeat.
+  private func listenUpkeep() async {
+    func wanted() -> Bool {
+      (listeningOn || pocketOn) && !micPaused && !options.uiTesting && (appActive || pocketOn)
+        // The talk button's own recogniser has the microphone: wait until it lets go.
+        && talkStart == nil && !talk.isListening
+    }
+    if wanted() {
+      if listener.running, !listener.healthy { listener.recover() }
+      if !listener.running, !listenStarting {
+        listenStarting = true
+        listenWhy = await listener.start() ?? ""
+        listenStarting = false
+        if !listenWhy.isEmpty { Log.error("listen", "start_failed", listenWhy) }
+        // Paused or switched off while starting: off again at once.
+        if !wanted() { listener.stop() }
+      }
+    } else if listener.running {
+      listener.stop()
+    }
+    refreshListening()
+  }
+
+  private func refreshListening() {
+    let now = Date()
+    let words = listener.words(now: now)
+    let seconds = listener.seconds(now: now)
+    if heardWords != words { heardWords = words }
+    if heardSeconds != seconds { heardSeconds = seconds }
+    let live = listener.healthy
+    if listeningLive != live { listeningLive = live }
+    let text: String
+    if micPaused {
+      text = "Paused until you resume"
+    } else if !listeningOn, !pocketOn {
+      text = "Off"
+    } else if options.uiTesting {
+      text = "Off in tests (no microphone)"
+    } else if live {
+      text = "Listening"
+    } else if !appActive, !pocketOn {
+      text = "Stopped while Sidekick is in the background"
+    } else {
+      text = listenWhy.isEmpty ? "Starting" : "Not listening: \(listenWhy)"
+    }
+    if listeningText != text { listeningText = text }
+    let engine = listener.kind?.rawValue ?? "none"
+    if listeningEngine != engine { listeningEngine = engine }
+    if listeningModel != listener.model { listeningModel = listener.model }
+  }
+
+  /// A command heard by the listener: after the wake word, or after a button armed it.
+  private func heardCommand(_ words: String, lastWord: Date, woken: Bool) {
+    guard !micPaused else { return }
+    // "Sidekick, pause" is handled here: the microphone goes off until "resume".
+    if let pause = ListeningRules.pauseCommand(words) {
+      if pause { setPaused(true) }
+      return
+    }
+    guard !busy else {
+      // One command at a time. Said, so a "save that" is not lost without a word.
+      Log.info("listen", "busy_dropped", "\(words.count) characters")
+      if silent { buzz(2) } else { speaker.say("Still working on the last one. Say it again in a moment.") }
+      return
+    }
+    Log.info("listen", woken ? "wake_command" : "armed_command", "\(words.count) characters")
+    let timer = CommandTimer()
+    timer.kind = woken ? "wake word" : "gesture"
+    timer.leadMs = max(0, Int(Date().timeIntervalSince(lastWord) * 1000))
+    if !silent { playEarcon("release") }
+    Task { await send(words, timer: timer) }
+  }
+
+  /// The phone's share of a command that reached the backend, for the Status tab.
+  private func recordLatency(_ timer: CommandTimer?) {
+    guard let timer,
+      let record = LatencyRecord.make(
+        id: timer.id, at: Date(), kind: timer.kind, marks: timer.marks, serverMs: timer.serverMs, leadMs: timer.leadMs)
+    else { return }
+    latency = LatencyLog.adding(record, to: latency)
+    LatencyLog.save(latency)
   }
 
   // MARK: Camera on (SPEC section 3)
@@ -1644,7 +1944,7 @@ final class AppModel: ObservableObject {
         self.cameraLeft = max(0, Int(left.rounded(.up)))
         if let why = self.cameraBlocked() {
           self.stopCamera(why, force: true)
-        } else if !self.cameraOnPhone, !self.glasses.isStreaming, !self.busy {
+        } else if !self.cameraOnPhone, !self.glasses.isStreaming, !self.glasses.isRestartingStream, !self.busy {
           // Paused on the glasses, taken off, or ended by the glasses themselves.
           self.stopCamera("the glasses' camera stopped", force: true)
         } else if left <= 0, !self.busy {
@@ -1748,9 +2048,10 @@ final class AppModel: ObservableObject {
     if paused, talkStart != nil { talkReleased() }
     // "Pause" turns the microphone off, pocket mode included, until "resume".
     if paused {
-      pocketListener.stop()
+      listener.stop()
       pocketWasListening = false
     }
+    Task { await listenUpkeep() }
     if pocketOn { Task { await pocketUpkeep() } }
     if silent { buzz(1) } else { speaker.say(paused ? "Paused." : "Listening again.") }
     Log.info("talk", paused ? "paused" : "resumed")

@@ -147,6 +147,10 @@ struct StatusView: View {
               .accessibilityIdentifier("resume_glasses")
           }
           signingCard
+          GlassesCheckCard(check: model.glassesCheck)
+          ListeningCard()
+          LatencyCard(records: model.latency)
+          GlassesFactsCard(glasses: glasses)
           if model.flags.pocketMode { pocketCard }
           GlassCard {
             DisclosureGroup("Details", isExpanded: $showDetails) {
@@ -292,8 +296,16 @@ struct StatusView: View {
             .accessibilityIdentifier("status_build")
         }
         DaysBar(left: left)
-        if let left, left > 0 {
-          Text("Sideload a fresh build before then, or the app stops opening.")
+        if let left, left > 0, left <= 2 {
+          // From two days left: the steps, so they are at hand. A notification comes too, at
+          // 9 AM the day before.
+          Text("Sideload a fresh build now:").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Palette.warn)
+          ForEach(Array(SigningReminder.steps.enumerated()), id: \.offset) { index, step in
+            Text("\(index + 1). \(step)").font(.footnote).foregroundStyle(Theme.Palette.text2)
+              .fixedSize(horizontal: false, vertical: true)
+          }
+        } else if let left, left > 0 {
+          Text("Sideload a fresh build before then, or the app stops opening. You'll get a reminder the day before.")
             .font(.footnote).foregroundStyle(Theme.Palette.text3)
         }
       }
@@ -436,6 +448,24 @@ struct MockGlassesScreen: View {
         }
       } footer: {
         Text(mock.liveCamera ? "Photos are whatever the phone's back camera sees." : (mock.customPhoto == nil ? "Photos are the built-in sample receipt." : "Photos are your chosen picture."))
+      }
+      Section {
+        HStack {
+          Button("Low battery") { _ = mock.simulate("battery_low", nodAxis: .x, shakeAxis: .y) }
+            .accessibilityIdentifier("mock_battery_low")
+          Spacer()
+          Button("Too hot") { _ = mock.simulate("too_hot", nodAxis: .x, shakeAxis: .y) }
+            .accessibilityIdentifier("mock_too_hot")
+        }
+        .buttonStyle(.borderless)
+        Button("Back to normal") {
+          _ = mock.simulate("battery_ok", nodAxis: .x, shakeAxis: .y)
+          _ = mock.simulate("cool", nodAxis: .x, shakeAxis: .y)
+        }
+      } header: {
+        Text("Warnings")
+      } footer: {
+        Text("Sidekick says and shows each warning at most once every ten minutes.")
       }
     }
     .themedList()

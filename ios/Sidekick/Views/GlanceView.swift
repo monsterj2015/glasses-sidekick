@@ -156,6 +156,17 @@ struct GlanceView: View {
             .strokeBorder(Theme.Palette.outline, style: StrokeStyle(lineWidth: 1.5, dash: [6, 6]))
         }
       }
+      if let last = model.lastDeck {
+        Button {
+          model.reopenDeck()
+        } label: {
+          Label("Show \u{201C}\(last.asked)\u{201D} again", systemImage: "arrow.counterclockwise")
+            .font(.subheadline.weight(.semibold)).lineLimit(1)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        }
+        .buttonStyle(.borderless)
+        .accessibilityIdentifier("glance_reopen")
+      }
       Text("Try").font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
         .frame(maxWidth: .infinity, alignment: .leading)
       ScrollView(.horizontal, showsIndicators: false) {

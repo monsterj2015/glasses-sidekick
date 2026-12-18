@@ -9,6 +9,8 @@ struct ControlsView: View {
   @State private var learning: String?
   /// Which group of inputs is listed. "All" lists every group.
   @State private var group = "All"
+  /// Kept as ListeningSettings stores it, so the picker redraws when it changes.
+  @AppStorage("listening.engine") private var engine = ListeningSettings.Engine.automatic.rawValue
 
   var body: some View {
     Form {
@@ -26,6 +28,12 @@ struct ControlsView: View {
         flag(
           "Brief when I put the glasses on", "A short spoken summary, at most once in a while.",
           $model.flags.wearBrief, "flag_wear")
+        flag(
+          "High-quality photos", "Uses DAT's photo capture, and the video stream if that fails within 10 seconds.",
+          $model.flags.hqPhoto, "flag_hq_photo")
+        flag(
+          "Wi-Fi Aware pairing", "Only in the entitled build: shows a pairing code to confirm. Other builds ignore it.",
+          $model.flags.wifiAware, "flag_wifi_aware")
       } header: {
         Text("Glasses")
       } footer: {
@@ -40,6 +48,20 @@ struct ControlsView: View {
         Text("Hands")
       } footer: {
         Text("Start it with a capture-button press, the chip on the main screen or the words \"camera on\". An open palm ends it. The glasses' capture light is on throughout.")
+      }
+      Section {
+        flag(
+          "Listening",
+          "While Sidekick is open: answers \"Sidekick, ...\" and keeps the last two minutes as text, in memory only, for \"save that\". Audio is never kept or sent.",
+          $model.listeningOn, "flag_listening")
+        Picker("Recogniser", selection: $engine) {
+          ForEach(ListeningSettings.Engine.allCases) { Text($0.title).tag($0.rawValue) }
+        }
+        .accessibilityIdentifier("listening_engine")
+      } header: {
+        Text("Listening")
+      } footer: {
+        Text("A new recogniser choice is used the next time listening starts. \"Sidekick, pause\" turns the microphone off until you resume.")
       }
       Section {
         flag(
@@ -392,6 +414,7 @@ private struct TryItCard: View {
       RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Palette.raised)
       if tester.running {
         CameraPreview(session: tester.feed.session)
+        HandSkeletonOverlay(hands: tester.hands, mirrored: front)
         HStack(spacing: 5) {
           Circle().fill(Theme.Palette.bad).frame(width: 7, height: 7)
           Text("Try it").font(.caption2.weight(.semibold)).foregroundStyle(.white)
@@ -463,6 +486,37 @@ private struct TryItCard: View {
   }
 }
 
+/// The hand's joints and bones, drawn over the camera preview as Vision finds them. The phone
+/// camera's frames are upright (see PhoneFrameFeed) and 3 by 4, like the preview.
+struct HandSkeletonOverlay: View {
+  let hands: [[CGPoint?]]
+  let mirrored: Bool
+  static let frameAspect: CGFloat = 480.0 / 640.0
+
+  var body: some View {
+    Canvas { context, size in
+      for hand in hands where hand.count == HandSkeleton.joints.count {
+        let spots = hand.map { point in
+          point.map { HandSkeleton.place($0, in: size, aspect: Self.frameAspect, mirrored: mirrored) }
+        }
+        var bones = Path()
+        for (from, to) in HandSkeleton.bones {
+          guard let a = spots[from], let b = spots[to] else { continue }
+          bones.move(to: a)
+          bones.addLine(to: b)
+        }
+        context.stroke(bones, with: .color(Theme.Palette.accent.opacity(0.9)), lineWidth: 2)
+        for spot in spots.compactMap({ $0 }) {
+          let dot = Path(ellipseIn: CGRect(x: spot.x - 2.5, y: spot.y - 2.5, width: 5, height: 5))
+          context.fill(dot, with: .color(.white))
+        }
+      }
+    }
+    .allowsHitTesting(false)
+    .accessibilityHidden(true)
+  }
+}
+
 /// The ring that fills while a sign is held, and turns green with a check when it is recognised.
 struct HoldRing: View {
   let progress: Double
@@ -501,6 +555,8 @@ private final class SignTester: ObservableObject {
   @Published var recognised: String?
   @Published var running = false
   @Published var error: String?
+  /// The joints of the hands in the newest frame, for the skeleton drawn over the preview.
+  @Published var hands: [[CGPoint?]] = []
   let feed = PhoneFrameFeed()
   private var watcher: HandSignWatcher?
   private var meter = HoldMeter(seconds: 0.5)
@@ -522,6 +578,7 @@ private final class SignTester: ObservableObject {
           guard let self else { return }
           self.seen = reading.sign?.rawValue
           self.confidence = reading.confidence
+          self.hands = reading.hands
           self.progress = self.meter.add(reading.sign?.rawValue, at: Date().timeIntervalSinceReferenceDate)
         }
       },
@@ -567,6 +624,7 @@ private final class SignTester: ObservableObject {
     watcher?.disarm()
     feed.stop()
     running = false
+    hands = []
     seen = nil
     progress = 0
     recognised = nil
