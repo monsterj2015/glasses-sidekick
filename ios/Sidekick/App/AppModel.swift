@@ -44,6 +44,13 @@ final class AppModel: ObservableObject {
   @Published var chips = QuickChip.load() {
     didSet { QuickChip.save(chips) }
   }
+  /// Brain 2.0 switches, each off until turned on in Settings > Brain 2.0.
+  @Published var brain: BrainFlags {
+    didSet { if brain != oldValue { brain.save() } }
+  }
+  /// What Settings says about Apple's model on this phone (set in AppModel+Brain).
+  @Published var offlineBrainState = ""
+  let offlineBrain = OfflineBrain.onThisPhone()
   /// True while a reply is being spoken.
   @Published private(set) var speaking = false
   /// A call, message or map link waiting for a tap on the phone.
@@ -243,6 +250,7 @@ final class AppModel: ObservableObject {
     mockSource = MockGlassesSource(camera: glasses, drivenByTest: options.uiTesting && !options.mockSelf)
     flags = FeatureFlags.load(launch: options.flags)
     extras = ExtraFlags.load(launch: options.extras)
+    brain = BrainFlags.load(launch: options.brain)
 
     let saved = UserDefaults.standard.string(forKey: "source").flatMap(SourceKind.init(rawValue:))
     selectedSource = options.source ?? saved ?? .mockGlasses
@@ -991,8 +999,15 @@ final class AppModel: ObservableObject {
       showLocal(reply, for: command.transcript, id: command.id)
       return true
     }
-    // Direct mode takes questions only. Anything a keyword rule gives to another mode (a
-    // receipt, a reminder) must be saved by the PC, so it waits in the queue as before.
+    // The offline brain, then direct mode, take questions only. Anything a keyword rule gives
+    // to another mode (a receipt, a reminder) must be saved by the PC, so it waits in the queue.
+    if brain.offlineBrain, let rules = photoRules,
+      OfflineBrain.takes(command.transcript, mode: rules.mode(for: command.transcript), hasPhoto: jpeg != nil),
+      let reply = await offlineBrain.reply(to: command.transcript, id: command.id)
+    {
+      showLocal(reply, for: command.transcript, id: command.id)
+      return true
+    }
     guard extras.directMode, DirectMode.key != nil, let rules = photoRules else { return false }
     let mode = rules.mode(for: command.transcript)
     guard mode == nil || mode == "ask" else { return false }

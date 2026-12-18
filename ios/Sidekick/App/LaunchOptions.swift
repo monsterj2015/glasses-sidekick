@@ -14,6 +14,8 @@ struct LaunchOptions {
   var flags: String?
   /// New features to switch on for this launch, such as "chips,codes".
   var extras: String?
+  /// Brain 2.0 switches to turn on for this launch, such as "offlineBrain".
+  var brain: String?
 
   static func fromProcess() -> LaunchOptions {
     let info = ProcessInfo.processInfo
@@ -27,6 +29,7 @@ struct LaunchOptions {
       command: env["SIDEKICK_COMMAND"],
       mockSelf: env["SIDEKICK_MOCK_SELF"] == "1",
       flags: env["SIDEKICK_FLAGS"],
-      extras: env["SIDEKICK_EXTRAS"])
+      extras: env["SIDEKICK_EXTRAS"],
+      brain: env["SIDEKICK_BRAIN"])
   }
 }

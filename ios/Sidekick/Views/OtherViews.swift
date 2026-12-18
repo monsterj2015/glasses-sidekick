@@ -395,6 +395,8 @@ struct SettingsView: View {
             .accessibilityIdentifier("silent_controls_link")
           NavigationLink("New features") { ExtrasSettingsView() }
             .accessibilityIdentifier("extras_link")
+          NavigationLink("Brain 2.0") { BrainSettingsView() }
+            .accessibilityIdentifier("brain_link")
           Toggle("Show glances on the Lock Screen", isOn: $model.lockScreenGlance)
             .accessibilityIdentifier("lock_screen_glance")
           if !model.lockScreenNote.isEmpty {
