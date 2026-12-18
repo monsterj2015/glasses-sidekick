@@ -1,7 +1,8 @@
 # Progress
 
-## Current state (2026-12-17)
+## Current state (2026-12-18)
 
+- Round A.3 (keep it solid: stale queued commands, App health, the contract check, the flaky tests and the new working rules) is built: see "Round A.3" at the top of Done and "Round A.3: phone test" under Next. Backend: 484 tests. GitHub Pages is on.
 - Round A.2 (faster builds, numbers tuned from the PC, the Meta Developer Center setup, the Hey Meta step, mock buttons on the check's cards, and the head-gestures switch) is built: see "Round A.2" at the top of Done and "Round A.2: phone test" under Next. Backend: 466 tests. Build: CI run 50255120732, green (213 unit tests and 25 simulator UI tests; no test needed a second try, and one group was run again after GitHub cancelled it before it started); the times are under "Faster builds".
 - Round A.1 (fixes from the phone test of build 50197085784) is built: see "Round A.1" at the top of Done and "Round A.1: phone test" under Next. Build: CI run 50212623605, green (192 unit tests, 25 simulator UI tests). Real-model spend: about 0.3 cents (`eval router` 22 of 22, `eval latency` twice). Backend: 445 tests.
 - Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: CI run 50197085784, green (170 unit tests, 24 simulator UI tests, all three .ipa files); it is the build to sideload. Real-model spend this round: $0.0004 (`eval router`, 16 of 17; the miss, an Apple stock question routed to ask instead of live, is not from this round). Backend: 383 tests.
@@ -46,6 +47,11 @@
 **3. Hand signs: decided 2026-12-15 (night), a deliberate "camera on" that you start.** Built behind its own switch (Settings > Controls > "Camera on (for hand signs)"). See "Camera on" under Done.
 
 ## Waiting on Collan
+
+Round A.3 (2026-12-18):
+
+- **The Round A.3 phone test** (under Next).
+- **GitHub Pages is on.** I read the "Yes" at the end of your go-ahead as the answer to last round's Pages question and turned it on: it serves the repo's `docs/` folder from `main`, and the link page answers at `https://monsterj2015.github.io/glasses-sidekick/meta/`. To turn it off: the repo on GitHub > Settings > Pages > Unpublish site.
 
 Round A.2 (2026-12-17):
 
@@ -132,6 +138,52 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Round A.3: keep it solid (2026-12-18)
+
+No new features. What changed:
+
+- **Commands the PC didn't get (item 4).**
+  - The PC's routing rules now say, per mode, what a command is worth once the PC can't be reached (`offline` in `GET /v1/router`).
+    - **Kept** (they save something): notes, receipts, where-is, brain, spending, inventory, pet, plant, rules and forget. The phone says "Saved. I'll send it when the PC is back." and sends it when it can.
+    - **Live** (ask, games, live, compare, glance, translate, and anything no rule matches): the phone says "I can't reach your PC." and keeps trying for 60 seconds. After that it is never sent by itself. It stays in Recent as "Not sent" with a **Send** button, and is dropped, photo included, after 24 hours.
+  - Recent shows queued and not-sent commands again after the app restarts.
+  - A 502, 503 or 504, like a refused connection, now reads "PC not reachable" on the phone and in the log, and the phone's own offline answers (time, weather) apply to it.
+  - What you would have seen before: on Dec 17 two trivia commands given while the PC was off were both answered four minutes later, out of nowhere, when the PC came back.
+- **App health (item 2).**
+  - The phone collects iOS's own crash, hang and slow-launch reports (MetricKit) and sends each to the PC log at the next upload: `sidekick logs` shows `health/crash`, `health/hang`, `health/launch`, and once a day `health/exits` and `health/launch_times`.
+  - A report holds the signal, the iOS version, the device model, the build, and where in the app it happened as binary + offset. It holds no text of yours, no paths, no device name, no region and no location; a unit test plants those in sample reports and checks none get through.
+  - A report stays on the phone until the PC has taken it, so one made while the PC is off is not lost.
+  - Status > "App health": crashes, hangs and errors in the last 24 hours.
+  - CI keeps each build's symbol files for 30 days (artifact `Sidekick-symbols`), so an offset can be turned into a function name later.
+  - Not verified until the phone has a real crash: whether a sideloaded build receives these reports at all. Apple's docs don't say. The simulator never does.
+- **Contract check (item 3).** `fixtures/contract/` holds one example of each message between phone and PC: eight command replies, three reply streams, the controls, the routing rules and a log upload. The backend's tests write them from the real code and fail if one changes; the iOS unit tests decode the same files with the app's own types and fail on a field the app doesn't know or no longer gets.
+- **The background test and the other tests that needed a second try (item 1).** See "Flaky tests: causes" below.
+- **CI.**
+  - Every run ends with a Summary job: one list of every failure, every hang, and every test that only passed when run again. It is on the run's page.
+  - `gh workflow run ios.yml -f iterations=5` runs every test five times and runs nothing again. `-f only="SidekickUITests/SidekickUITests/testX"` repeats only some tests; `-f effects=still` sets the app's effects level for the UI tests.
+  - The 120-second camera-on time is no longer set for all tests; the one test that needs it sets it and puts it back.
+- **Working rules (item 5)** are in CLAUDE.md under "Keep it solid".
+- **Leave it better.** Out of `AppModel.swift` and into their own types: the offline queue's rules (`Outbox`), the Recent row (`HistoryItem`), the launch options, and the no-PC weather answer (`PhoneWeather`). Three waits in the glasses check that looked every 0.2 seconds now wait for the event (`Pending`), with a time limit that is logged.
+
+#### Flaky tests: causes
+
+- **A command finished while the app is in the background** (failed in runs 49696726403, 49737300543 and 49826401261).
+  - Run 49826401261: a real pocket-mode bug, already fixed on Dec 16 (05df61d). The queue sent a command a second time while its first send was still waiting for the reply. You would have heard the same answer twice, and a receipt could have been asked for twice. The test saw "Finished while locked: 2" for one press. The rule now lives in `Outbox.begin`, with a unit test.
+  - Runs 49696726403 and 49737300543: the press never reached the command code; the app's log has no line for it. **The cause is not proven.** The code of that time dropped a press without a word when the controls had not been downloaded yet (fixed in 9ec5b4e); that fits, but the logs of those runs can't confirm it. What you would have seen, if that was it: the first button press right after opening the app does nothing. Now a press that arrives too early is held and handled once the controls are in, and the app logs each press as it arrives (`controls/press`), so a lost one shows where it was lost.
+  - The test itself waited a fixed 25 seconds with the app in the background. It now asks the PC whether the command was answered, for up to two minutes, and says what it last saw when that fails.
+- **Camera on starts, stays on through a photo and stops** (second try in run 50248447495). Face blurring ran on the main thread for the whole photo, so the screen did not respond for up to 30 seconds on a slow runner. On a phone: a short freeze after each glasses photo. Fixed in 128eead (blur and code reading run off the main thread). New this round: in UI tests the app stops at once if face blur is ever called on the main thread again.
+- **The glasses check runs against mock glasses** (second try in run 50248447495). After the test tapped Skip, XCTest waited 20 seconds for the app to "go idle" while the app's own log shows it doing nothing. The next question timed out in that time. **The cause of that wait is not found yet.** The app now records, in UI tests only, every stretch of 3 seconds or more in which its main run loop does not go idle (`idle_probe/not_idle`), so the 5x run names it. Until then the UI tests keep the 120-second question time from Round A.2.
+- **A failed high-quality photo falls back to the stream** (second try in run 50248447495). The first mock stream after the simulator starts took 5 seconds to begin, which is DAT's own limit, so DAT reported a timeout. It also happened, without failing a test, in run 50255120732. **The cause is not found yet**; the 5x run is to show how often it happens and in which test.
+
+#### The three counts
+
+| Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |
+|---|---|---|---|
+| Before A.3 | 2,313 | 38 | 108 |
+| A.3 | 2,290 | 36 | 110 |
+
+`try?` went up by two: App health reads four pieces of JSON that may be malformed, and two older ones were removed or now log. Counted with `grep -c` over `ios/Sidekick`.
 
 ### Round A.2: faster builds, the Meta setup and the Hey Meta step (2026-12-17)
 
@@ -567,6 +619,16 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Round A.3: phone test (no glasses needed, about 10 minutes)
+
+Build: the newest green iOS run (`gh run list --workflow ios.yml --limit 3`, then `gh run download <id> --name Sidekick-unsigned-ipa --dir builds`). Restart `sidekick serve` on the PC first (the backend changed).
+
+1. **Talking.** Hold the talk button and say "what's two plus two". You hear the answer. Then stop `sidekick serve` and ask it again: the phone says "I can't reach your PC." About a minute later the card in Recent reads "Not sent" and has a **Send** button. Now say "remember the spare key is in the blue bowl": the phone says "Saved. I'll send it when the PC is back." Start `sidekick serve` again: the note is sent by itself within half a minute and the question is not. Tap **Send** on the question: it is answered.
+2. **Pocket mode with the phone locked.** Photo from = Mock glasses, Settings > Controls: "Capture button and touchpad" and "Pocket mode" on. Lock the phone, and on the PC watch `sidekick logs --follow`. (With no real glasses there is no button to press while locked; this step only checks that locking does not end the session: the log keeps showing lines and no `session_state stopped`.) Unlock: Status shows the pocket card with its times.
+3. **Camera on.** Settings > Controls > "Camera on (for hand signs)" on. On Home tap the camera chip: the screen says the camera is on. Tap Send to take a photo meanwhile: the screen stays responsive while it is sent, and the camera stays on. Tap Off.
+4. **The glasses check.** Status > Run the glasses check. At "Turn on glasses buttons?" tap **Skip** while the question is still being spoken: the tap counts at once. Let the next question run out by itself (20 seconds): the check goes on. Tap **Hey Meta** when its card shows.
+5. **App health.** At the bottom of Status: "App health: 0 crashes, 0 hangs, N errors in the last 24 hours". On the PC, `sidekick logs` has a `health/watching` line from this launch. (A real crash report can only be seen once the app has really crashed; if it ever does, the row counts it after the next launch and `sidekick logs` shows `health/crash`.)
+
 ## Round A.2: phone test (no glasses needed, about 10 minutes)
 
 Build: CI run 50255120732 (`gh run download 50255120732 --name Sidekick-unsigned-ipa --dir builds`). Restart `sidekick serve` on the PC first (the backend changed).
@@ -863,6 +925,22 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-18, Round A.3. Approved by Collan: the plan, with a command that expires still shown in Recent as "not sent", with a Send button; and my three defaults:
+  - A command the phone can't sort counts as needing a live answer.
+  - CI keeps each build's symbol files; no tool to read them this round.
+  - The 5x run is started by hand only.
+- 2026-12-18, Round A.3. Mine:
+  - **Kept or live.** Kept: note, receipt, find, brain, spend, inventory, pet, plant, rules, forget. Live: ask, games, live, compare, glance, translate. The PC's rules carry this; a phone that has rules from an older PC uses the same list built in. A phone that never got any rules keeps everything.
+  - The kind is decided once, when the command is first sent, and stored with it. Queue entries from an older build have none and are kept.
+  - The phone says "I can't reach your PC." at once and nothing when the minute is up. A tap on Send that fails says it again.
+  - A not-sent command stays on the phone for 24 hours for the Send button, then it and its photo are deleted.
+  - 502, 503 and 504 count as "PC not reachable" (Tailscale answers 502 when the PC is on but Sidekick isn't running).
+  - No UI test for the minute running out or the Send button: it would wait over a minute. Unit tests cover the rules with a clock they set.
+  - App health: crashes and hangs are counted by when they happened, not when the report arrived. Errors are ERROR lines in the app's log after repeats are merged, at most 500 kept. iOS ending the app for memory or a watchdog is not a crash report; it shows only in the daily `health/exits` line. CPU and disk-write reports are ignored.
+  - App health reports wait in UserDefaults (at most 40) until the PC has taken them. "Forget today" does not remove them; they hold nothing of yours.
+  - Contract fixtures: times, milliseconds and costs are replaced with fixed values so the files only change when a field does. A null in a fixture is not checked against the fields the app ignores.
+  - UI tests crash the app on purpose if face blur runs on the main thread.
+  - The three counts are taken with `grep -c` over `ios/Sidekick`, so a count also moves when a line with it moves between files.
 - 2026-12-17, Round A.2. Approved by Collan:
   - My three defaults:
     - The full UI test set runs on every push, split three ways.
