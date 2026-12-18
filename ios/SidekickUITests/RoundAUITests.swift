@@ -82,12 +82,60 @@ final class RoundAUITests: XCTestCase {
     XCTAssertTrue(run.waitForExistence(timeout: 10), "Status should have the glasses check button")
     run.tap()
     allowLocalNetworkIfAsked()
+    // The button and head steps offer their switches: Skip both (the touchpad is not asked
+    // again once the glasses buttons were skipped).
+    for _ in 0..<2 {
+      let skip = element("check_offer_skip")
+      XCTAssertTrue(skip.waitForExistence(timeout: 120), "The check should offer a switch. On screen: \(onScreen())")
+      skip.tap()
+      _ = waitUntilGone(skip, timeout: 5)
+    }
     let summary = element("glasses_check_summary")
     XCTAssertTrue(summary.waitForExistence(timeout: 180), "The check should finish. On screen: \(onScreen())")
     XCTAssertTrue(summary.label.contains("4 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
     XCTAssertTrue(summary.label.contains("5 skipped"), "Summary was: \(summary.label)")
     XCTAssertTrue(element("check_photo").label.contains("Passed"), element("check_photo").label)
     XCTAssertTrue(element("check_stream").label.contains("frames"), element("check_stream").label)
+  }
+
+  /// Turn on: the check switches glasses buttons on for the run, and the capture button and
+  /// touchpad steps pass with presses from the mock glasses. Head gestures are skipped.
+  func testTheGlassesCheckTurnsOnTheSwitchItNeeds() async throws {
+    await launch(command: "log this receipt", source: "mockGlasses")
+    try await pairWornGlasses()
+    let run = onStatus("glasses_check_run")
+    XCTAssertTrue(run.waitForExistence(timeout: 10), "Status should have the glasses check button")
+    run.tap()
+    allowLocalNetworkIfAsked()
+    let turnOn = element("check_offer_on")
+    XCTAssertTrue(turnOn.waitForExistence(timeout: 120), "The check should offer glasses buttons. On screen: \(onScreen())")
+    XCTAssertTrue(element("check_offer_question").label.contains("glasses buttons"), element("check_offer_question").label)
+    turnOn.tap()
+    guard let glasses else { return XCTFail("Mock glasses should be paired") }
+    // Press until the step has it: the press only counts once the step is waiting for it.
+    try await pressUntilPassed("check_capture_button") { try await glasses.services.input.capture(pressType: .shortPress) }
+    try await pressUntilPassed("check_touchpad") { try await glasses.services.input.select() }
+    let skip = element("check_offer_skip")
+    XCTAssertTrue(skip.waitForExistence(timeout: 60), "The check should offer head gestures. On screen: \(onScreen())")
+    skip.tap()
+    let summary = element("glasses_check_summary")
+    XCTAssertTrue(summary.waitForExistence(timeout: 120), "The check should finish. On screen: \(onScreen())")
+    XCTAssertTrue(summary.label.contains("6 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
+  }
+
+  private func pressUntilPassed(_ id: String, press: () async throws -> Void) async throws {
+    let row = element(id)
+    for _ in 0..<12 {
+      try await Task.sleep(nanoseconds: 1_500_000_000)
+      if row.exists, row.label.contains("Passed") { return }
+      try await press()
+    }
+    XCTAssertTrue(row.label.contains("Passed"), "\(id) should pass. It was: \(row.label)")
+  }
+
+  private func waitUntilGone(_ item: XCUIElement, timeout: TimeInterval) -> Bool {
+    let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: item)
+    return XCTWaiter().wait(for: [gone], timeout: timeout) == .completed
   }
 
   /// "Sidekick, save that" sends the last two minutes as text, and the note keeps them.

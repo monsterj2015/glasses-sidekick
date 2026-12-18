@@ -63,21 +63,34 @@ final class Speaker {
   /// The last reply, kept in memory so it can be said again.
   private var lastReply: [Piece] = []
 
-  /// The best US English voice on this phone: Premium, then Enhanced, then the system default.
-  /// Better voices are a free download in the iPhone's Settings.
+  /// The phone voice for English replies: the one picked in Settings if it is still installed,
+  /// else the best installed one (see `automaticVoice`).
   static func bestBuiltInVoice() -> AVSpeechSynthesisVoice? {
-    func rank(_ voice: AVSpeechSynthesisVoice) -> Int {
-      switch voice.quality {
-      case .premium: return 2
-      case .enhanced: return 1
-      default: return 0
-      }
-    }
-    let best = AVSpeechSynthesisVoice.speechVoices()
-      .filter { $0.language == "en-US" && rank($0) > 0 }
-      .max { rank($0) < rank($1) }
-    return best ?? AVSpeechSynthesisVoice(language: "en-US")
+    let chosen = UserDefaults.standard.string(forKey: LocalVoice.key) ?? ""
+    if !chosen.isEmpty, let voice = AVSpeechSynthesisVoice(identifier: chosen) { return voice }
+    return automaticVoice()
   }
+
+  /// The best English voice on this phone: Premium, then Enhanced, in the phone's own English
+  /// first, else the system default for that English. Better voices are a free download in
+  /// the iPhone's Settings.
+  static func automaticVoice() -> AVSpeechSynthesisVoice? {
+    let preferred = LocalVoice.preferredLanguage()
+    if let best = LocalVoice.automatic(LocalVoice.installed(), preferred: preferred),
+      let voice = AVSpeechSynthesisVoice(identifier: best.id)
+    {
+      return voice
+    }
+    return AVSpeechSynthesisVoice(language: preferred) ?? AVSpeechSynthesisVoice(language: "en-US")
+  }
+
+  /// What the Settings preview says.
+  static let previewLine = "Hi, this is how I sound."
+  /// How long a local answer waits for the PC's voice before the phone speaks it itself.
+  static let pcVoiceWait: TimeInterval = 0.8
+  /// Counts `stop()` calls, so a local answer that was waiting for the PC is dropped when
+  /// something else was said or stopped in the meantime.
+  private var stops = 0
 
   /// A voice on this phone for another language: the exact region, else any region of it.
   static func voice(for lang: String) -> AVSpeechSynthesisVoice? {
@@ -100,6 +113,7 @@ final class Speaker {
   }
 
   func stop() {
+    stops += 1
     waiting.removeAll()
     whenQuiet = nil
     current = nil
@@ -219,6 +233,169 @@ final class Speaker {
   /// Says something the app decided on its own, using kept backend audio if there is any.
   func say(_ text: String) {
     play(PhraseCache.load(text, voice: voice), text: text)
+  }
+
+  /// Says an answer the phone worked out itself (the time, a saved note) in the PC's voice when
+  /// the PC answers within `pcVoiceWait`, else at once in the phone's chosen voice. `fetch`
+  /// asks the PC for the audio (POST /v1/speak) and returns nil on any failure; it runs off
+  /// the main actor and is abandoned, and cancelled, after the wait. Kept audio for the app's
+  /// own phrases is used without asking. Anything being said is cut off, as with `play`.
+  /// Returns roughly how long it will take, or 0 if it was dropped because something else was
+  /// said or stopped while waiting for the PC.
+  @discardableResult
+  func speakLocal(
+    _ text: String, remember: Bool = false, fetch: @escaping @Sendable (String) async -> Data?
+  ) async -> TimeInterval {
+    let mark = stops
+    var wav = PhraseCache.load(text, voice: voice)
+    if wav == nil, !voice.isEmpty, !text.isEmpty {
+      wav = await Deadline.first(within: Self.pcVoiceWait) { await fetch(text) }
+    }
+    guard mark == stops else { return 0 }
+    return play(wav, text: text, remember: remember)
+  }
+
+  /// Says the preview line with an installed phone voice. An empty or missing identifier
+  /// previews the automatic choice.
+  func preview(voiceID: String) {
+    stop()
+    activate()
+    let utterance = AVSpeechUtterance(string: Self.previewLine)
+    utterance.voice = (voiceID.isEmpty ? nil : AVSpeechSynthesisVoice(identifier: voiceID)) ?? Self.automaticVoice()
+    utterance.volume = volume
+    onSpeaking?(true)
+    current = ObjectIdentifier(utterance)
+    currentText = Self.previewLine
+    synth.speak(utterance)
+  }
+}
+
+/// Waits for some work, but not for long. Pure enough to be unit tested.
+enum Deadline {
+  /// The work's result if it comes within `seconds`, else nil. Returns at the deadline even if
+  /// the work ignores cancellation; the work is cancelled then.
+  static func first<T: Sendable>(
+    within seconds: TimeInterval, _ work: @escaping @Sendable () async -> T?
+  ) async -> T? {
+    let gate = OnceGate()
+    return await withCheckedContinuation { (done: CheckedContinuation<T?, Never>) in
+      let job = Task {
+        let value = await work()
+        if gate.open() { done.resume(returning: value) }
+      }
+      Task {
+        try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+        if gate.open() {
+          job.cancel()
+          done.resume(returning: nil)
+        }
+      }
+    }
+  }
+}
+
+/// Lets exactly one of several callers through.
+private final class OnceGate: @unchecked Sendable {
+  private let lock = NSLock()
+  private var used = false
+
+  /// True for the first caller only.
+  func open() -> Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    guard !used else { return false }
+    used = true
+    return true
+  }
+}
+
+/// An installed phone voice, as the Settings picker lists it. Built from AVSpeechSynthesisVoice
+/// or from plain values in tests.
+struct LocalVoice: Identifiable, Equatable, Sendable {
+  /// The voice picked in Settings, by identifier. Empty is automatic.
+  static let key = "voice.local"
+
+  let id: String
+  let name: String
+  let language: String
+  /// 0 standard, 1 enhanced, 2 premium.
+  let quality: Int
+
+  init(id: String, name: String, language: String, quality: Int) {
+    self.id = id
+    self.name = name
+    self.language = language
+    self.quality = quality
+  }
+
+  init(_ voice: AVSpeechSynthesisVoice) {
+    self.init(id: voice.identifier, name: voice.name, language: voice.language, quality: Self.rank(voice.quality))
+  }
+
+  static func rank(_ quality: AVSpeechSynthesisVoiceQuality) -> Int {
+    switch quality {
+    case .premium: return 2
+    case .enhanced: return 1
+    default: return 0
+    }
+  }
+
+  var qualityLabel: String {
+    switch quality {
+    case 2: return "Premium"
+    case 1: return "Enhanced"
+    default: return "Standard"
+    }
+  }
+
+  /// "Ava (en-US, Premium)".
+  var title: String { "\(name) (\(language), \(qualityLabel))" }
+
+  /// Joke voices (Bells, Bubbles...) and the old Eloquence ones are never offered.
+  static func isNovelty(_ id: String) -> Bool {
+    id.hasPrefix("com.apple.speech.synthesis.voice.") || id.contains(".eloquence.")
+  }
+
+  /// Every voice installed on the phone.
+  static func installed() -> [LocalVoice] {
+    AVSpeechSynthesisVoice.speechVoices().map { LocalVoice($0) }
+  }
+
+  /// The phone's own English, such as "en-GB"; "en-US" when the phone is not set to English or
+  /// names no region.
+  static func preferredLanguage(_ languages: [String] = Locale.preferredLanguages) -> String {
+    guard let english = languages.first(where: { $0.lowercased().hasPrefix("en") }) else { return "en-US" }
+    let parts = english.split(separator: "-").map(String.init)
+    guard parts.count >= 2, let region = parts.last, region.count == 2 else { return "en-US" }
+    return "en-\(region.uppercased())"
+  }
+
+  /// English voices for the picker, best first: Enhanced or Premium in the phone's own English,
+  /// then Enhanced or Premium in other English, then standard ones; by name within each.
+  static func choices(_ voices: [LocalVoice], preferred: String) -> [LocalVoice] {
+    let english = voices.filter { $0.language.lowercased().hasPrefix("en") && !isNovelty($0.id) }
+    func key(_ voice: LocalVoice) -> (Int, Int, Int) {
+      let good = voice.quality > 0 ? 1 : 0
+      let home = voice.language.caseInsensitiveCompare(preferred) == .orderedSame ? 1 : 0
+      return (good, home, voice.quality)
+    }
+    return english.sorted { a, b in
+      let ka = key(a)
+      let kb = key(b)
+      if ka != kb { return ka > kb }
+      return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+    }
+  }
+
+  /// The best Enhanced or Premium English voice, or nil when only standard ones are installed
+  /// (the system default for the phone's English is used then).
+  static func automatic(_ voices: [LocalVoice], preferred: String) -> LocalVoice? {
+    choices(voices, preferred: preferred).first { $0.quality > 0 }
+  }
+
+  /// True when no Enhanced or Premium English voice is installed, so Settings shows how to get one.
+  static func needsTip(_ voices: [LocalVoice]) -> Bool {
+    automatic(voices, preferred: "en-US") == nil
   }
 }
 

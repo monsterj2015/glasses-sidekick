@@ -14,6 +14,31 @@ enum ListeningRules {
   /// How long heard text is kept.
   static let window: TimeInterval = 120
 
+  /// A command said without the button ends after this much silence, so slow or quiet
+  /// speech is not cut off.
+  static let endSilence: TimeInterval = 1.0
+
+  /// Short commands that count even though they are under three words.
+  static let shortCommands: Set<String> = [
+    "stop", "pause", "resume", "unpause", "yes", "no", "next", "cancel", "skip", "repeat", "again", "save that",
+    "keep that", "forget that", "forget today", "camera on", "camera off", "stop listening", "start listening",
+    "privacy pause", "help", "yeah", "yep", "nope", "what time", "the time", "go on", "stop talking", "never mind",
+    "what's this", "what is", "read this", "translate this",
+  ]
+
+  /// Heard text too short to be a command: under three words and not a known short command.
+  /// An answer Sidekick is waiting for ("Paris", "yes") is never a fragment.
+  static func isFragment(_ text: String, awaitingAnswer: Bool) -> Bool {
+    guard !awaitingAnswer else { return false }
+    let words = text.lowercased()
+      .components(separatedBy: CharacterSet.alphanumerics.inverted)
+      .filter { !$0.isEmpty }
+    let bare = words.first == "sidekick" ? Array(words.dropFirst()) : words
+    if bare.isEmpty { return true }
+    if bare.count >= 3 { return false }
+    return !shortCommands.contains(bare.joined(separator: " "))
+  }
+
   /// "Sidekick, save that", "keep that", "save what I just said": the same rule as the
   /// backend's note mode (backend/sidekick/modes/note.py), so the buffer goes only with these.
   static func isSaveThat(_ text: String) -> Bool {
@@ -219,6 +244,36 @@ struct Heard: Equatable {
     guard let oldest = kept(now: now).map(\.at).min() else { return 0 }
     return Int(min(window, max(0, now.timeIntervalSince(oldest))))
   }
+}
+
+/// When to try the microphone again after iOS refused it (a lock, a call, another app). Pure,
+/// so it is unit tested. The end of an interruption or a route change tries at once.
+struct MicRetry: Equatable {
+  static let delays: [TimeInterval] = [1, 5, 15, 30]
+
+  private(set) var failures = 0
+  private(set) var next = Date.distantPast
+  private(set) var since: Date?
+
+  func due(now: Date) -> Bool { now >= next }
+
+  /// A failed try. True for the first failure of an outage: the one that is logged.
+  mutating func failed(now: Date) -> Bool {
+    if failures == 0 { since = now }
+    failures += 1
+    next = now.addingTimeInterval(Self.delays[min(failures - 1, Self.delays.count - 1)])
+    return failures == 1
+  }
+
+  /// The microphone is back. The outage's tries and length, if there was one.
+  mutating func succeeded(now: Date) -> (tries: Int, seconds: Int)? {
+    defer { self = MicRetry() }
+    guard failures > 0, let since else { return nil }
+    return (failures, Int(now.timeIntervalSince(since).rounded()))
+  }
+
+  /// iOS says the interruption is over, or the route changed: try at the next upkeep.
+  mutating func retryNow() { next = .distantPast }
 }
 
 /// The listening settings, kept on the phone.
@@ -442,6 +497,8 @@ final class Listener {
   var onCommand: ((String, Date, Bool) -> Void)?
   /// The wake word was heard and a command is being listened for.
   var onWake: (() -> Void)?
+  /// The words of the command so far, as they are said, for the lens. Empty when done.
+  var onLive: ((String) -> Void)?
   private(set) var running = false
   private(set) var kind: Kind?
   /// "ready", "downloading", "to download", "not supported" or "not checked".
@@ -673,7 +730,8 @@ final class Listener {
       if !engine.isRunning { try startEngine() }
       if kind == .older { beginTask() }
     } catch {
-      Log.error("listen", "microphone_lost", error.localizedDescription)
+      // The model logs the outage once, with how long it lasted (AppModel.listenUpkeep).
+      Log.info("listen", "microphone_lost", error.localizedDescription)
       problem = error.localizedDescription
       stop()
     }
@@ -704,18 +762,24 @@ final class Listener {
   }
 
   /// The talk button is let go: the words said while it was held, once the recogniser has
-  /// caught up (at most a second and a half).
+  /// caught up. When words arrived and nothing new came in the last 0.3 s, it is done at once.
+  /// Otherwise it waits at least 0.4 s (the recogniser lags behind speech) and until the words
+  /// stand still for 0.3 s, at most 1.2 s.
   func stopHold() async -> String {
     guard holding else { return "" }
     holding = false
     let released = Date()
+    let caughtUp = !(heard.command(open: true) ?? "").isEmpty && released.timeIntervalSince(heardAt) >= 0.3
     var last = heard.current
     var still = 0.0
-    while Date().timeIntervalSince(released) < 1.5, still < 0.5 {
-      try? await Task.sleep(nanoseconds: 100_000_000)
-      if heard.current == last { still += 0.1 } else { still = 0 }
+    while !caughtUp {
+      let waited = Date().timeIntervalSince(released)
+      if waited >= 1.2 || (waited >= 0.4 && still >= 0.3) { break }
+      try? await Task.sleep(nanoseconds: 50_000_000)
+      if heard.current == last { still += 0.05 } else { still = 0 }
       last = heard.current
     }
+    onLive?("")
     let words = heard.command(open: true) ?? ""
     heard.consume(openedAt: openedAt)
     open = false
@@ -779,7 +843,12 @@ final class Listener {
   private func take(_ text: String, start: Double, end: Double, final: Bool) {
     let before = heard.current
     heard.take(text, start: start, end: end, final: final, at: Date())
-    if heard.current != before { heardAt = Date() }
+    guard heard.current != before else { return }
+    heardAt = Date()
+    // While a command is being said, its words go to the lens as they come.
+    if woke || open || holding, let live = heard.command(open: open || holding), !muted {
+      onLive?(live)
+    }
   }
 
   private func check() {
@@ -798,7 +867,7 @@ final class Listener {
       }
       // Done when the words have stopped, or when the wake word stood alone for a while.
       let quiet = now.timeIntervalSince(heardAt)
-      if (!command.isEmpty && quiet >= PocketRules.settle) || (command.isEmpty && quiet >= 6) { finish() }
+      if (!command.isEmpty && quiet >= ListeningRules.endSilence) || (command.isEmpty && quiet >= 6) { finish() }
     } else if kind == .older, now.timeIntervalSince(taskBegan) > 50, now.timeIntervalSince(heardAt) > 2 {
       // The older recogniser stops after about a minute; start afresh in a pause. What it
       // heard stays in the two-minute text.
@@ -810,6 +879,7 @@ final class Listener {
     let command = heard.command(open: open) ?? ""
     let lastWord = heardAt
     let woken = PocketRules.command(in: heard.current) != nil
+    onLive?("")
     heard.consume(openedAt: open ? openedAt : nil)
     open = false
     openedAt = nil

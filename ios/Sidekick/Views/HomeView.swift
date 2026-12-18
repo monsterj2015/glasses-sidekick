@@ -215,7 +215,10 @@ struct HomeView: View {
     case .idle:
       return model.listeningLive
         ? "Say \u{201C}Sidekick\u{201D}, or hold the button." : "Hold the button and ask about what you see."
-    case .listening: return talk.partial.isEmpty ? "Go ahead." : "\u{201C}\(talk.partial)\u{201D}"
+    case .listening:
+      // The words as they are said: from the listener, or from the talk button's recogniser.
+      let words = model.liveWords.isEmpty ? talk.partial : model.liveWords
+      return words.isEmpty ? "Go ahead." : "\u{201C}\(words)\u{201D}"
     case .thinking: return "Usually takes a few seconds."
     case .speaking: return "Tap the lens to stop."
     case .paused: return "The microphone is off until you resume."
@@ -572,9 +575,9 @@ struct ReplyCard: View {
             } else if item.state == .working {
               Text("Working on it\u{2026}").font(.subheadline).foregroundStyle(Theme.Palette.text3)
             }
-            if !compact, !item.display.isEmpty, item.display != item.speech {
+            if !compact, let body = ReplyText.body(speech: item.speech, display: item.display) {
               // Web addresses in the reply can be tapped. Nothing opens without a tap.
-              Text(Linkified.text(item.display)).font(.subheadline).foregroundStyle(Theme.Palette.text2)
+              Text(Linkified.text(body)).font(.subheadline).foregroundStyle(Theme.Palette.text2)
                 .tint(Theme.Palette.accent)
                 .accessibilityIdentifier("reply_display")
             }

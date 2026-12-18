@@ -69,6 +69,8 @@ enum StreamEvent: Equatable {
     var lang: String? = nil
     /// Milliseconds the backend had spent on the command when it sent this sentence.
     var server_ms: Int? = nil
+    /// The backend's time split: "route" (picking the mode), "model", "voice".
+    var server_split: [String: Int]? = nil
   }
 
   case sentence(Sentence)
@@ -82,6 +84,7 @@ enum StreamEvent: Equatable {
     var audio: CommandReply.Audio?
     var lang: String?
     var server_ms: Int?
+    var server_split: [String: Int]?
     var reply: CommandReply?
     var detail: String?
   }
@@ -94,7 +97,8 @@ enum StreamEvent: Equatable {
     case "sentence":
       guard let text = parsed.text else { return nil }
       return .sentence(
-        Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio, lang: parsed.lang, server_ms: parsed.server_ms))
+        Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio, lang: parsed.lang, server_ms: parsed.server_ms,
+          server_split: parsed.server_split))
     case "done":
       guard let reply = parsed.reply else { return nil }
       return .done(reply)
@@ -118,6 +122,8 @@ final class CommandTimer {
   private(set) var marks: [String: Int] = ["press": 0]
   /// The backend's share, from the first sentence of the reply (or the whole reply).
   var serverMs: Int?
+  /// The backend's split of `serverMs`: route, model, voice.
+  var serverSplit: [String: Int]?
   /// How the command was given: "hold", "wake word", "typed", "gesture".
   var kind = "typed"
   /// Time before this timer started that the wearer was already waiting: for the wake word,
@@ -166,10 +172,27 @@ struct LatencyRecord: Codable, Equatable, Identifiable {
   var firstAudio: Int?
   /// Release (or, for the wake word, the last word heard) to the first sound.
   var total: Int?
+  /// The wake word only: the last word heard to the command being taken (the silence wait).
+  var lead: Int?
+  /// The backend's share split: picking the mode, the model's first sentence, the voice.
+  var pcRoute: Int?
+  var pcModel: Int?
+  var pcVoice: Int?
+
+  /// "PC: pick 0.9 s, model 2.0 s, voice 0.3 s", or nil when the backend did not say.
+  var pcLine: String? {
+    let parts = [("pick", pcRoute), ("model", pcModel), ("voice", pcVoice)].compactMap { name, ms in
+      ms.map { "\(name) \(Self.seconds($0))" }
+    }
+    var line = parts.isEmpty ? "" : "PC: " + parts.joined(separator: ", ")
+    if let lead, lead > 0 { line = "end of speech \(Self.seconds(lead))" + (line.isEmpty ? "" : "; " + line) }
+    return line.isEmpty ? nil : line
+  }
 
   /// Nil when the command never reached the backend.
   static func make(
-    id: String, at: Date, kind: String, marks: [String: Int], serverMs: Int?, leadMs: Int = 0
+    id: String, at: Date, kind: String, marks: [String: Int], serverMs: Int?, leadMs: Int = 0,
+    split: [String: Int]? = nil
   ) -> LatencyRecord? {
     guard let sent = marks["upload"], let back = marks["first_byte"] else { return nil }
     let release = marks["release"] ?? 0
@@ -181,7 +204,9 @@ struct LatencyRecord: Codable, Equatable, Identifiable {
       upload: server.map { network - $0 } ?? network,
       server: server,
       firstAudio: marks["first_audio"].map { max(0, $0 - back) },
-      total: marks["first_audio"].map { max(0, $0 - release) + max(0, leadMs) })
+      total: marks["first_audio"].map { max(0, $0 - release) + max(0, leadMs) },
+      lead: leadMs > 0 ? leadMs : nil,
+      pcRoute: split?["route"], pcModel: split?["model"], pcVoice: split?["voice"])
   }
 
   /// "1.2 s", or a dash when not measured.

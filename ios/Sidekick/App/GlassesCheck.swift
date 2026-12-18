@@ -73,6 +73,17 @@ enum CheckSummary {
   }
 }
 
+/// A switch a step needs, and the question asked before turning it on for the check.
+struct SwitchOffer: Equatable {
+  /// "inputs" or "head".
+  var key: String
+  var name: String
+  var question: String { "Turn on \(name) for this test?" }
+
+  static let inputs = SwitchOffer(key: "inputs", name: "glasses buttons")
+  static let head = SwitchOffer(key: "head", name: "head gestures")
+}
+
 @MainActor
 final class GlassesCheck: ObservableObject {
   @Published private(set) var steps = CheckStep.all
@@ -80,6 +91,17 @@ final class GlassesCheck: ObservableObject {
   @Published private(set) var summary = ""
   /// Facts about the glasses, shown under the steps and sent with the "facts" line.
   @Published private(set) var facts: [(String, String)] = []
+  /// A switch the next step needs, waiting for Turn on or Skip.
+  @Published private(set) var offer: SwitchOffer?
+
+  /// How long an offer waits before the step is skipped, so a check left alone still ends.
+  static let offerWait: TimeInterval = 20
+
+  private var answer: Bool?
+  /// Switches turned on for this run, turned off again at the end.
+  private var turnedOn: Set<String> = []
+  /// Switches the wearer said no to: not asked again in this run.
+  private var declined: Set<String> = []
 
   private weak var model: AppModel?
   private var task: Task<Void, Never>?
@@ -106,6 +128,60 @@ final class GlassesCheck: ObservableObject {
     task?.cancel()
   }
 
+  /// Turn on (true) or Skip (false) for the switch on offer.
+  func answerOffer(_ yes: Bool) {
+    guard offer != nil else { return }
+    answer = yes
+  }
+
+  /// True when the switch is on, or was turned on for this run after asking.
+  private func ensure(_ wanted: SwitchOffer, _ model: AppModel) async -> Bool {
+    if isOn(wanted, model) { return true }
+    guard !declined.contains(wanted.key), !Task.isCancelled else { return false }
+    answer = nil
+    offer = wanted
+    Log.info("glasses_check", "offer", wanted.name, ["run": run])
+    await model.checkSay(wanted.question + " Tap Turn on or Skip.")
+    let deadline = Date().addingTimeInterval(Self.offerWait)
+    while answer == nil, Date() < deadline, !Task.isCancelled {
+      try? await Task.sleep(nanoseconds: 200_000_000)
+    }
+    let yes = answer == true && !Task.isCancelled
+    offer = nil
+    answer = nil
+    guard yes else {
+      declined.insert(wanted.key)
+      return false
+    }
+    turnedOn.insert(wanted.key)
+    set(wanted, on: true, model)
+    // The switch connects the controls; wait for that before asking for a press.
+    for _ in 0..<10 {
+      await model.armControls()
+      if model.controlsAttached { break }
+      try? await Task.sleep(nanoseconds: 300_000_000)
+    }
+    return true
+  }
+
+  private func isOn(_ wanted: SwitchOffer, _ model: AppModel) -> Bool {
+    wanted.key == "inputs" ? model.flags.inputs : model.flags.headGestures
+  }
+
+  private func set(_ wanted: SwitchOffer, on: Bool, _ model: AppModel) {
+    if wanted.key == "inputs" { model.flags.inputs = on } else { model.flags.headGestures = on }
+  }
+
+  /// The switches turned on for the check go back off, as they were before it.
+  private func restoreSwitches(_ model: AppModel) {
+    for wanted in [SwitchOffer.inputs, .head] where turnedOn.contains(wanted.key) {
+      set(wanted, on: false, model)
+    }
+    turnedOn = []
+    declined = []
+    offer = nil
+  }
+
   private func runAll(_ model: AppModel) async {
     defer {
       running = false
@@ -115,7 +191,8 @@ final class GlassesCheck: ObservableObject {
     for index in steps.indices {
       if Task.isCancelled { break }
       steps[index].result = .running
-      await model.checkSay(steps[index].ask)
+      // Steps that need a switch ask for the press once the switch is settled.
+      if !Self.needsSwitch.contains(steps[index].id) { await model.checkSay(steps[index].ask) }
       let began = Date()
       var (result, detail) = await perform(steps[index].id, model)
       if Task.isCancelled {
@@ -128,6 +205,7 @@ final class GlassesCheck: ObservableObject {
       report(steps[index])
       await model.checkSay(result == .fail ? "Failed. \(detail)" : result.word + ".")
     }
+    restoreSwitches(model)
     if Task.isCancelled {
       for index in steps.indices where steps[index].result == .waiting || steps[index].result == .running {
         steps[index].result = .skipped
@@ -145,6 +223,13 @@ final class GlassesCheck: ObservableObject {
     }
     await model.checkSay(CheckSummary.spoken(steps))
     await RemoteLogger.shared.flush()
+  }
+
+  private static let needsSwitch: Set<String> = ["capture_button", "touchpad", "motion"]
+
+  private func askFor(_ id: String, _ model: AppModel) async {
+    guard let step = steps.first(where: { $0.id == id }) else { return }
+    await model.checkSay(step.ask)
   }
 
   private func report(_ step: CheckStep) {
@@ -228,19 +313,22 @@ final class GlassesCheck: ObservableObject {
       return frames > 0 ? (.pass, "\(frames) frames in 10 s (\(rate) fps)") : (.fail, "No video frames in 10 s")
 
     case "capture_button":
-      guard model.flags.inputs else { return (.skipped, "Glasses buttons switch is off (Settings > Controls)") }
+      guard await ensure(.inputs, model) else { return (.skipped, "Glasses buttons left off") }
       await model.armControls()
+      await askFor(id, model)
       let input = await model.checkWaitForInput(15) { $0.hasPrefix("capture") }
       return input.map { (.pass, "Got \($0)") } ?? (.fail, "No capture press in 15 s")
 
     case "touchpad":
-      guard model.flags.inputs else { return (.skipped, "Glasses buttons switch is off (Settings > Controls)") }
+      guard await ensure(.inputs, model) else { return (.skipped, "Glasses buttons left off") }
+      await askFor(id, model)
       let input = await model.checkWaitForInput(15) { $0 == "touch_double" || $0.hasPrefix("swipe") }
       return input.map { (.pass, "Got \($0)") } ?? (.fail, "No double tap or swipe in 15 s")
 
     case "motion":
-      guard model.flags.headGestures else { return (.skipped, "Head gestures switch is off (Settings > Controls)") }
+      guard await ensure(.head, model) else { return (.skipped, "Head gestures left off") }
       await model.armControls()
+      await askFor(id, model)
       let said = await model.learnAxis(for: .nod)
       return said.hasPrefix("Learned") ? (.pass, said) : (.fail, said)
 

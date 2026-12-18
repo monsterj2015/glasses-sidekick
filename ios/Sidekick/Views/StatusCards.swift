@@ -35,6 +35,27 @@ struct GlassesCheckCard: View {
         .buttonStyle(.plain)
         .disabled(check.running)
         .accessibilityIdentifier("glasses_check_run")
+        if let offer = check.offer {
+          // A step needs a switch that is off: turn it on for this run, or skip the step.
+          VStack(alignment: .leading, spacing: 8) {
+            Text(offer.question).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Palette.text)
+              .accessibilityIdentifier("check_offer_question")
+            Text("It goes back off when the check ends. Skipped by itself after \(Int(GlassesCheck.offerWait)) seconds.")
+              .font(.footnote).foregroundStyle(Theme.Palette.text3)
+            HStack(spacing: 12) {
+              Button("Turn on") { check.answerOffer(true) }
+                .buttonStyle(.borderedProminent)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("check_offer_on")
+              Button("Skip") { check.answerOffer(false) }
+                .buttonStyle(.bordered)
+                .frame(minHeight: 44)
+                .accessibilityIdentifier("check_offer_skip")
+            }
+          }
+          .padding(10)
+          .background(Theme.Palette.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
+        }
         if check.running || !check.summary.isEmpty {
           ForEach(check.steps) { step in
             row(step)
@@ -169,10 +190,17 @@ struct LatencyCard: View {
               }
               .font(.caption.monospacedDigit())
               .foregroundStyle(Theme.Palette.text)
+              if let line = record.pcLine {
+                GridRow {
+                  Text(line).font(.caption2.monospacedDigit()).foregroundStyle(Theme.Palette.text3)
+                    .gridCellColumns(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+              }
             }
           }
           .accessibilityIdentifier("latency_table")
-          Text("Photo, upload and sound are the phone's share; PC is the backend's own time.")
+          Text("Photo, upload and sound are the phone's share; PC is the backend's own time: picking the mode, the model's first sentence, and the voice.")
             .font(.footnote).foregroundStyle(Theme.Palette.text3)
         }
       }

@@ -339,6 +339,9 @@ struct SettingsView: View {
   var body: some View {
     NavigationStack {
       Form {
+        SoundAndVoiceSettings(
+          previewSounds: { model.previewSounds() },
+          previewVoice: { model.previewPhoneVoice($0) })
         Section {
           NavigationLink {
             ScrollView { BackendFields().padding(20) }

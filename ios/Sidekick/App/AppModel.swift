@@ -141,6 +141,13 @@ final class AppModel: ObservableObject {
   private var listenWatch: Task<Void, Never>?
   private var listenStarting = false
   private var listenWhy = ""
+  private var micRetry = MicRetry()
+  private var micAskedForTime = false
+  private var micObservers: [NSObjectProtocol] = []
+  /// The words of a command as they are said, for the lens.
+  @Published private(set) var liveWords = ""
+  /// The wake word was heard and Sidekick is taking down the command.
+  @Published private(set) var hearing = false
   private var appActive = true
   private let pocketStatus = PocketStatus()
   let invocations = PocketInvocations()
@@ -534,6 +541,7 @@ final class AppModel: ObservableObject {
     }
     BackgroundTime.end()
     appActive = true
+    micAskedForTime = false
     Task { await listenUpkeep() }
     Task { await refresh() }
   }
@@ -603,7 +611,12 @@ final class AppModel: ObservableObject {
       $0.display = message
     }
     Log.error("command", event, message, ["id": id])
-    if silent { buzz(2) } else { speaker.play(nil, text: message) }
+    if silent {
+      buzz(2)
+    } else {
+      playEarcon("error")
+      speaker.play(nil, text: message)
+    }
   }
 
   /// Whether this command gets a photo, and how large. `asked` is what the caller wants (the
@@ -666,6 +679,7 @@ final class AppModel: ObservableObject {
       command.lat = spot.lat
       command.lon = spot.lon
     }
+    if let timer, timer.kind != "typed" { command.heard = true }
     // "Sidekick, save that": the text of the last two minutes goes with it, and nothing else
     // ever does. Without listening there is nothing, and the backend says so.
     if ListeningRules.isSaveThat(transcript) {
@@ -701,6 +715,15 @@ final class AppModel: ObservableObject {
         }
         clock.mark("photo")
         Log.info("command", "photo", "\(checked.jpeg.count) bytes", ["id": command.id, "faces_blurred": "\(checked.faces)"])
+      } catch CaptureError.cancelled {
+        // Cancelled on purpose (a "no" gesture, a stop): not a failure.
+        update(command.id) {
+          $0.state = .failed
+          $0.speech = "Cancelled."
+          $0.display = "Cancelled before it was sent."
+        }
+        Log.info("command", "cancelled", "while taking the photo", ["id": command.id])
+        return
       } catch {
         fail(command.id, error.localizedDescription, event: "capture_failed")
         return
@@ -726,7 +749,10 @@ final class AppModel: ObservableObject {
   /// after the sentence before it.
   private func hear(_ sentence: StreamEvent.Sentence, id: String, speak: Bool, timer: CommandTimer?) {
     timer?.mark("first_byte")
-    if timer?.serverMs == nil { timer?.serverMs = sentence.server_ms }
+    if timer?.serverMs == nil {
+      timer?.serverMs = sentence.server_ms
+      timer?.serverSplit = sentence.server_split
+    }
     let wav = sentence.audio?.wav
     if arriving.isEmpty, speak, !silent, !cancelRequested {
       // A new reply cuts off whatever was still being said.
@@ -778,6 +804,7 @@ final class AppModel: ObservableObject {
           StreamEvent.Sentence(index: 0, text: reply.speech, audio: reply.audio, lang: reply.data.speech_lang),
           id: id, speak: speak, timer: timer)
         timer?.serverMs = reply.data.server_ms
+        timer?.serverSplit = reply.data.server_split
       } else {
         reply = try await client.streamCommand(command, jpeg: jpeg, voice: voice) { sentence in
           self.hear(sentence, id: id, speak: speak, timer: timer)
@@ -827,7 +854,10 @@ final class AppModel: ObservableObject {
       arriving = []
       speaker.remember(pieces)
       var seconds: TimeInterval = 0
-      if silent {
+      if reply.data.ignored == true {
+        // A fragment the backend let go: no sound, no buzz.
+        Log.info("command", "fragment_ignored", "by the PC", ["id": command.id])
+      } else if silent {
         // Silent mode: one buzz for yes or done, two for no or nothing saved.
         buzz(reply.data.saved == false ? 2 : 1)
       } else if speak && !cancelRequested {
@@ -915,10 +945,24 @@ final class AppModel: ObservableObject {
     Log.info("extras", "local_reply", reply.route, ["id": id])
     if silent {
       buzz(reply.ok ? 1 : 2)
+    } else if reply.lang == nil, backendOK != false, let client {
+      // The PC's voice when it answers within 0.8 s; otherwise the chosen iOS voice.
+      let voice = speaker.voice
+      Task {
+        await speaker.speakLocal(reply.speech, remember: true) { text in
+          try? await client.speak(text, voice: voice)
+        }
+      }
     } else {
       speaker.play(nil, text: reply.speech, remember: true, lang: reply.lang)
     }
   }
+
+  /// Settings: the chosen sound set, listening then done then error. Not muted while paused.
+  func previewSounds() { earcons.preview(volume: speechVolume) }
+
+  /// Settings: a sentence in the chosen phone voice (empty: the automatic one).
+  func previewPhoneVoice(_ id: String) { speaker.preview(voiceID: id) }
 
   /// A phone action or a code scan, when its switch is on. True if the command was handled.
   private func answeredOnPhone(_ transcript: String, taken: Data?, earcon: Bool) async -> Bool {
@@ -1193,6 +1237,8 @@ final class AppModel: ObservableObject {
       if holding {
         heard = await listener.stopHold()
         holding = false
+        hearing = false
+        liveWords = ""
       } else {
         heard = await talk.stop()
       }
@@ -1205,6 +1251,12 @@ final class AppModel: ObservableObject {
       guard !heard.isEmpty else {
         lastError = "I didn't catch that. Keep holding the button while you speak."
         Log.info("talk", "nothing_heard")
+        dropWarmUp()
+        return
+      }
+      if isFragment(heard) {
+        lastError = "That was too short to send: \u{201C}\(heard)\u{201D}. Say a little more."
+        Log.info("talk", "fragment_ignored", "\(heard.count) characters")
         dropWarmUp()
         return
       }
@@ -1410,6 +1462,12 @@ final class AppModel: ObservableObject {
       Log.info("glasses_check", "input", input)
       return
     }
+    // During the check every other input is the check's too: a press that comes early or late
+    // must not start a command in the middle of it.
+    if glassesCheck.running {
+      Log.info("glasses_check", "input_ignored", input)
+      return
+    }
     // Interrupt: while Sidekick is talking, a capture press or a double tap cuts it off and
     // listens, whatever those inputs are otherwise assigned to.
     if extras.interrupt, speaking, input == "capture_short" || input == "touch_double" {
@@ -1533,7 +1591,7 @@ final class AppModel: ObservableObject {
   /// order is: listening, thinking, speaking, paused, error, offline, idle.
   var state: SidekickState {
     SidekickState.resolve(
-      listening: talk.isListening || holding, busy: busy, speaking: speaking, paused: micPaused,
+      listening: talk.isListening || holding || hearing, busy: busy, speaking: speaking, paused: micPaused,
       error: lastError != nil, offline: backendOK == false || queued > 0)
   }
 
@@ -1704,6 +1762,17 @@ final class AppModel: ObservableObject {
 
   var checkIsUITest: Bool { options.uiTesting }
 
+  /// A word or two that is not a command: not a short command, not an answer Sidekick is
+  /// waiting for, and no keyword rule from the PC ("weather", "read this", "quiz me").
+  private func isFragment(_ text: String) -> Bool {
+    guard ListeningRules.isFragment(text, awaitingAnswer: awaitingReply) else { return false }
+    if let rules = photoRules?.rules, rules.contains(where: { PhotoRules.matches($0.pattern, text) }) { return false }
+    return true
+  }
+
+  /// The glasses controls are connected for the switches that are on.
+  var controlsAttached: Bool { controls.healthy(for: flags, needs: inputNeeds) }
+
   /// Says a step of the glasses check and waits until it has been said. Quiet in UI tests,
   /// where nothing listens.
   func checkSay(_ text: String) async {
@@ -1747,7 +1816,16 @@ final class AppModel: ObservableObject {
     listener.onCommand = { [weak self] words, lastWord, woken in
       self?.heardCommand(words, lastWord: lastWord, woken: woken)
     }
-    listener.onWake = { [weak self] in self?.playEarcon("listening") }
+    listener.onWake = { [weak self] in
+      self?.hearing = true
+      self?.playEarcon("listening")
+    }
+    listener.onLive = { [weak self] words in
+      guard let self else { return }
+      if self.liveWords != words { self.liveWords = words }
+      if words.isEmpty, !self.holding { self.hearing = false }
+    }
+    watchMicrophone()
     // UI tests have no microphone. They hand in what was "heard", one piece per line.
     if options.uiTesting, let heard = ProcessInfo.processInfo.environment["SIDEKICK_HEARD"] {
       for line in heard.split(separator: "|") { listener.inject(String(line)) }
@@ -1760,21 +1838,72 @@ final class AppModel: ObservableObject {
     }
   }
 
+  /// iOS ends an interruption (a call, Siri, another app) or the route changes (glasses
+  /// connect): the microphone is tried again now instead of at the next backoff step.
+  private func watchMicrophone() {
+    let center = NotificationCenter.default
+    let retry: (Notification) -> Void = { [weak self] note in
+      if note.name == AVAudioSession.interruptionNotification {
+        let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        guard raw == AVAudioSession.InterruptionType.ended.rawValue else { return }
+      }
+      if note.name == AVAudioSession.routeChangeNotification {
+        // A device came or went. Sidekick's own category changes (a reply, the listener
+        // starting) are not a reason to skip the schedule.
+        let raw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+        let reasons: [AVAudioSession.RouteChangeReason] = [.newDeviceAvailable, .oldDeviceUnavailable, .wakeFromSleep]
+        guard let raw, reasons.map(\.rawValue).contains(raw) else { return }
+      }
+      Task { @MainActor in
+        guard let self, !self.listener.running else { return }
+        self.micRetry.retryNow()
+        await self.listenUpkeep()
+      }
+    }
+    micObservers = [
+      center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main, using: retry),
+      center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main, using: retry),
+      center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main, using: retry),
+    ]
+  }
+
   /// The microphone is on while listening is switched on (or pocket mode is), nothing is
   /// paused, and the app is on screen or pocket mode keeps it going. Safe to repeat.
   private func listenUpkeep() async {
     func wanted() -> Bool {
       (listeningOn || pocketOn) && !micPaused && !options.uiTesting && (appActive || pocketOn)
-        // The talk button's own recogniser has the microphone: wait until it lets go.
-        && talkStart == nil && !talk.isListening
+        // The talk button's own recogniser has the microphone: wait until it lets go. A hold
+        // through the listener (`holding`) is the listener's own and never stops it.
+        && (talkStart == nil || holding) && !talk.isListening
     }
     if wanted() {
       if listener.running, !listener.healthy { listener.recover() }
-      if !listener.running, !listenStarting {
+      if !listener.running, !listenStarting, micRetry.due(now: Date()) {
         listenStarting = true
-        listenWhy = await listener.start() ?? ""
+        let why = await listener.start() ?? ""
         listenStarting = false
-        if !listenWhy.isEmpty { Log.error("listen", "start_failed", listenWhy) }
+        let now = Date()
+        if why.isEmpty {
+          listenWhy = ""
+          if let outage = micRetry.succeeded(now: now) {
+            Log.info("listen", "microphone_back", "after \(outage.seconds) s", ["tries": "\(outage.tries)"])
+            if micAskedForTime, !busy { BackgroundTime.end() }
+            micAskedForTime = false
+          }
+        } else {
+          // One error per outage; the retries are counted, not logged one by one.
+          let first = micRetry.failed(now: now)
+          if first || why != listenWhy {
+            Log.error("listen", "start_failed", why, ["retry_in": "\(Int(micRetry.next.timeIntervalSince(now)))"])
+          }
+          listenWhy = why
+          // Locked in a pocket: ask iOS for time to retry, so it does not suspend the app at once.
+          // Not while a command is finishing: begin() would end that command's own time.
+          if pocketOn, !appActive, !busy, !micAskedForTime {
+            BackgroundTime.begin()
+            micAskedForTime = true
+          }
+        }
         // Paused or switched off while starting: off again at once.
         if !wanted() { listener.stop() }
       }
@@ -1792,6 +1921,10 @@ final class AppModel: ObservableObject {
     if heardSeconds != seconds { heardSeconds = seconds }
     let live = listener.healthy
     if listeningLive != live { listeningLive = live }
+    if !listener.running {
+      if hearing { hearing = false }
+      if !liveWords.isEmpty { liveWords = "" }
+    }
     let text: String
     if micPaused {
       text = "Paused until you resume"
@@ -1820,6 +1953,11 @@ final class AppModel: ObservableObject {
       if pause { setPaused(true) }
       return
     }
+    // A word or two overheard ("game", "or") is not a command. Dropped without a sound.
+    if isFragment(words) {
+      Log.info("listen", "fragment_ignored", "\(words.count) characters")
+      return
+    }
     guard !busy else {
       // One command at a time. Said, so a "save that" is not lost without a word.
       Log.info("listen", "busy_dropped", "\(words.count) characters")
@@ -1838,7 +1976,8 @@ final class AppModel: ObservableObject {
   private func recordLatency(_ timer: CommandTimer?) {
     guard let timer,
       let record = LatencyRecord.make(
-        id: timer.id, at: Date(), kind: timer.kind, marks: timer.marks, serverMs: timer.serverMs, leadMs: timer.leadMs)
+        id: timer.id, at: Date(), kind: timer.kind, marks: timer.marks, serverMs: timer.serverMs, leadMs: timer.leadMs,
+        split: timer.serverSplit)
     else { return }
     latency = LatencyLog.adding(record, to: latency)
     LatencyLog.save(latency)

@@ -26,6 +26,10 @@ struct CommandReply: Codable, Equatable {
 
   struct Info: Codable, Equatable {
     var mode: String?
+    /// The backend ignored a fragment (a word or two overheard): nothing is said or buzzed.
+    var ignored: Bool?
+    /// This reply ended a game; its speech starts with "Game ended."
+    var game_ended: Bool?
     var cost_usd: Double?
     var budget: Budget?
     var saved: Bool?
@@ -49,6 +53,8 @@ struct CommandReply: Codable, Equatable {
     var photo_capture_id: String?
     /// The backend's own time on the command (the plain, unstreamed reply).
     var server_ms: Int?
+    /// That time split: "route", "model", "voice".
+    var server_split: [String: Int]?
   }
 
   /// Spoken reply made by the backend. Absent when the backend has no voice set up.
@@ -142,8 +148,11 @@ struct PendingCommand: Codable, Equatable, Identifiable {
   /// "Save that": the last two minutes heard, as text. Also left out of `CodingKeys`: what was
   /// heard is never written to disk, so a "save that" is not kept in the offline queue.
   var buffer: String? = nil
+  /// Spoken (the talk button, the wake word, a glasses button): the backend may drop it as a
+  /// fragment. Typed text is always run.
+  var heard: Bool? = nil
 
-  enum CodingKeys: String, CodingKey { case id, transcript, time, hasImage, barcode }
+  enum CodingKeys: String, CodingKey { case id, transcript, time, hasImage, barcode, heard }
 }
 
 struct BackendClient {
@@ -210,6 +219,7 @@ struct BackendClient {
     if let voice { fields.append(("voice", voice)) }
     if let barcode = command.barcode { fields.append(("barcode", barcode)) }
     if let buffer = command.buffer { fields.append(("buffer", buffer)) }
+    if command.heard == true { fields.append(("heard", "true")) }
     if let lat = command.lat, let lon = command.lon {
       fields.append(("lat", String(lat)))
       fields.append(("lon", String(lon)))
