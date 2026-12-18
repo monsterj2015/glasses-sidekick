@@ -453,6 +453,8 @@ final class PushToTalk: ObservableObject {
   private var isSettled = false
   /// Resolved when the recogniser gives its final words (or an error).
   private let settled = Pending<Bool>()
+  /// When the recogniser was made: a new one is cold for a while (HoldCatchUp).
+  private var madeAt = Date.distantPast
 
   /// Lets go of the recogniser and the audio engine while the button is not held: the app
   /// is in the background, or iOS warned about memory. They are made again on the next hold.
@@ -470,7 +472,10 @@ final class PushToTalk: ObservableObject {
     guard speechOK else { throw TalkError.notAllowed("Speech recognition") }
     guard await AVAudioApplication.requestRecordPermission() else { throw TalkError.notAllowed("Microphone") }
     // On-device only: if the phone can't do that, refuse instead of sending audio to a server.
-    if self.recognizer == nil { self.recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) }
+    if self.recognizer == nil {
+      self.recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+      madeAt = Date()
+    }
     guard let recognizer = self.recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
       throw TalkError.unavailable
     }
@@ -519,8 +524,15 @@ final class PushToTalk: ObservableObject {
     engine?.inputNode.removeTap(onBus: 0)
     request?.endAudio()
     // The recogniser's final words: usually a fraction of a second after the audio ends, and
-    // waited for up to 0.7 s (logged when that runs out).
-    if !isSettled { _ = await settled.wait(upTo: 0.7, for: "the talk button's recogniser to settle") }
+    // waited for up to 0.7 s, or 2 s while the recogniser is new (logged when that runs out).
+    let startedAgo = Date().timeIntervalSince(madeAt)
+    if HoldCatchUp.isCold(startedAgo: startedAgo) {
+      Log.info("talk", "cold_hold", String(format: "recogniser %.1f s old", startedAgo), ["path": "talk button"])
+    }
+    if !isSettled {
+      _ = await settled.wait(
+        upTo: HoldCatchUp.settleWait(startedAgo: startedAgo), for: "the talk button's recogniser to settle")
+    }
     task?.cancel()
     task = nil
     request = nil

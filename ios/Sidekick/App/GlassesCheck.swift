@@ -87,15 +87,18 @@ enum CheckSummary {
   /// counts the app's own errors only.
   static let setupSteps: Set<String> = ["mic_route", "speaker"]
 
-  /// The log level of a step's line: "info" unless it failed; "warning" for a setup step.
-  static func level(of step: CheckStep) -> String {
+  /// The log level of a step's line: "info" unless it failed; "warning" for a setup step, and
+  /// on mock glasses for the motion step too (mock glasses move only while the Nod button is
+  /// tapped in time, which is the tester's doing, not the app's).
+  static func level(of step: CheckStep, mock: Bool = false) -> String {
     guard step.result == .fail else { return "info" }
+    if mock, step.id == "motion" { return "warning" }
     return setupSteps.contains(step.id) ? "warning" : "error"
   }
 
   /// The log level of the summary line: "error" only when a step that is not about the setup failed.
-  static func level(_ steps: [CheckStep]) -> String {
-    let levels = steps.map { level(of: $0) }
+  static func level(_ steps: [CheckStep], mock: Bool = false) -> String {
+    let levels = steps.map { level(of: $0, mock: mock) }
     if levels.contains("error") { return "error" }
     return levels.contains("warning") ? "warning" : "info"
   }
@@ -153,6 +156,8 @@ final class GlassesCheck: ObservableObject {
   private weak var model: AppModel?
   private var task: Task<Void, Never>?
   private var run = ""
+  /// The run is on mock glasses: some failures are the mock's, not the app's.
+  private var onMock = false
 
   init(model: AppModel) {
     self.model = model
@@ -167,7 +172,8 @@ final class GlassesCheck: ObservableObject {
     summary = ""
     facts = []
     run = String(UUID().uuidString.prefix(8)).lowercased()
-    Log.info("glasses_check", "start", "", ["run": run])
+    onMock = model.selectedSource == .mockGlasses
+    Log.info("glasses_check", "start", "", ["run": run, "mock": "\(onMock)"])
     task = Task { [weak self] in
       await self?.runAll(model)
     }
@@ -283,7 +289,7 @@ final class GlassesCheck: ObservableObject {
     summary = CheckSummary.line(steps)
     let failed = steps.contains { $0.result == .fail }
     let data = ["result": failed ? "fail" : "pass", "run": run]
-    RemoteLogger.shared.log(CheckSummary.level(steps), "glasses_check", "summary", summary, data)
+    RemoteLogger.shared.log(CheckSummary.level(steps, mock: onMock), "glasses_check", "summary", summary, data)
     await model.checkSay(CheckSummary.spoken(steps))
     await RemoteLogger.shared.flush()
   }
@@ -300,7 +306,7 @@ final class GlassesCheck: ObservableObject {
 
   private func report(_ step: CheckStep) {
     let data = ["result": step.result.rawValue, "run": run, "seconds": CheckSummary.seconds(step.seconds)]
-    RemoteLogger.shared.log(CheckSummary.level(of: step), "glasses_check", step.id, step.detail, data)
+    RemoteLogger.shared.log(CheckSummary.level(of: step, mock: onMock), "glasses_check", step.id, step.detail, data)
   }
 
   /// What DAT tells about the glasses. DAT does not give the firmware or Meta AI app version
@@ -397,29 +403,18 @@ final class GlassesCheck: ObservableObject {
     case "mic_route":
       guard !model.checkIsUITest else { return (.skipped, "No microphone in the simulator") }
       let session = AVAudioSession.sharedInstance()
-      let input = session.currentRoute.inputs.first
-      if input?.portType == .bluetoothHFP {
-        return (.pass, "\(input?.portName ?? "Glasses") over hands-free")
-      }
-      let offered = session.availableInputs?.contains { $0.portType == .bluetoothHFP } == true
-      return (
-        .fail,
-        offered
-          ? "The glasses offer a microphone but the phone is using \(input?.portName ?? "none"). Turn Listening on."
-          : "The glasses' microphone is not offered (no hands-free connection)"
-      )
+      return RouteCheck.microphone(
+        input: RouteCheck.Port(session.currentRoute.inputs.first),
+        offered: (session.availableInputs ?? []).compactMap { RouteCheck.Port($0) })
 
     case "speaker":
       guard !model.checkIsUITest else { return (.skipped, "No speaker in the simulator") }
-      let output = AVAudioSession.sharedInstance().currentRoute.outputs.first
-      let bluetooth = [AVAudioSession.Port.bluetoothHFP, .bluetoothA2DP, .bluetoothLE].contains(output?.portType)
+      let output = RouteCheck.Port(AVAudioSession.sharedInstance().currentRoute.outputs.first)
+      var pressed = false
       if model.flags.inputs {
-        let input = await model.checkWaitForInput(10) { $0.hasPrefix("capture") }
-        if input != nil { return (.pass, "Heard on \(output?.portName ?? "the glasses")") }
+        pressed = await model.checkWaitForInput(10) { $0.hasPrefix("capture") } != nil
       }
-      return bluetooth
-        ? (.pass, "Sound goes to \(output?.portName ?? "Bluetooth") (not confirmed by a press)")
-        : (.fail, "Sound goes to \(output?.portName ?? "nothing"), not the glasses")
+      return RouteCheck.speaker(output: output, pressed: pressed)
 
     case "hey_meta":
       // Pass: a LaunchApp invocation arrived and was answered with sendSuccess.

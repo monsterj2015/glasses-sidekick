@@ -274,6 +274,31 @@ struct MicRetry: Equatable {
   mutating func retryNow() { next = .distantPast }
 }
 
+/// Whether the microphone should be on now (AppModel.listenUpkeep). Pure, so it is unit tested.
+struct MicWant: Equatable {
+  var listeningOn = false
+  var pocketOn = false
+  var micPaused = false
+  var uiTesting = false
+  /// The app is on screen.
+  var appActive = false
+  /// The app has been on screen since it was launched. iOS gives the microphone only to an
+  /// app that has: one it launched in the background (a finished upload, an App Intent) is
+  /// refused ("Session activation failed", the phone test of Dec 18) until it comes to the
+  /// front, so pocket mode does not ask before then.
+  var everActive = false
+  /// The talk button's own recogniser has the microphone.
+  var talkHasMic = false
+
+  var yes: Bool {
+    (listeningOn || pocketOn) && !micPaused && !uiTesting && (appActive || (pocketOn && everActive)) && !talkHasMic
+  }
+
+  /// The log level of a start that failed: an error on screen, where the microphone should be
+  /// the app's; a warning off screen, where iOS may keep it.
+  static func failureLevel(appActive: Bool) -> String { appActive ? "error" : "warning" }
+}
+
 /// The listening settings, kept on the phone.
 enum ListeningSettings {
   enum Engine: String, CaseIterable, Identifiable {
@@ -548,6 +573,10 @@ final class Listener {
   private var heardAt = Date()
   /// Resolved each time the words change, for the hold's wait after the talk button.
   private let wordsChanged = Pending<Bool>()
+  /// When the recogniser in use started: a new one is cold for a while (HoldCatchUp).
+  private var recogniserStartedAt = Date.distantPast
+  /// The last final result: the end of its audio on the listener's clock, and when it came.
+  private var lastFinal: (end: Double, at: Date)?
   private var taskBegan = Date()
   private var woke = false
   private var open = false
@@ -650,6 +679,7 @@ final class Listener {
       analyzer = session
       feed.use(sink: sink)
       kind = .analyzer
+      recogniserStartedAt = Date()
       return true
     } catch {
       Log.error("listen", "analyzer_failed", error.localizedDescription)
@@ -673,6 +703,7 @@ final class Listener {
       return
     }
     kind = .older
+    recogniserStartedAt = Date()
     beginTask()
   }
 
@@ -801,14 +832,30 @@ final class Listener {
     guard holding else { return "" }
     holding = false
     let released = Date()
-    let rule = HoldCatchUp(TuningStore.current)
-    if #available(iOS 26.0, *), let session = analyzer as? AnalyzerSession { session.finalize(through: clock - offset) }
+    let releaseClock = clock
+    // A recogniser that started moments ago (the listener comes back with the app) is cold:
+    // its first results lag more, so the rule waits longer, and the final words it is asked
+    // for here end the wait early.
+    let startedAgo = released.timeIntervalSince(recogniserStartedAt)
+    var canFinalize = false
+    if #available(iOS 26.0, *), let session = analyzer as? AnalyzerSession {
+      session.finalize(through: clock - offset)
+      canFinalize = true
+    }
+    let rule = HoldCatchUp(TuningStore.current).cold(startedAgo: startedAgo, canFinalize: canFinalize)
+    if HoldCatchUp.isCold(startedAgo: startedAgo) {
+      Log.info("talk", "cold_hold", String(format: "recogniser %.1f s old", startedAgo), ["path": kind?.rawValue ?? "none"])
+    }
+    func finalIn() -> Bool {
+      guard canFinalize, let lastFinal else { return false }
+      return HoldCatchUp.finalCovers(end: lastFinal.end, at: lastFinal.at, releaseClock: releaseClock, released: released)
+    }
     var updates = 0
     while true {
       let now = Date()
       let elapsed = now.timeIntervalSince(released)
       let still = HoldCatchUp.still(heardAt: heardAt, released: released, now: now)
-      guard let wait = rule.nextWait(elapsed: elapsed, still: still) else { break }
+      guard let wait = rule.nextWait(elapsed: elapsed, still: still, finalIn: finalIn()) else { break }
       // The words standing still is the usual way out of this wait, so running out is not
       // logged here; the whole catch-up is bounded by `rule.most`, logged below when reached.
       if await wordsChanged.wait(upTo: wait, for: "the recogniser after the talk button", expected: true) != nil {
@@ -818,6 +865,8 @@ final class Listener {
     let waited = Date().timeIntervalSince(released)
     if waited >= rule.most {
       Log.info("talk", "catch_up_max", String(format: "%.1f s", waited), ["updates": "\(updates)"])
+    } else if finalIn() {
+      Log.info("talk", "hold_final", String(format: "%.2f s", waited), ["updates": "\(updates)"])
     }
     onLive?("")
     let words = heard.command(open: true) ?? ""
@@ -881,10 +930,16 @@ final class Listener {
   // MARK: Results and the wake word
 
   private func take(_ text: String, start: Double, end: Double, final: Bool) {
+    let now = Date()
     let before = heard.current
-    heard.take(text, start: start, end: end, final: final, at: Date())
+    heard.take(text, start: start, end: end, final: final, at: now)
+    if final {
+      // A final that changes no words still ends a hold's wait (HoldCatchUp.finalCovers).
+      lastFinal = (end, now)
+      wordsChanged.resolve(true)
+    }
     guard heard.current != before else { return }
-    heardAt = Date()
+    heardAt = now
     wordsChanged.resolve(true)
     // While a command is being said, its words go to the lens as they come.
     if woke || open || holding, let live = heard.command(open: open || holding), !muted {
