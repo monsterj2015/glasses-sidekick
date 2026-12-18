@@ -35,8 +35,14 @@ struct HoldCatchUp: Equatable {
   func nextWait(elapsed: Double, still: Double) -> Double? {
     if elapsed >= most { return nil }
     if elapsed >= least && still >= quiet { return nil }
-    return min(most - elapsed, max(least - elapsed, quiet - still))
+    let wait = min(most - elapsed, max(least - elapsed, quiet - still))
+    // Under a millisecond is done: 0.35 + 0.3 is 0.6499999999999999 in floating point, and a
+    // wait of 5e-17 s cannot even be added to the clock (CI run 50377651711 hung on it).
+    return wait < Self.leastWait ? nil : wait
   }
+
+  /// The shortest wait worth taking.
+  static let leastWait = 0.001
 
   /// Runs the rule against a timeline, for the tests and for reading: `updates` are the
   /// moments (seconds after the release) the words changed. Returns when the wait ends.

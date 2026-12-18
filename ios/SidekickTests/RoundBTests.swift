@@ -258,6 +258,30 @@ final class RoundBTests: XCTestCase {
     XCTAssertEqual(rule.ends(updates: [0.05]), 0.4, accuracy: 0.001)
   }
 
+  /// CI run 50377651711: the test above hung for its whole time allowance. After the update at
+  /// 0.35 s the clock stood at 0.6499999999999999, the words had stood "still" for a hair under
+  /// 0.3 s, and the 5e-17 s wait that asked for could not be added to the clock. A wait under
+  /// a millisecond is done.
+  func testAWaitTooShortToTakeIsDone() {
+    let rule = HoldCatchUp(quiet: 0.3, least: 0.4, most: 1.2)
+    XCTAssertNil(rule.nextWait(elapsed: 0.35 + 0.3, still: (0.35 + 0.3) - 0.35))
+    XCTAssertNil(rule.nextWait(elapsed: 0.4 - 1e-15, still: 0.5))
+    // Every wait the rule asks for is at least a millisecond.
+    for elapsed in stride(from: 0.0, through: 1.3, by: 0.013) {
+      for still in stride(from: 0.0, through: 0.5, by: 0.007) {
+        if let wait = rule.nextWait(elapsed: elapsed, still: still) {
+          XCTAssertGreaterThanOrEqual(wait, HoldCatchUp.leastWait, "elapsed \(elapsed) still \(still)")
+        }
+      }
+    }
+    // Timelines whose sums do not land on round numbers all end.
+    for first in stride(from: 0.01, through: 0.6, by: 0.01) {
+      let end = rule.ends(updates: [first, first + 0.1])
+      XCTAssertGreaterThanOrEqual(end, 0.4 - 0.001)
+      XCTAssertLessThanOrEqual(end, 1.2 + 0.001)
+    }
+  }
+
   func testTheCatchUpRuleComesFromTheTuning() {
     var tuning = Tuning()
     tuning.hold_quiet_s = 0.5
