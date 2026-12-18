@@ -35,7 +35,7 @@ final class SidekickUITests: XCTestCase {
     if mockSelf { app.launchEnvironment["SIDEKICK_MOCK_SELF"] = "1" }
     // The command is pre-filled so the test does not depend on the simulator's keyboard.
     app.launchEnvironment["SIDEKICK_COMMAND"] = "log this receipt"
-    app.launchArguments = ["--ui-testing"]
+    app.launchArguments = TestLaunch.arguments
     app.launchEnvironment["MWDAT_TEST_SERVER_PORT_FILE"] = portFilePath
     app.launchEnvironment["SIDEKICK_BACKEND_URL"] = backend
     app.launchEnvironment["SIDEKICK_TOKEN"] = "ci-token"
@@ -101,6 +101,13 @@ final class SidekickUITests: XCTestCase {
   /// "Camera on" on mock glasses: the chip starts it, the screen says so, a photo taken
   /// meanwhile leaves it running, and the button ends it.
   func testCameraOnStartsStaysOnThroughAPhotoAndStops() async throws {
+    // This test is about the Off button, not the timer that turns the camera off after 30
+    // seconds without a hand sign: on a slow runner the photo command alone took longer than
+    // that, and the camera was off before the test could tap (run 50244104273). So the PC is
+    // set to the longest time it allows before the app reads its controls, and put back after.
+    let longer = await TestBackend.setCameraSeconds(120)
+    XCTAssertTrue(longer, "The PC should take a longer camera-on time")
+    addTeardownBlock { _ = await TestBackend.setCameraSeconds(30) }
     app.launchEnvironment["SIDEKICK_FLAGS"] = "cameraOn"
     await launch(source: "mockGlasses")
     glasses = try await mockClient.kit.pairGlasses()
@@ -212,20 +219,30 @@ final class SidekickUITests: XCTestCase {
     try await glasses.services.camera.setCapturedImage(resourceName: "mock_receipt", ext: "png")
     XCTAssertTrue(anyElement(containing: "Silent controls: active").waitForExistence(timeout: 90))
 
+    guard case .success(let before) = await TestBackend.answered() else {
+      return XCTFail("The test couldn't ask the backend what it has answered so far")
+    }
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(app.wait(for: .runningBackground, timeout: 15), "The app should be in the background")
     try await glasses.services.input.capture(pressType: .shortPress)
-    // Long enough for the double-press wait, the photo, the upload and the reply.
-    try await Task.sleep(nanoseconds: 25_000_000_000)
+    // Waits for the PC to have answered the command, not for a guessed time: the double-press
+    // wait, the photo, the upload and the reply take 10 seconds on a quick runner and far
+    // longer on a slow one.
+    if let seen = await TestBackend.waitForAnswer(after: before, limit: 120) {
+      XCTFail("The PC never got the command sent with the app off the screen (\(seen)). The app's log says how far the press got.")
+    }
     XCTAssertNotEqual(app.state, .runningForeground, "The app must still be off the screen")
 
     app.activate()
     XCTAssertTrue(app.buttons["send_button"].waitForExistence(timeout: 15))
     let home = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
     app.openTab("Status")
+    // The row is further down the list. Its count goes up when the reply reaches the app,
+    // which on a slow runner can be a moment after the PC sent it.
+    let row = anyElement(containing: "Finished while locked:")
+    for _ in 0..<4 where !row.exists { app.swipeUp() }
     let done = anyElement(containing: "Finished while locked: 1")
-    for _ in 0..<4 where !done.exists { app.swipeUp() }
-    if done.waitForExistence(timeout: 5) { return }
+    if done.waitForExistence(timeout: 30) { return }
     let status = app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " | ")
     XCTFail("The command was not finished in the background. Main screen: \(home) ### Status: \(status)")
   }
@@ -357,5 +374,10 @@ final class SidekickUITests: XCTestCase {
     // The build row is further down; a list only creates rows once they scroll into view.
     app.swipeUp()
     XCTAssertTrue(anyElement(containing: "0.2.0").waitForExistence(timeout: 10), "Status should show the build")
+    // App health sits lower still. The numbers depend on the run, so only the row is checked.
+    let health = app.descendants(matching: .any).matching(identifier: "app_health_row").firstMatch
+    for _ in 0..<4 where !health.exists { app.swipeUp() }
+    XCTAssertTrue(health.waitForExistence(timeout: 10), "Status should have the App health row")
+    XCTAssertTrue(health.label.contains("in the last 24 hours"), health.label)
   }
 }

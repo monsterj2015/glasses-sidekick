@@ -30,7 +30,7 @@ final class RoundAUITests: XCTestCase {
   private func launch(command: String, source: String, heard: String? = nil) async {
     app.launchEnvironment["SIDEKICK_COMMAND"] = command
     if let heard { app.launchEnvironment["SIDEKICK_HEARD"] = heard }
-    app.launchArguments = ["--ui-testing"]
+    app.launchArguments = TestLaunch.arguments
     app.launchEnvironment["MWDAT_TEST_SERVER_PORT_FILE"] = portFilePath
     app.launchEnvironment["SIDEKICK_BACKEND_URL"] = "http://localhost:8787"
     app.launchEnvironment["SIDEKICK_TOKEN"] = "ci-token"

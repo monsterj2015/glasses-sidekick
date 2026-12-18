@@ -39,7 +39,7 @@ final class GlassesUITests: XCTestCase {
     if let flags { app.launchEnvironment["SIDEKICK_FLAGS"] = flags }
     if let link { app.launchEnvironment["SIDEKICK_MOCK_LINK"] = link }
     app.launchEnvironment["SIDEKICK_COMMAND"] = "log this receipt"
-    app.launchArguments = ["--ui-testing"]
+    app.launchArguments = TestLaunch.arguments
     app.launchEnvironment["MWDAT_TEST_SERVER_PORT_FILE"] = portFilePath
     app.launchEnvironment["SIDEKICK_BACKEND_URL"] = "http://localhost:8787"
     app.launchEnvironment["SIDEKICK_TOKEN"] = "ci-token"

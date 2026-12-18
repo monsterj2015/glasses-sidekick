@@ -45,6 +45,11 @@ enum FaceBlur {
   /// the photo is not returned at all, so an unchecked image can never be uploaded.
   /// `maxSide` makes the result smaller than usual, for a quick look that uploads faster.
   static func process(_ data: Data, maxSide: Int? = nil) throws -> Result {
+    // A UI test run stops here if a caller put this on the main thread again: it held the
+    // screen for 30 seconds in CI run 50248447495. On a phone nothing stops: a stall beats a crash.
+    if Thread.isMainThread, ProcessInfo.processInfo.arguments.contains("--ui-testing") {
+      fatalError("FaceBlur.process must not run on the main thread: use processOffMain")
+    }
     guard let source = UIImage(data: data) else { throw BlurError.unreadable }
     let upright = normalized(source, maxSide: maxSide.map { min(CGFloat($0), Self.maxSide) } ?? Self.maxSide)
     guard let cg = upright.cgImage else { throw BlurError.unreadable }
@@ -59,7 +64,7 @@ enum FaceBlur {
   /// four quarters, people), long enough to hold up the screen on the main thread: in CI one
   /// photo command kept the app's main thread busy for over 30 seconds (run 50248447495).
   static func processOffMain(_ data: Data, maxSide: Int? = nil) async throws -> Result {
-    try await Task.detached(priority: .userInitiated) { try process(data, maxSide: maxSide) }.value
+    try await OffMain.attempt { try process(data, maxSide: maxSide) }
   }
 
   /// Every area to blur, in pixels with the origin at the top left. See the three passes above.
@@ -207,5 +212,18 @@ enum FaceBlur {
         UIImage(cgImage: patch).draw(in: rect)
       }
     }
+  }
+}
+
+/// Runs work that blocks (Vision, drawing a photo) on a background thread and hands back the
+/// result, so the screen stays free meanwhile.
+enum OffMain {
+  static func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await Task.detached(priority: .userInitiated) { work() }.value
+  }
+
+  /// The same for work that can fail.
+  static func attempt<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+    try await Task.detached(priority: .userInitiated) { try work() }.value
   }
 }

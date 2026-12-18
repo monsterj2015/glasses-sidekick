@@ -10,8 +10,13 @@ name: ios
 #   build-for-testing  one simulator build of the app and both test bundles, handed on as an artifact
 #   tests              a matrix of three runners: the UI tests in three shards, the unit tests
 #                      first in the second one
+#   summary            one list of every failure and every test that only passed when run again
 #   release            only when started by hand with release_channel: a build that carries
 #                      the Meta app ID and client token from repository secrets
+#
+# To hunt a flaky test, start it by hand: `gh workflow run ios.yml -f iterations=5` runs every
+# test five times and runs nothing again; add `-f only="SidekickUITests/SidekickUITests/testX"`
+# to repeat only some tests.
 
 on:
   push:
@@ -20,7 +25,10 @@ on:
       - "ios/**"
       - ".github/workflows/ios.yml"
       - "scripts/ci_simulator.py"
+      - "scripts/ci_test_results.py"
       - "scripts/make_icon.py"
+      # The example messages both sides are tested against.
+      - "fixtures/contract/**"
       # Only the backend files the app and the UI tests talk to: the API, how the server
       # starts (serve --fake, logs), and the command handler whose reply fields the phone
       # reads. Other backend changes are covered by backend.yml.
@@ -43,13 +51,26 @@ on:
         description: "Build only the release-channel .ipa (Meta app ID and client token from secrets)"
         type: boolean
         default: false
+      iterations:
+        description: "Run every test this many times and run nothing again (to find flaky tests)"
+        type: string
+        default: "1"
+      only:
+        description: "With iterations: only these tests, separated by spaces (Target/Class/test)"
+        type: string
+        default: ""
+      effects:
+        description: "With iterations: the app's effects level in the UI tests (full, calm, lean or still)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
   # A release-channel run never cancels an ordinary run on the same branch, or the reverse.
-  group: ios-${{ github.ref }}-${{ inputs.release_channel && 'release' || 'dev' }}
+  # Nor does a repeat run started by hand.
+  group: ios-${{ github.ref }}-${{ inputs.release_channel && 'release' || ((inputs.iterations || '1') != '1' && 'repeat' || 'dev') }}
   cancel-in-progress: true
 
 env:
@@ -203,6 +224,28 @@ jobs:
           if-no-files-found: error
 
       # Shown on the run page as soon as this job ends, while the tests are still running.
+      # MetricKit's crash and hang reports name a place in the app as binary + offset. These
+      # symbol files turn that into a function name, and only the ones of the very same build
+      # do. Made after the upload above, so the .ipa is not held up.
+      - name: Keep the symbols for crash reports
+        continue-on-error: true
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug-iphoneos/Sidekick.app"
+          mkdir -p "$RUNNER_TEMP/symbols"
+          for bin in "$APP/Sidekick" "$APP/Sidekick.debug.dylib"; do
+            [ -f "$bin" ] || continue
+            dsymutil "$bin" -o "$RUNNER_TEMP/symbols/$(basename "$bin").dSYM"
+          done
+          xcrun dwarfdump --uuid "$RUNNER_TEMP"/symbols/*.dSYM
+
+      - name: Upload the symbols
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: Sidekick-symbols
+          path: ${{ runner.temp }}/symbols
+          retention-days: 30
+
       - name: Say how to download the .ipa
         env:
           ARTIFACT_URL: ${{ steps.upload-ipa.outputs.artifact-url }}
@@ -335,7 +378,8 @@ jobs:
     needs: build-for-testing
     runs-on: macos-26
     # Failed tests are run once more at the end, so a few real failures in one shard take a while.
-    timeout-minutes: 45
+    # A repeat run started by hand (iterations) takes that many times longer.
+    timeout-minutes: ${{ (inputs.iterations || '1') != '1' && 240 || 45 }}
     strategy:
       fail-fast: false
       matrix:
@@ -366,6 +410,11 @@ jobs:
     env:
       SIDEKICK_BEARER_TOKEN: ci-token # not a secret: it guards a throwaway server on this runner
       TESTS: ${{ matrix.tests }}
+      SHARD: ${{ matrix.shard }}
+      ITERATIONS: ${{ inputs.iterations || '1' }}
+      ONLY: ${{ inputs.only }}
+      # xcodebuild hands TEST_RUNNER_<NAME> to the tests as <NAME>.
+      TEST_RUNNER_SIDEKICK_EFFECTS: ${{ inputs.effects }}
     steps:
       - uses: actions/checkout@v7
 
@@ -416,12 +465,6 @@ jobs:
           done
           curl -sf -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" http://127.0.0.1:8787/v1/status \
             || { tail -n 40 "$RUNNER_TEMP/backend.log"; exit 1; }
-          # Camera on stops by itself once 30 s have passed since it started or since the last
-          # hand sign, as soon as no command is running. On a slow runner the camera test tapped
-          # Off 72 s after camera on started, just after it had stopped (run 50244104273), so the
-          # tests get the longest time the backend allows, 120 s.
-          curl -sf -X PUT -H "Authorization: Bearer $SIDEKICK_BEARER_TOKEN" -H "Content-Type: application/json" \
-            -d '{"camera_seconds": 120}' http://127.0.0.1:8787/v1/controls > /dev/null
 
       - name: Wait for the simulator
         run: xcrun simctl bootstatus "$SIM_UDID" -b
@@ -446,6 +489,18 @@ jobs:
               -maximum-test-execution-time-allowance 600 \
               2>&1 | tee "$RUNNER_TEMP/xcodebuild-$name.log" | xcbeautify --renderer github-actions
           }
+          if [ "$ITERATIONS" != "1" ]; then
+            # Hunting flaky tests: every test this many times, and nothing is run again, so each
+            # failure counts. With `only`, one group runs just those tests and the others none.
+            tests="$TESTS"
+            if [ -n "$ONLY" ]; then
+              if [ "$SHARD" != "ui-1" ]; then echo "Only some tests were asked for; they run in ui-1."; exit 0; fi
+              tests=""
+              for one in $ONLY; do tests="$tests -only-testing:$one"; done
+            fi
+            run_tests test $tests -test-iterations "$ITERATIONS"
+            exit 0
+          fi
           # $TESTS is left unquoted on purpose: it holds several flags.
           run_tests test $TESTS && exit 0
           # xcodebuild's own retry (-retry-tests-on-failure) never ran here: a failure in these
@@ -478,6 +533,22 @@ jobs:
           # $only is left unquoted on purpose too.
           run_tests retry $only
           echo "::warning title=Passed on a second try::$(echo $failed)"
+
+      # This group's part of the run's one list (the summary job puts the groups together).
+      - name: List what failed or needed a second try
+        if: always()
+        run: |
+          python scripts/ci_test_results.py group "$SHARD" "$RUNNER_TEMP/xcodebuild-test.log" \
+            "$RUNNER_TEMP/xcodebuild-retry.log" --iterations "$ITERATIONS" > "$RUNNER_TEMP/results-$SHARD.tsv"
+          cat "$RUNNER_TEMP/results-$SHARD.tsv"
+
+      - name: Upload the list
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: results-${{ matrix.shard }}
+          path: ${{ runner.temp }}/results-${{ matrix.shard }}.tsv
+          retention-days: 3
 
       - name: Collect the app's remote logs
         if: always()
@@ -513,6 +584,38 @@ jobs:
             ${{ runner.temp }}/backend.log
             ${{ runner.temp }}/attachments
           retention-days: 3
+
+  # Every run ends with one list: each failure, each hang, and each test that only passed when
+  # it was run again. It is on the run's page and in this job's log
+  # (`gh run view <id> --log --job <this job>`).
+  summary:
+    name: Summary
+    needs: [build, build-for-testing, tests]
+    if: ${{ always() && !inputs.release_channel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download each group's list
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: results-*
+          path: results
+
+      - name: One list for the run
+        env:
+          BUILD: ${{ needs.build.result }}
+          BUILD_FOR_TESTING: ${{ needs.build-for-testing.result }}
+          TESTS: ${{ needs.tests.result }}
+        run: |
+          mkdir -p results
+          {
+            echo "Jobs: the .ipa $BUILD, the build for testing $BUILD_FOR_TESTING, the tests $TESTS."
+            echo
+            python3 scripts/ci_test_results.py summary results --groups ui-1,unit+ui-2,ui-3
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   # The release-channel variant: started by hand only (gh workflow run ios.yml -f release_channel=true).
   # It carries the Meta app ID and client token from repository secrets and the HTTPS universal

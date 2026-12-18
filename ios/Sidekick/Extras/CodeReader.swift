@@ -48,7 +48,7 @@ enum CodeReader {
 
   /// `read` on a background thread, so Vision doesn't hold up the screen.
   static func readOffMain(_ jpeg: Data) async -> [ScannedCode] {
-    await Task.detached(priority: .userInitiated) { read(jpeg) }.value
+    await OffMain.run { read(jpeg) }
   }
 
   /// Every code Vision can read in the photo, largest first.
