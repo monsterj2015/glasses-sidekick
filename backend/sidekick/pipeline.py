@@ -20,9 +20,9 @@ from .db import connect, now_iso, open_db, parse_time
 from .images import load_image, store_image
 from .modes import CommandContext, Reply, active
 from .modes.forget import CONFIRM
-from .modes.games import active_game
+from .modes.games import active_game, clearly_a_turn, end_game, game_input
 from .modes.translate import session_language
-from .router import match_keywords, route
+from .router import match_keywords, quick_ask, route
 from .timing import Spans
 
 ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
@@ -100,6 +100,7 @@ def handle_command(
     buffer: str | None = None,
     on_speech: Callable[[str], None] | None = None,
     spans: Spans | None = None,
+    heard: bool = False,
 ) -> Reply:
     """Run one command and return {speech, display, data}.
 
@@ -109,6 +110,9 @@ def handle_command(
 
     `command_id` is chosen by the phone. If a command with that ID already ran, its
     stored reply comes back and nothing runs twice, so the offline queue can retry safely.
+
+    `heard` marks words from the phone's microphone; only those can be dropped as a fragment.
+    Typed text and the CLI always run.
     """
     if command_id is not None and not ID_PATTERN.fullmatch(command_id):
         raise ValueError("command_id must be 8 to 64 letters, digits or dashes")
@@ -151,12 +155,69 @@ def handle_command(
                 buffer,
                 on_speech,
                 spans or Spans(),
+                heard,
             )
     finally:
         if mine is not None:
             with deps.lock:
                 deps.running.pop(command_id, None)
             mine.set()
+
+
+# Heard text under this many words is a fragment (a cough, "or", "game") and is not run,
+# unless it is one of the short commands below or matches a keyword rule.
+MIN_WORDS = 3
+SHORT_COMMANDS = {
+    "stop",
+    "pause",
+    "resume",
+    "yes",
+    "no",
+    "yeah",
+    "nope",
+    "next",
+    "cancel",
+    "skip",
+    "repeat",
+    "again",
+    "help",
+    "save that",
+    "keep that",
+    "forget that",
+    "forget today",
+    "camera on",
+    "camera off",
+    "what time",
+    "the time",
+    "go on",
+    "stop talking",
+    "never mind",
+    "nevermind",
+}
+_WAKE = re.compile(r"^(?:hey\s+)?sidekick\b", re.IGNORECASE)
+GAME_ENDED = "Game ended."
+
+
+def fragment(transcript: str, modes) -> bool:
+    """True for heard text too short to be a command: fewer than 3 words that are not a known
+    short command, a keyword rule or a plain question such as "what's this?"."""
+    words = re.findall(r"[a-z0-9']+", _WAKE.sub("", transcript.lower()))
+    if len(words) >= MIN_WORDS:
+        return False
+    if " ".join(words) in SHORT_COMMANDS:
+        return False
+    return match_keywords(transcript, modes) is None and not quick_ask(transcript)
+
+
+def ignored(transcript: str, spans: Spans) -> Reply:
+    """The reply to a fragment: nothing is said, stored or sent to a model."""
+    spans.mark("routed")
+    shown = " ".join(transcript.split())[:60]
+    return Reply(
+        "",
+        f'Ignored a fragment: "{shown}"',
+        {"mode": "ignored", "ignored": True, "saved": False, "timings": spans.ms},
+    )
 
 
 # Modes whose replies should not have a nightly-review heads-up put in front of them.
@@ -176,6 +237,7 @@ def _handle(
     buffer=None,
     on_speech=None,
     spans=None,
+    heard=False,
 ) -> Reply:
     spans = spans or Spans()
     conn, settings = deps.conn, deps.settings
@@ -191,17 +253,34 @@ def _handle(
     spans.mark("image")
     before = budget.status(conn, settings)
     modes = active(settings)
+    game = active_game(conn)
+    translating = "translate" in modes and session_language(conn) is not None
+    # A fragment heard by the always-on listener ("or", "game") is dropped before anything is
+    # stored or a model is asked. A game waiting for an answer and a translate session take
+    # every word; a photo means the wearer meant it.
+    if heard and not images and game is None and not translating and fragment(transcript, modes):
+        return ignored(transcript, spans)
     # "Forget everything" asked "are you sure?". Only a plain yes, said next, answers it;
     # any other command drops the question.
     pending = forget.confirm_pending(conn)
     confirming = pending and CONFIRM.match(transcript) is not None
     if pending and not confirming:
         forget.cancel_pending(conn)
+    keyword = match_keywords(transcript, modes)
+    game_ended = False
+    if game is not None and not confirming and keyword != "games":
+        if game_input(transcript, game) if keyword is None else clearly_a_turn(transcript, game):
+            keyword = "games"
+        else:
+            # Mid-game, something that can't be a turn in the game ("I left my keys on the
+            # desk") ends it and is handled as a normal command.
+            end_game(conn)
+            game_ended = True
     # Once the budget is gone, routing falls back to keyword rules, which are free.
     if confirming:
         mode_name = "forget"
-    elif match_keywords(transcript, modes) is None and active_game(conn) is not None:
-        # Mid-game, anything that isn't another command is the next answer or guess.
+    elif game is not None and keyword == "games":
+        # Mid-game: the next answer or guess, or a game command.
         mode_name = "games"
     elif (
         "translate" in modes
@@ -277,6 +356,8 @@ def _handle(
             on_speech=on_speech,
             spans=spans,
         )
+        if on_speech is not None and game_ended:
+            on_speech(GAME_ENDED)
         if on_speech is not None and mode_name not in NO_HEADS_UP:
             # When the reply is spoken sentence by sentence, the nightly review's heads-up has
             # to be said first, so it is fetched before the mode runs.
@@ -297,6 +378,11 @@ def _handle(
                 if news:
                     reply.speech = f"{news} {reply.speech}"
                     reply.display = f"{news}\n\n{reply.display}"
+
+    if game_ended:
+        reply.speech = f"{GAME_ENDED} {reply.speech}".strip()
+        reply.display = f"{GAME_ENDED}\n\n{reply.display}"
+        reply.data = {**reply.data, "game_ended": True}
 
     after = budget.status(conn, settings)
     reply.data = {

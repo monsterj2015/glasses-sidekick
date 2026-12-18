@@ -57,7 +57,7 @@ def test_router_prompt_is_stable_and_lists_every_mode():
 def test_ask_mode_end_to_end(deps, fake, photo):
     # No keyword rule fits, so the fast model picks the mode and then answers.
     fake.answers = [intent("ask"), AskAnswer(speech="About 105.", full="A banana: 105 kcal.")]
-    reply = handle_command(deps, "how many calories are in a banana?", [photo])
+    reply = handle_command(deps, "I wonder how many calories a banana has", [photo])
 
     assert reply.speech == "About 105."
     assert reply.display == "A banana: 105 kcal."

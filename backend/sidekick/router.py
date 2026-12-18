@@ -34,14 +34,59 @@ QUICK_ASK = (
 # routing model decides, as it did before the shortcut existed.
 NOT_QUICK = (
     r"\b(?:prices?|costs?|charges?|cheap(?:er|est)?|deals?|worth|shops?|stores?|sells?|"
-    r"remember|where|receipts?|plants?|pets?|dog|cat|inventory|lists?|save|log)\b"
+    r"remember|where|receipts?|plants?|pets?|dog|cat|inventory|lists?|save|log|"
+    # Found by the routing check: "what is Apple stock doing this morning" has "this" in it
+    # but needs today's figures (live mode).
+    r"stocks?|shares?|markets?|news|today|tonight|tomorrow|yesterday|"
+    r"this (?:morning|afternoon|evening|week|weekend|month|year))\b"
+)
+
+# A plain spoken question with nothing in view and nothing personal: "why is the sky blue",
+# "how many legs does a spider have". It goes straight to ask mode, which saves the routing
+# call (0.6 to 1.4 s on the phone). It has to start with a question word, be short, and have
+# none of the words that point at another mode, at the wearer's own things or at today.
+SIMPLE_LEAD = r"^\W*(?:(?:hey\s+)?sidekick\W+)?(?:(?:can you\s+)?(?:tell me|explain)\s+)?"
+SIMPLE_ASK = (
+    SIMPLE_LEAD + r"(?:what|what's|whats|who|who's|whose|which|when|why|how|is|are|can|could|"
+    r"does|do|should|would|define|explain)\b"
+)
+SIMPLE_MAX_WORDS = 15
+NOT_SIMPLE = (
+    # The wearer's own things and people (find, brain, spend, pet), and "I", which is often a
+    # note or a log ("how much did I spend").
+    r"\b(?:i|i'm|i've|i'd|me|my|mine|we|our|us|she|he|her|him|his|they|them|their)\b|"
+    # Anything about now (live mode answers it with a search, the clock or the weather).
+    r"\b(?:now|currently|current|latest|recent(?:ly)?|tonight|today|tomorrow|yesterday|"
+    r"weekend|last (?:night|week|month|year)|next (?:week|month|year)|news|weather|forecast|"
+    r"rain(?:ing)?|snow(?:ing)?|temperature|stocks?|shares?|markets?|bitcoin|crypto|scores?|"
+    r"won|win|winning|lose|lost|game|match|playing|open|closed|traffic|near|nearby|time)\b|"
+    # Other modes' subjects.
+    r"\b(?:leaves|leaf|flowers?|water(?:ing|ed)?|soil|fern|monstera|succulents?|puppy|kitten|"
+    r"vet|fridge|pantry|freezer|cupboard|groceries|shopping|spen[dt]|spending|money|budget|"
+    r"expenses?|bills?|remind(?:er)?s?|calendar|quiz|trivia|play|screen|show|display|"
+    r"translat(?:e|ion)|keys|wallet)\b"
 )
 
 
 def quick_ask(transcript: str) -> bool:
+    if re.search(NOT_QUICK, transcript, re.IGNORECASE):
+        return False
+    if re.search(QUICK_ASK, transcript, re.IGNORECASE):
+        return True
+    return simple_ask(transcript)
+
+
+def simple_ask(transcript: str) -> bool:
+    """A short general-knowledge question with no visual word (see SIMPLE_ASK)."""
+    words = re.findall(r"[\w']+", transcript)
+    # "Tell me" and "can you" are not about the wearer, so they are taken off before the check.
+    rest = re.sub(SIMPLE_LEAD, "", transcript, count=1, flags=re.IGNORECASE)
     return bool(
-        re.search(QUICK_ASK, transcript, re.IGNORECASE)
-        and not re.search(NOT_QUICK, transcript, re.IGNORECASE)
+        words
+        and len(words) <= SIMPLE_MAX_WORDS
+        and re.search(SIMPLE_ASK, transcript, re.IGNORECASE)
+        and not re.search(VISUAL, rest, re.IGNORECASE)
+        and not re.search(NOT_SIMPLE, rest, re.IGNORECASE)
     )
 
 

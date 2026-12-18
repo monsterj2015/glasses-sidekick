@@ -175,6 +175,31 @@ def cmd_voice(args: argparse.Namespace) -> int:
     return 0
 
 
+def group_repeats(rows) -> list[tuple[object, int]]:
+    """Consecutive log rows with the same source, event and message, as (first row, count).
+    Only the printout is grouped; every row stays in the database."""
+    groups: list[list] = []
+    for r in rows:
+        if groups and _log_key(groups[-1][0]) == _log_key(r):
+            groups[-1][1] += 1
+        else:
+            groups.append([r, 1])
+    return [(r, n) for r, n in groups]
+
+
+def _log_key(r) -> tuple[str, str, str]:
+    return (r["source"], r["event"], r["message"])
+
+
+def log_line(r, count: int = 1) -> str:
+    data = "" if r["data_json"] == "{}" else f"  {r['data_json']}"
+    times = f"  \u00d7{count}" if count > 1 else ""
+    return (
+        f"{r['ts'] or r['received_at']}  {r['level'].upper():7} "
+        f"{r['source']}/{r['event']}  {r['message']}{data}{times}"
+    )
+
+
 def cmd_logs(args: argparse.Namespace) -> int:
     conn = connect(load_settings().db_path)
     if args.check:
@@ -183,6 +208,7 @@ def cmd_logs(args: argparse.Namespace) -> int:
         print(glasses_check.render(glasses_check.latest_run(conn)))
         return 0
     last = 0
+    previous = None
     if args.follow:
         # Start with the newest few lines, then keep printing as more arrive.
         row = conn.execute("SELECT COALESCE(MAX(id), 0) FROM logs").fetchone()
@@ -193,14 +219,15 @@ def cmd_logs(args: argparse.Namespace) -> int:
             rows = conn.execute(query, (last,)).fetchall()
             if not args.follow:
                 rows = rows[-args.lines :]
-            for r in rows:
-                data = "" if r["data_json"] == "{}" else f"  {r['data_json']}"
-                print(
-                    f"{r['ts'] or r['received_at']}  {r['level'].upper():7} "
-                    f"{r['source']}/{r['event']}  {r['message']}{data}",
-                    flush=True,
-                )
-                last = r["id"]
+            for r, count in group_repeats(rows):
+                if previous is not None and _log_key(previous) == _log_key(r):
+                    # The same line as the last one printed, still repeating (--follow).
+                    print(f"{'':26}(same again)  \u00d7{count}", flush=True)
+                else:
+                    print(log_line(r, count), flush=True)
+                previous = r
+            if rows:
+                last = rows[-1]["id"]
             if not args.follow:
                 return 0
             time.sleep(1)
@@ -273,7 +300,16 @@ def _eval_latency(args: argparse.Namespace) -> int:
         return 2
     photo = Path(args.dir) if args.dir else RECEIPT_FIXTURES / "receipt_01.jpg"
     speaker.speak("On it")  # as the server does at start, so no run pays for loading the voice
-    results = run_latency_eval(settings, AnthropicBackend(), speaker, photo.read_bytes(), args.runs)
+    if args.question:
+        # A spoken question with no visual word goes without a photo, as from the phone.
+        print(f"Question: {args.question!r}, no photo")
+        results = run_latency_eval(
+            settings, AnthropicBackend(), speaker, None, args.runs, question=args.question
+        )
+    else:
+        results = run_latency_eval(
+            settings, AnthropicBackend(), speaker, photo.read_bytes(), args.runs
+        )
     print(f"\n{'':8}{'routed':>9}{'1st text':>10}{'1st audio':>11}{'all done':>10}   (ms, median)")
     for name, runs in results.items():
         mid = [
@@ -358,6 +394,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("what", choices=["receipts", "router", "brain", "photos", "latency"])
     p.add_argument("--dir", help="folder with receipt images or photos; for latency, one photo")
     p.add_argument("--runs", type=int, default=5, help="latency: how many times to ask")
+    p.add_argument(
+        "--question", help='latency: a question asked with no photo, e.g. "why is the sky blue"'
+    )
     p.set_defaults(func=cmd_eval)
 
     p = sub.add_parser("brain", help="the nightly review (runs by itself while serve is up)")

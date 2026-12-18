@@ -97,6 +97,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
 
     def save_timings(reply, spans: Spans) -> None:
         """Adds the speech stages to the stored command, for the dashboard's Speed page."""
+        # The PC's share split into route, model and voice, for the phone's Status page.
+        reply.data["server_split"] = spans.split()
         capture_id = reply.data.get("capture_id")
         if not capture_id or reply.data.get("replayed"):
             return
@@ -123,6 +125,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         audio: Annotated[bool, Form()] = False,
         barcode: Annotated[str | None, Form()] = None,
         buffer: Annotated[str | None, Form(max_length=20000)] = None,
+        heard: Annotated[bool, Form()] = False,
         images: Annotated[list[UploadFile] | None, File()] = None,
     ) -> dict:
         spans = Spans()
@@ -140,6 +143,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 barcode=barcode,
                 buffer=buffer,
                 spans=spans,
+                heard=heard,
             )
         except ValueError as e:
             raise HTTPException(422, str(e)) from e
@@ -167,6 +171,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         audio: Annotated[bool, Form()] = False,
         barcode: Annotated[str | None, Form()] = None,
         buffer: Annotated[str | None, Form(max_length=20000)] = None,
+        heard: Annotated[bool, Form()] = False,
         images: Annotated[list[UploadFile] | None, File()] = None,
     ) -> StreamingResponse:
         """The same command, answered as lines of JSON as the reply takes shape.
@@ -201,6 +206,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     buffer=buffer,
                     on_speech=lambda sentence: events.put(("sentence", sentence)),
                     spans=spans,
+                    heard=heard,
                 )
                 events.put(("done", reply))
             except Exception as e:  # the phone must always get a last line
@@ -227,6 +233,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     "audio": made,
                     # Milliseconds since the request arrived, as this line goes out.
                     "server_ms": spans.elapsed(),
+                    # The same time split into route, model and voice, so far.
+                    "server_split": spans.split(),
                 }
                 if lang:
                     line["lang"] = lang
@@ -245,7 +253,12 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     spans.mark("tts_first")
                     spans.mark("tts_done")
                     save_timings(value, spans)
-                    done = {"event": "done", "reply": value.to_dict(), "server_ms": spans.elapsed()}
+                    done = {
+                        "event": "done",
+                        "reply": value.to_dict(),
+                        "server_ms": spans.elapsed(),
+                        "server_split": spans.split(),
+                    }
                     yield json.dumps(done) + "\n"
                     return
                 else:

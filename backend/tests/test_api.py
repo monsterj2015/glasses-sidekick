@@ -8,7 +8,6 @@ from fastapi.testclient import TestClient
 from sidekick.app import create_app
 from sidekick.modes.ask import AskAnswer
 
-from .test_core import intent
 from .test_receipt import receipt
 
 AUTH = {"Authorization": "Bearer test-token"}
@@ -51,9 +50,11 @@ def test_command_with_a_photo(client, fake, photo):
 
 
 def test_command_without_a_photo(client, fake):
-    fake.answers = [intent("ask"), AskAnswer(speech="Four.", full="2 + 2 = 4.")]
+    # A plain question: no routing call, just the answer.
+    fake.answers = [AskAnswer(speech="Four.", full="2 + 2 = 4.")]
     r = client.post("/v1/command", headers=AUTH, data={"transcript": "what is two plus two"})
     assert r.json()["speech"] == "Four."
+    assert len(fake.calls) == 1
 
 
 def test_empty_command_is_rejected(client):

@@ -13,6 +13,15 @@ import re
 # so "Dr. Smith" or "No. 5" is not cut into pieces that sound wrong on their own.
 _END = re.compile(r"(?<=[.!?])[\"')\]]*\s+")
 MIN_SENTENCE = 12
+# The first thing said may be shorter ("It's blue."): a short first sentence is the quickest
+# audio to make, and the model is told to start with one. Abbreviations ("Dr.", "Mrs.") are
+# still too short to stand alone.
+MIN_FIRST = 5
+# Titles and short forms that end with a full stop but never end a sentence.
+_ABBREV = re.compile(
+    r"(?:^|\s)(?:dr|mr|mrs|ms|prof|capt|col|gen|lt|sgt|st|mt|ft|no|vs|etc|approx|dept|est|inc|jr|sr)\.$",
+    re.IGNORECASE,
+)
 # The voice model takes about a third as long to make audio as the audio lasts, so a long first
 # sentence means a long silence. The first thing said is therefore cut at a comma or dash if
 # the sentence runs on, and the rest follows while that is playing.
@@ -32,7 +41,7 @@ def first_clause(text: str) -> tuple[str, str] | None:
 
 def split_sentences(text: str) -> list[str]:
     """Split finished text into pieces for speaking, with a short first piece."""
-    done, rest = _take(text.strip(), final=True)
+    done, rest = _take(text.strip(), final=True, first=True)
     pieces = [*done, rest] if rest else done
     if pieces:
         cut = first_clause(pieces[0])
@@ -41,13 +50,15 @@ def split_sentences(text: str) -> list[str]:
     return pieces
 
 
-def _take(text: str, final: bool) -> tuple[list[str], str]:
-    """Complete sentences at the start of `text`, and what is left over."""
+def _take(text: str, final: bool, first: bool = False) -> tuple[list[str], str]:
+    """Complete sentences at the start of `text`, and what is left over. `first`: nothing has
+    been said yet, so the first sentence may be as short as MIN_FIRST."""
     out: list[str] = []
     start = 0
     for match in _END.finditer(text):
         piece = text[start : match.start()].strip()
-        if len(piece) < MIN_SENTENCE:
+        shortest = MIN_FIRST if first and not out else MIN_SENTENCE
+        if len(piece) < shortest or _ABBREV.search(piece):
             continue
         out.append(piece)
         start = match.end()
@@ -84,14 +95,15 @@ class SpeechExtractor:
                 return []
             self._pos = found.end()
         self._decode()
-        done, _ = _take(self._value[self._spoken :], final=False)
+        first = not self.sentences
+        done, _ = _take(self._value[self._spoken :], final=False, first=first)
         if not done and not self.sentences and not self.finished:
             # Nothing said yet and the first sentence is running long: start with a clause.
             cut = first_clause(self._value[self._spoken :])
             if cut:
                 done = [cut[0]]
         if self.finished:
-            done, rest = _take(self._value[self._spoken :], final=True)
+            done, rest = _take(self._value[self._spoken :], final=True, first=first)
             if rest:
                 done.append(rest)
             self._spoken = len(self._value)

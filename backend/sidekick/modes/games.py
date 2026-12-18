@@ -46,8 +46,58 @@ GAMES = {
 STOP = re.compile(r"\b(?:stop|end|quit)\s+(?:the\s+|this\s+)?(?:game|quiz|trivia)\b", re.IGNORECASE)
 SCORE = re.compile(r"\bwhat(?:'s| is)\s+(?:the|my)\s+score\b", re.IGNORECASE)
 TOPIC = re.compile(r"\b(?:quiz me on|trivia (?:about|on))\s+(?P<topic>.+?)\W*$", re.IGNORECASE)
-IDLE = timedelta(minutes=15)
+IDLE = timedelta(minutes=3)
 KEPT_TURNS = 12
+
+# Mid-game, what the wearer says only goes to the game if it could be a turn in it. Anything
+# else ends the game and is handled as a normal command (pipeline.py).
+ANSWER_MAX_WORDS = 5
+GAME_WORDS = re.compile(
+    r"\b(?:skip|pass|hint|clue|next(?: one| question)?|another (?:one|question)|new question|"
+    r"repeat|again|stop|quit|end(?: the)? game|give up|i don'?t know|no idea|not sure|score|"
+    r"true|false)\b",
+    re.IGNORECASE,
+)
+# An answer or a guess said as a sentence: "I think it's Paris", "is it the lamp".
+ANSWER_LEAD = re.compile(
+    r"^\W*(?:is it|is that|it's|it is|it was|was it|the answer is|my answer is|i think|"
+    r"i guess|maybe|perhaps|probably|i'd say|my guess is|how about|what about|could it be)\b",
+    re.IGNORECASE,
+)
+# 20 questions and I spy are played with yes-or-no questions.
+YES_NO = re.compile(
+    r"^\W*(?:is|are|does|do|can|could|would|was|were|has|have|will|did)\b", re.IGNORECASE
+)
+SENTENCE_MAX_WORDS = 12
+
+
+def game_input(transcript: str, game: dict) -> bool:
+    """True if this could be the wearer's next turn in the game, not a new command."""
+    words = re.findall(r"[\w']+", transcript)
+    if len(words) <= ANSWER_MAX_WORDS:
+        return True
+    if len(words) > SENTENCE_MAX_WORDS:
+        return False
+    if GAME_WORDS.search(transcript) or ANSWER_LEAD.search(transcript):
+        return True
+    return game.get("game") in ("twenty_questions", "i_spy") and bool(YES_NO.search(transcript))
+
+
+def clearly_a_turn(transcript: str, game: dict) -> bool:
+    """A turn even though it also matches another mode's keyword: a word or three ("the
+    receipt"), an answer said as one ("is it a plant"), or a yes-or-no question in 20
+    questions and I spy."""
+    words = re.findall(r"[\w']+", transcript)
+    if len(words) > SENTENCE_MAX_WORDS:
+        return False
+    if len(words) <= 3 or ANSWER_LEAD.search(transcript):
+        return True
+    return game.get("game") in ("twenty_questions", "i_spy") and bool(YES_NO.search(transcript))
+
+
+def end_game(conn) -> None:
+    conn.execute("DELETE FROM game_state WHERE id = 1")
+    conn.commit()
 
 
 class GameTurn(BaseModel):

@@ -77,6 +77,13 @@ ROUTER_PHRASES: list[tuple[str, tuple[str, ...]]] = [
     ("file this bill from lunch under dining", ("receipt",)),
     ("did I leave my charger at the office", ("find",)),
     ("how many calories are in this", ("ask",)),
+    # Plain questions that skip the routing call (router.simple_ask), and near misses that
+    # must still reach the model.
+    ("why is the sky blue", ("ask",)),
+    ("who wrote pride and prejudice", ("ask",)),
+    ("how many legs does a spider have", ("ask",)),
+    ("is the pharmacy on main street open", ("live",)),
+    ("how long can a cactus go without water", ("plant", "ask")),
 ]
 
 
@@ -280,7 +287,9 @@ class LatencyRun:
     speech: str
 
 
-def run_latency_eval(settings, backend, speaker, photo: bytes, runs: int = 5) -> dict:
+def run_latency_eval(
+    settings, backend, speaker, photo: bytes | None, runs: int = 5, question: str = LATENCY_QUESTION
+) -> dict:
     """Time a quick question the old way and the new way, with the real model and voice.
 
     Old: a routing call, a 1024 px image, wait for the whole answer, then make all its audio.
@@ -289,6 +298,9 @@ def run_latency_eval(settings, backend, speaker, photo: bytes, runs: int = 5) ->
 
     This times the PC's share only. Taking the photo, the upload and starting playback happen
     on the phone, which logs them itself (dashboard, Speed page).
+
+    With `photo` None the question goes with no photo, as a spoken question with no visual
+    word does from the phone.
     """
     import tempfile
     import time
@@ -307,6 +319,7 @@ def run_latency_eval(settings, backend, speaker, photo: bytes, runs: int = 5) ->
         )
 
     out: dict[str, list[LatencyRun]] = {"before": [], "after": []}
+    photos = [photo] if photo is not None else []
     with tempfile.TemporaryDirectory() as tmp:
         old = build_deps(
             replace(settings, data_dir=Path(tmp) / "old", quick_image_px=1024), backend
@@ -316,9 +329,9 @@ def run_latency_eval(settings, backend, speaker, photo: bytes, runs: int = 5) ->
             for _ in range(runs):
                 spent = cost(old)
                 start = time.perf_counter()
-                route(LATENCY_QUESTION, old.claude, shortcut=False)
+                route(question, old.claude, shortcut=False)
                 routed = ms(start)
-                reply = handle_command(old, LATENCY_QUESTION, [photo])
+                reply = handle_command(old, question, photos)
                 text = ms(start)
                 speaker.speak(reply.speech)
                 audio = ms(start)
@@ -336,7 +349,7 @@ def run_latency_eval(settings, backend, speaker, photo: bytes, runs: int = 5) ->
                         first.append(ms(start))
                     sentences.append(sentence)
 
-                reply = handle_command(new, LATENCY_QUESTION, [photo], on_speech=heard)
+                reply = handle_command(new, question, photos, on_speech=heard)
                 whole = ms(start)
                 said = sentences or split_sentences(reply.speech)
                 # On the server the audio is made on another thread while the answer is still

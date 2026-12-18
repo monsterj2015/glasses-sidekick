@@ -209,7 +209,7 @@ def test_stream_lines_carry_the_server_time_so_far(api, fake, photo, deps):
         )
     )
     sentences = [e for e in got if e["event"] == "sentence"]
-    assert set(sentences[0]) == {"event", "index", "text", "audio", "server_ms"}
+    assert set(sentences[0]) == {"event", "index", "text", "audio", "server_ms", "server_split"}
     ms = [e["server_ms"] for e in sentences] + [got[-1]["server_ms"]]
     assert all(isinstance(m, int) and m >= 0 for m in ms)
     assert ms == sorted(ms)

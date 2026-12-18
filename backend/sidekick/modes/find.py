@@ -32,6 +32,64 @@ WHERE = re.compile(
 THAT = re.compile(r"\bremember\s+that\s+(?P<fact>.+)$", re.IGNORECASE)
 HERE = re.compile(r"^(?:right\s+)?(?:here|there)\b", re.IGNORECASE)
 
+# Saying where something is, without "remember": "I left my keys on the desk", "I put my wallet
+# in the car", "my keys are on the counter", "I parked on level 3". A statement only: a
+# question ("are my keys on the counter?") never saves. These strings go to the phone in the
+# keyword rules, so they stay ICU-compatible (no named groups, no lookbehind).
+LEAD = r"^\W*(?:sidekick\W+)?"
+# Not "set": "I set the timer on the oven" is not where something is.
+PUT_VERB = r"(?:left|put|placed|dropped|stashed|hid|hung|stuck|kept|parked)"
+PREP = r"(?:on top of|in front of|next to|on|in|inside|under|underneath|behind|beside|by|near|at)"
+# Things that are not places: "I put eggs on the shopping list" belongs to inventory.
+NOT_PLACE = (
+    r"(?![^?]*\b(?:list|calendar|schedule|budget|hold)\b)"
+    # People and events are not things to find: "my mom is in the kitchen", "my flight is at
+    # the airport".
+    r"(?![^?]*\b(?:my|our|the)\s+(?:mom|mum|dad|mother|father|parents?|sister|brother|wife|"
+    r"husband|partner|son|daughter|kids?|children|baby|friends?|boss|family|grandma|grandpa|"
+    r"meeting|flight|appointment|class|party|train|bus|game|shift|interview|lunch|dinner)\b)"
+    # Times are not places: "in an hour", "at 5".
+    r"(?![^?]*\b(?:in|at)\s+(?:an?|\d+|a few|two|three)\s+(?:hours?|minutes?|days?|weeks?)\b)"
+    r"(?![^?]*\bat\s+\d)"
+)
+SAID_LEFT = (
+    LEAD + NOT_PLACE + r"i(?:'ve| have)?\s+(?:just\s+)?" + PUT_VERB + r"\s+(?:my|the|our)\s+"
+    r"[^?]+?\s+" + PREP + r"\s+[^?]+$"
+)
+SAID_IS = (
+    LEAD
+    + NOT_PLACE
+    + r"(?:my|our)\s+[^?]{1,40}?\s+(?:is|are)\s+(?:still\s+)?"
+    + PREP
+    + r"\s+(?:the|my|our|a|an)\s+[^?]+$"
+)
+SAID_PARKED = LEAD + r"i(?:'ve| have)?\s+(?:just\s+)?parked\s+(?:on|in|at|by|near|outside)\b[^?]*$"
+SAID_SPOT = re.compile(
+    LEAD + r"i(?:'ve| have)?\s+(?:just\s+)?" + PUT_VERB + r"\s+(?P<item>(?:my|the|our)\s+.+?)\s+"
+    r"(?P<place>" + PREP + r"\s+.+?)\W*$"
+    r"|" + LEAD + r"(?P<item2>(?:my|our)\s+.+?)\s+(?:is|are)\s+(?:still\s+)?"
+    r"(?P<place2>" + PREP + r"\s+.+?)\W*$"
+    r"|" + LEAD + r"i(?:'ve| have)?\s+(?:just\s+)?parked\s+(?P<place3>(?:on|in|at|by|near|"
+    r"outside)\b.+?)\W*$",
+    re.IGNORECASE,
+)
+
+
+def said_spot(transcript: str) -> tuple[str, str] | None:
+    """The item and the place from "I left my keys on the desk", or None."""
+    if "?" in transcript or not any(
+        re.search(p, transcript, re.IGNORECASE) for p in (SAID_LEFT, SAID_IS, SAID_PARKED)
+    ):
+        return None
+    m = SAID_SPOT.search(transcript)
+    if m is None:
+        return None
+    if m.group("place3"):
+        return "car", m.group("place3").strip(" .!")
+    item = m.group("item") or m.group("item2")
+    place = m.group("place") or m.group("place2")
+    return tidy(item), place.strip(" .!")
+
 
 class Spot(BaseModel):
     place: str
@@ -70,20 +128,35 @@ def seen_in_frames(conn, name: str):
 
 class FindMode(Mode):
     name = "find"
-    examples = ["remember my keys are here", "where are my keys?", "where did I leave my wallet?"]
+    examples = [
+        "remember my keys are here",
+        "I left my keys on the desk",
+        "where are my keys?",
+        "where did I leave my wallet?",
+    ]
     keywords = [
         r"\bremember\b.+\b(?:is|are|here)\b",
         r"\bremember\s+that\b",
         r"\bwhere(?:'s| is| are| did i)\b.+",
+        SAID_LEFT,
+        SAID_IS,
+        SAID_PARKED,
     ]
     system_prompt = SYSTEM_PROMPT
     output_schema = Spot
     camera = "stream"
-    no_photo = [r"\bwhere(?:'s| is| are| did i)\b", r"\bremember\s+that\b"]
+    no_photo = [
+        r"\bwhere(?:'s| is| are| did i)\b",
+        r"\bremember\s+that\b",
+        # The place is in the words, so no photo is needed.
+        SAID_LEFT,
+        SAID_IS,
+        SAID_PARKED,
+    ]
     tier = "fast"
 
     def free(self, transcript: str) -> bool:
-        return bool(WHERE.search(transcript) or THAT.search(transcript))
+        return bool(WHERE.search(transcript) or THAT.search(transcript) or said_spot(transcript))
 
     def handle(self, ctx: CommandContext) -> Reply:
         where = WHERE.search(ctx.transcript)
@@ -100,6 +173,10 @@ class FindMode(Mode):
             return Reply(
                 "Noted.", f"Noted:\n{fact}", {"saved": True, "note": fact}, search_text=fact
             )
+        spot = said_spot(ctx.transcript)
+        if spot:
+            # "I left my keys on the desk": saved like "remember my keys are on the desk".
+            return self._remember(ctx, *spot)
         m = REMEMBER_HERE.search(ctx.transcript)
         if m:
             return self._remember(ctx, tidy(m.group("item")), "here")

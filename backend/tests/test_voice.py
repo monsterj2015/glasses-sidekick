@@ -57,13 +57,17 @@ def test_command_without_the_audio_flag_has_no_audio(client, speaker):
 
 
 def test_default_voice_comes_from_settings(client, speaker, deps):
-    client.post("/v1/command", headers=AUTH, data={"transcript": "hello", "audio": "true"})
+    client.post(
+        "/v1/command", headers=AUTH, data={"transcript": "hello there friend", "audio": "true"}
+    )
     assert speaker.spoken[0][1] == deps.settings.voice
 
 
 def test_no_speaker_means_text_only(deps):
     client = TestClient(create_app(deps))
-    r = client.post("/v1/command", headers=AUTH, data={"transcript": "hello", "audio": "true"})
+    r = client.post(
+        "/v1/command", headers=AUTH, data={"transcript": "hello there friend", "audio": "true"}
+    )
     assert r.status_code == 200 and r.json()["audio"] is None
     assert client.get("/v1/voices", headers=AUTH).json() == {
         "available": False,
@@ -79,7 +83,7 @@ def test_a_speech_failure_does_not_fail_the_command(deps):
             raise RuntimeError("model crashed")
 
     r = TestClient(create_app(deps, Broken())).post(
-        "/v1/command", headers=AUTH, data={"transcript": "hello", "audio": "true"}
+        "/v1/command", headers=AUTH, data={"transcript": "hello there friend", "audio": "true"}
     )
     assert r.status_code == 200
     assert r.json()["speech"] and r.json()["audio"] is None
