@@ -2,7 +2,7 @@
 
 ## Current state (2026-12-17)
 
-- Round A.1 (fixes from the phone test of build 50197085784) is built: see "Round A.1" at the top of Done and "Round A.1: phone test" under Next. Build: CI run PENDING. Real-model spend: about 0.3 cents (`eval router` 22 of 22, `eval latency` twice). Backend: 445 tests.
+- Round A.1 (fixes from the phone test of build 50197085784) is built: see "Round A.1" at the top of Done and "Round A.1: phone test" under Next. Build: CI run 50212623605, green (192 unit tests, 25 simulator UI tests). Real-model spend: about 0.3 cents (`eval router` 22 of 22, `eval latency` twice). Backend: 445 tests.
 - Round A (getting ready for the glasses on Dec 25) is built: DAT 1.2.0, glasses warnings, always-on listening with "save that", the keys photo and barcode, the hand skeleton, the glasses check, the signing countdown and the phone's latency split. See "Round A" at the top of Done; its phone test is "Round A: phone test" under Next. Build: CI run 50197085784, green (170 unit tests, 24 simulator UI tests, all three .ipa files); it is the build to sideload. Real-model spend this round: $0.0004 (`eval router`, 16 of 17; the miss, an Apple stock question routed to ask instead of live, is not from this round). Backend: 383 tests.
 - Phases 0 to 2 are built. The two Phase 2 bugs are fixed and reply audio is in; the build to sideload is CI run 49484653038.
 - Every part of Phases 4 to 6 that runs on the PC is built and tested: nine new modes, the nightly review, the dashboard, CSV export, retention and the forget commands.
@@ -511,7 +511,7 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 
 ## Round A.1: phone test (no glasses needed, about 10 minutes)
 
-Build: CI run PENDING (`gh run download PENDING --name Sidekick-unsigned-ipa --dir builds`). Keep the PC running `sidekick serve`.
+Build: CI run 50212623605 (`gh run download 50212623605 --name Sidekick-unsigned-ipa --dir builds`). Keep the PC running `sidekick serve`.
 
 1. **Mic recovery and pocket mode.** Turn on pocket mode, lock the phone for a minute, then say "Sidekick, what time is it". It should answer in the PC's voice. On the PC, `sidekick logs` should show at most one `start_failed` per outage and a `microphone_back` line, not a run of errors.
 2. **Hold and the lens.** Hold the talk button and say a slow sentence with a pause in the middle. Your words show on the lens as you speak and the whole sentence is sent. Then say "Sidekick" followed by a sentence with a one-second pause: it waits for you. Status > Speed shows the end-of-speech wait and the PC split.
