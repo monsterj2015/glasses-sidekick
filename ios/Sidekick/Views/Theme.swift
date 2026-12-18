@@ -131,7 +131,8 @@ enum SidekickState: String, CaseIterable {
     switch self {
     // Ready is a pale aqua, so that idle looks awake and not switched off.
     case .idle: return 0xA6E4DC
-    case .offline: return 0x8A94A8
+    // A calm amber: the PC being off is ordinary, not a fault. Paused has the brighter amber.
+    case .offline: return 0xE0B06A
     case .listening: return 0x4FE3D2
     case .thinking: return 0xA990FF
     case .speaking: return 0xB8F26B
@@ -153,7 +154,7 @@ enum SidekickState: String, CaseIterable {
     case .speaking: return "waveform"
     case .paused: return "mic.slash.fill"
     case .error: return "exclamationmark.triangle"
-    case .offline: return "icloud.slash"
+    case .offline: return "desktopcomputer.trianglebadge.exclamationmark"
     }
   }
 
@@ -165,7 +166,7 @@ enum SidekickState: String, CaseIterable {
     case .speaking: return "Speaking"
     case .paused: return "Paused"
     case .error: return "Something went wrong"
-    case .offline: return "Offline"
+    case .offline: return "PC offline"
     }
   }
 

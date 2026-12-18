@@ -12,13 +12,13 @@
     },
     {
       "ts": "2026-12-18T15:00:04Z",
-      "level": "error",
-      "source": "upload",
-      "event": "command_failed",
-      "message": "PC not reachable. Sidekick isn't running on it (502).",
+      "level": "warning",
+      "source": "command",
+      "event": "queued",
+      "message": "PC not reachable. Sidekick isn't running on it.",
       "data": {
         "id": "contract-receipt-0001",
-        "queued": "true"
+        "offline": "keep"
       }
     },
     {

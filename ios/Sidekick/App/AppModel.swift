@@ -2,7 +2,6 @@ import AVFoundation
 import Combine
 import Foundation
 import MWDATCore
-import MWDATMockDevice
 import SwiftUI
 import UIKit
 
@@ -102,8 +101,7 @@ final class AppModel: ObservableObject {
   private var pocketWasListening = false
   private var pocketHadGlasses = false
   private var pocketTick = Date()
-  private var pocketBattery: (Float, Date) = (-1, Date())
-  private var pocketDrainLogged = Date.distantPast
+  private var drainMeter = PocketDrainMeter()
   var pocketLockScreen: String { pocketStatus.how }
   var pocketRoute: String { AudioRoute.text }
 
@@ -153,11 +151,19 @@ final class AppModel: ObservableObject {
   private var arming = false
   private var lastArmError = ""
   private var watchers = Set<AnyCancellable>()
-  @Published private(set) var history: [HistoryItem] = []
+  @Published var history: [HistoryItem] = []
   @Published private(set) var queued = 0
-  @Published private(set) var busy = false
+  /// What waits while the PC can't be reached, for the PC-offline card.
+  @Published private(set) var held = HeldCommands()
+  @Published private(set) var busy = false {
+    didSet { if !busy { notBusy.resolve(true) } }
+  }
+  /// Resolved when a command finishes, for the background's wait on the one in hand.
+  private let notBusy = Pending<Bool>()
   /// When the app last left the screen; nil while it is in front.
   private var backgroundedAt: Date?
+  /// iOS's memory warning, answered in `AppModel+Memory.swift`.
+  private var memoryWarning: MemoryWarning?
   @Published private(set) var backendOK: Bool?
   @Published private(set) var backendStatus: BackendStatus?
   @Published private(set) var lastError: String?
@@ -230,19 +236,7 @@ final class AppModel: ObservableObject {
     } catch {
       NSLog("[Sidekick] Wearables.configure failed: \(error)")
     }
-    if options.uiTesting {
-      // UI tests drive a simulated device from the test process over a loopback test server.
-      // https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios
-      MockDeviceKit.shared.enable()
-      let portFile = options.mockPortFile
-      Task {
-        do {
-          _ = try await MockDeviceKit.shared.startTestServer(portFilePath: portFile)
-        } catch {
-          Log.error("mock", "test_server_failed", "\(error)")
-        }
-      }
-    }
+    if options.uiTesting { UITestMode.startMockGlasses(portFile: options.mockPortFile) }
     glasses = GlassesCamera(wearables: Wearables.shared)
     glassesSource = GlassesSource(camera: glasses)
     wifiAware = WiFiAwarePairing(wearables: Wearables.shared)
@@ -261,15 +255,7 @@ final class AppModel: ObservableObject {
     if options.uiTesting { UITestMode.prepare() }
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
-    // What the Developer Center needs, as the phone really has it: Sideloadly can change the
-    // bundle ID when it signs, and the Team ID is the signing account's.
-    Log.info(
-      "app", "identity", SigningInfo.bundleID,
-      [
-        "bundle_id": SigningInfo.bundleID, "team_id": SigningInfo.teamID() ?? "none",
-        "built_team_id": SigningInfo.builtTeamID, "app_link": SigningInfo.appLink,
-        "variant": SigningInfo.isReleaseVariant ? "release" : "developer_mode",
-      ])
+    SigningInfo.logIdentity()
 
     controls.onInput = { [weak self] input in self?.handle(input) }
     controls.onStateChange = { [weak self] in
@@ -290,6 +276,7 @@ final class AppModel: ObservableObject {
     controls.titles = Dictionary(
       (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
     setUpListening()
+    memoryWarning = MemoryWarning { [weak self] in self?.memoryWarned() }
     // A reminder the day before the signature runs out (none in the simulator: no profile).
     if !options.uiTesting { Task { await SigningReminder.schedule() } }
     glasses.onSessionStarted = { [weak self] session in
@@ -436,7 +423,7 @@ final class AppModel: ObservableObject {
       // shows how long iOS kept the app running, and what the glasses session did meanwhile.
       Log.info(
         "app", "background_alive", "\(Int(Date().timeIntervalSince(since))) s",
-        ["session": glasses.sessionText, "stream": glasses.streamText])
+        ["session": glasses.sessionText, "stream": glasses.streamText].merging(MemoryUse.logData()) { first, _ in first })
     }
     sweepOutbox()
     guard let client else { return }
@@ -467,21 +454,22 @@ final class AppModel: ObservableObject {
     backgroundedAt = Date()
     appActive = false
     Task { await listenUpkeep() }
+    let before = MemoryUse.logData()
+    let freed = trimMemory()
     Log.info(
       "app", "background", "",
       [
         "session": glasses.sessionText, "stream": glasses.streamText, "busy": "\(busy)",
-        "mic_paused": "\(micPaused)",
-      ])
-    BackgroundTime.begin()
+        "mic_paused": "\(micPaused)", "before_mb": before["footprint_mb"] ?? "?", "photos_dropped": "\(freed)",
+      ].merging(MemoryUse.logData()) { first, _ in first })
+    let run = BackgroundTime.begin()
     Task {
       await RemoteLogger.shared.flush()
-      let deadline = Date().addingTimeInterval(BackgroundTime.budget)
-      while busy, Date() < deadline {
-        try? await Task.sleep(nanoseconds: 500_000_000)
-      }
+      // The command in hand gets the background time iOS gave; its end is waited for, not
+      // looked for every half second.
+      if busy { _ = await notBusy.wait(upTo: BackgroundTime.budget, for: "the command in hand before the background time ends") }
       await RemoteLogger.shared.flush()
-      BackgroundTime.end()
+      BackgroundTime.end(run: run)
     }
   }
 
@@ -490,7 +478,7 @@ final class AppModel: ObservableObject {
       backgroundedAt = nil
       Log.info(
         "app", "foreground", "\(Int(Date().timeIntervalSince(since))) s away",
-        ["session": glasses.sessionText, "stream": glasses.streamText])
+        ["session": glasses.sessionText, "stream": glasses.streamText].merging(MemoryUse.logData()) { first, _ in first })
     }
     BackgroundTime.end()
     appActive = true
@@ -773,7 +761,7 @@ final class AppModel: ObservableObject {
       if away { pocketDone += 1 }
       timer?.mark("first_byte")
       outbox.remove(command.id)
-      queued = outbox.waiting.count
+      countHeld()
       backendOK = true
       if history.contains(where: { $0.id == command.id }) == false {
         history.insert(HistoryItem(id: command.id, transcript: command.transcript, state: .working, photo: jpeg), at: 0)
@@ -832,18 +820,19 @@ final class AppModel: ObservableObject {
       recordLatency(timer)
       expectAnswer(reply.data.awaiting_reply == true, speechSeconds: seconds)
     } catch let error as BackendError where error.shouldRetry {
-      if case .unreachable = error { backendOK = false }
+      var unreachable = false
+      if case .unreachable = error { unreachable = true }
+      if unreachable { backendOK = false }
       // A command that is tried for the first time may be answered by the phone itself.
       // One already in the queue is left there, so it is not answered again on every retry.
       let fresh = !outbox.contains(command.id)
       // Nil when the PC cannot be reached at all; otherwise what it answered with.
-      var problem: String? = error.localizedDescription
-      if case .unreachable = error { problem = nil }
+      let problem: String? = unreachable ? nil : error.localizedDescription
       if fresh, speak, await answeredOffline(command, jpeg: jpeg, problem: problem) { return }
-      hold(command, jpeg: jpeg, why: error.localizedDescription, byHand: byHand)
+      hold(command, jpeg: jpeg, why: error.localizedDescription, byHand: byHand, unreachable: unreachable)
     } catch {
       outbox.remove(command.id)
-      queued = outbox.waiting.count
+      countHeld()
       fail(command.id, error.localizedDescription, event: "rejected")
     }
   }
@@ -863,7 +852,7 @@ final class AppModel: ObservableObject {
     history.removeAll { ids.contains($0.id) }
     for id in ids { outbox.remove(id) }
     RemoteLogger.shared.forget(ids: Set(ids))
-    queued = outbox.waiting.count
+    countHeld()
   }
 
   private func forgetOnPhone(_ info: CommandReply.Info, keeping current: String) {
@@ -883,7 +872,7 @@ final class AppModel: ObservableObject {
     default:
       return
     }
-    queued = outbox.waiting.count
+    countHeld()
   }
 
   // MARK: - Extras: answered by the phone
@@ -1073,10 +1062,17 @@ final class AppModel: ObservableObject {
     return kinded
   }
 
+  /// Recent's counts: what is sent by itself when the PC is back, and what waits in which group.
+  private func countHeld() {
+    queued = outbox.waiting.count
+    held = outbox.held
+  }
+
   /// A command the PC didn't get. One that saves something waits in the offline queue until the
   /// PC is back. One that needs a live answer is tried for a minute, then shown as not sent,
-  /// with a Send button. Says which, once.
-  private func hold(_ command: PendingCommand, jpeg: Data?, why: String, byHand: Bool = false) {
+  /// with a Send button. Says which, once. With `unreachable` (the PC itself could not be
+  /// reached) this is the offline state, not an error: see `HoldOutcome`.
+  private func hold(_ command: PendingCommand, jpeg: Data?, why: String, byHand: Bool = false, unreachable: Bool = false) {
     if command.buffer != nil {
       // What was heard is never written to disk, so a "save that" cannot wait in the queue.
       // The text stays on the phone for two minutes: say it again once the PC is back.
@@ -1085,6 +1081,7 @@ final class AppModel: ObservableObject {
       return
     }
     let kind = command.offline ?? .keep
+    let outcome = Outbox.outcome(why: why, unreachable: unreachable)
     let alreadyHeld = outbox.contains(command.id)
     if !alreadyHeld {
       do {
@@ -1093,14 +1090,14 @@ final class AppModel: ObservableObject {
         fail(command.id, "Couldn't save the command for later. \(error.localizedDescription)", event: "queue_failed")
         return
       }
-      Log.error("command", "queued", why, ["id": command.id, "offline": kind.rawValue])
+      RemoteLogger.shared.log(outcome.level, "command", "queued", why, ["id": command.id, "offline": kind.rawValue])
     }
     // Said when it is first held, and again for a tap on Send that didn't get through.
     if !alreadyHeld || byHand {
       if silent { buzz(2) } else { speaker.say(Outbox.spoken(kind)) }
     }
-    queued = outbox.waiting.count
-    lastError = why
+    countHeld()
+    if let error = outcome.error { lastError = error }
     showHeld(command, why: why)
   }
 
@@ -1140,7 +1137,7 @@ final class AppModel: ObservableObject {
       showHeld(command, why: "Your PC wasn\u{2019}t reachable for a minute.")
       Log.info("command", "expired", "not sent within \(Int(Outbox.liveSeconds)) s", ["id": command.id])
     }
-    queued = outbox.waiting.count
+    countHeld()
   }
 
   /// The Send button on a command that was not sent: one more try, now.
@@ -1636,7 +1633,7 @@ final class AppModel: ObservableObject {
     pocketTick = Date()
     pocketLost = false
     UIDevice.current.isBatteryMonitoringEnabled = true
-    pocketBattery = (UIDevice.current.batteryLevel, Date())
+    drainMeter.reset(level: UIDevice.current.batteryLevel, now: Date())
     invocations.onLaunch = { [weak self] in
       // During the glasses check, Hey Meta is the check's own step, not a command.
       guard let self, self.pocketOn, !self.glassesCheck.running else { return }
@@ -1692,7 +1689,8 @@ final class AppModel: ObservableObject {
     pocketTick = now
     if PocketRules.wasSuspended(gap: gap) {
       pocketLost = true
-      Log.error("pocket", "was_suspended", "\(Int(gap)) s")
+      // iOS's doing, not the app's: a warning, so App health counts the app's own errors.
+      Log.warn("pocket", "was_suspended", "\(Int(gap)) s")
     }
 
     // The microphone. UI tests run without it: the simulator has no on-device recogniser,
@@ -1757,22 +1755,17 @@ final class AppModel: ObservableObject {
     if !options.uiTesting { await pocketStatus.show("Sidekick: \(state)") }
   }
 
-  /// Every ten minutes on battery: how fast the phone's battery is going, in the log and on
-  /// the Status tab. Charging starts the measurement again.
+  /// Every ten minutes on battery (`PocketDrainMeter`): how fast the phone's battery is going,
+  /// in the log with the app's memory, and on the Status tab.
   private func logPocketDrain(level: Float, now: Date) {
-    guard UIDevice.current.batteryState == .unplugged, pocketBattery.0 >= 0 else {
-      pocketBattery = (level, now)
-      return
-    }
-    let seconds = now.timeIntervalSince(pocketBattery.1)
-    guard now.timeIntervalSince(pocketDrainLogged) >= 600,
-      let rate = PocketRules.drainPerHour(from: pocketBattery.0, to: level, seconds: seconds)
-    else { return }
-    pocketDrainLogged = now
-    pocketDrain = String(format: "%.1f%% an hour over %d min", rate, Int(seconds / 60))
-    Log.info(
-      "pocket", "battery", pocketDrain,
-      ["from": "\(Int(pocketBattery.0 * 100))", "to": "\(Int(level * 100))", "listening": "\(listener.healthy)"])
+    let unplugged = UIDevice.current.batteryState == .unplugged
+    guard let reading = drainMeter.take(level: level, unplugged: unplugged, now: now) else { return }
+    pocketDrain = reading.text
+    var data = MemoryUse.logData()
+    data["from"] = "\(reading.from)"
+    data["to"] = "\(reading.to)"
+    data["listening"] = "\(listener.healthy)"
+    Log.info("pocket", "battery", pocketDrain, data)
   }
 
   // MARK: The glasses check

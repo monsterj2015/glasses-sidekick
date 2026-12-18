@@ -503,7 +503,8 @@ struct LogScreen: View {
         VStack(alignment: .leading, spacing: 2) {
           Text("\(entry.source)/\(entry.event)")
             .font(.system(.caption, design: .monospaced).bold())
-            .foregroundStyle(entry.level == "error" ? Theme.Palette.bad : Theme.Palette.text)
+            .foregroundStyle(
+              entry.level == "error" ? Theme.Palette.bad : (entry.level == "warning" ? Theme.Palette.warn : Theme.Palette.text))
           if !entry.message.isEmpty {
             Text(entry.message).font(.system(.caption2, design: .monospaced)).foregroundStyle(Theme.Palette.text2)
           }

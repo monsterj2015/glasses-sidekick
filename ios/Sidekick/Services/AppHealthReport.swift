@@ -12,6 +12,9 @@ enum HealthKind: String, Codable, Sendable {
   case exits
   /// The daily count of launches, and the slowest of them.
   case launchTimes = "launch_times"
+  /// The day's peak memory, and the average while suspended: what iOS weighs when it ends
+  /// a background app for memory pressure.
+  case memory
 }
 
 /// One report, cut down to what helps find a bug. Every field has been through
@@ -105,6 +108,11 @@ struct HealthReport: Codable, Equatable, Sendable {
     case .launchTimes:
       let launches = counts["launches"] ?? 0
       return "Launches in this report: \(launches)" + (time.isEmpty ? "" : ", the slowest about " + time)
+    case .memory:
+      var parts: [String] = []
+      if let peak = counts["peak_mb"] { parts.append("peak \(peak) MB") }
+      if let suspended = counts["suspended_mb"] { parts.append("\(suspended) MB on average while suspended") }
+      return "Memory in this report: " + parts.joined(separator: ", ")
     }
   }
 }
@@ -230,6 +238,15 @@ enum HealthParser {
         raw.seconds = slowest
         out.append(build(raw))
       }
+    }
+    // https://developer.apple.com/documentation/metrickit/mxmemorymetric
+    if let memory = root["memoryMetrics"] as? [String: Any] {
+      var raw = base
+      raw.kind = .memory
+      if let peak = megabytes(memory["peakMemoryUsage"]) { raw.counts["peak_mb"] = Int(peak.rounded()) }
+      let suspended = (memory["averageSuspendedMemory"] as? [String: Any])?["averageValue"] ?? memory["averageSuspendedMemory"]
+      if let average = megabytes(suspended) { raw.counts["suspended_mb"] = Int(average.rounded()) }
+      if !raw.counts.isEmpty { out.append(build(raw)) }
     }
     return out
   }
@@ -454,6 +471,42 @@ enum HealthParser {
     case "ns": return amount / 1_000_000_000
     case "min", "mins": return amount * 60
     case "h", "hr", "hrs": return amount * 3600
+    default: return nil
+    }
+  }
+
+  /// An amount of memory as MetricKit writes it ("184,320 kB", "1.2 GB"), in megabytes. A
+  /// bare number is bytes.
+  static func megabytes(_ value: Any?) -> Double? {
+    if let number = value as? NSNumber { return number.doubleValue / 1_048_576 }
+    guard let text = value as? String else { return nil }
+    var digits = ""
+    var unit = ""
+    for character in text where !character.isWhitespace {
+      if unit.isEmpty, character.isASCII, character.isNumber || character == "." || character == "," {
+        digits.append(character)
+      } else {
+        unit.append(character)
+      }
+    }
+    // The same reading of "," as `seconds`: a thousands mark unless it is the decimal mark.
+    if let comma = digits.lastIndex(of: ",") {
+      let dot = digits.lastIndex(of: ".")
+      let after = digits.distance(from: comma, to: digits.endIndex) - 1
+      if let dot, dot < comma {
+        digits = digits.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+      } else if dot != nil || after == 3 {
+        digits = digits.replacingOccurrences(of: ",", with: "")
+      } else {
+        digits = digits.replacingOccurrences(of: ",", with: ".")
+      }
+    }
+    guard let amount = Double(digits), amount.isFinite, amount >= 0 else { return nil }
+    switch unit.lowercased() {
+    case "", "b", "bytes": return amount / 1_048_576
+    case "kb", "kib": return amount / 1024
+    case "mb", "mib": return amount
+    case "gb", "gib": return amount * 1024
     default: return nil
     }
   }

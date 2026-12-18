@@ -12,6 +12,27 @@ enum OfflineKind: String, Codable, Equatable {
   case expire
 }
 
+/// What waits on the phone while the PC can't be reached, in the groups the PC-offline card
+/// names.
+struct HeldCommands: Equatable {
+  /// Notes and other saving commands: sent by themselves when the PC is back.
+  var kept = 0
+  /// Questions in their first minute, still being tried.
+  var trying = 0
+  /// Questions that waited a minute: each has a Send button in Recent.
+  var unsent = 0
+}
+
+/// What a command the PC didn't get means for the screen and the log. A PC that can't be
+/// reached is the offline state and a warning: nothing in the app went wrong, and App health
+/// counts errors. A PC that answered with an error is an error.
+struct HoldOutcome: Equatable {
+  /// The log level of the `command/queued` line.
+  var level: String
+  /// What the error card shows, or nil when there is no error to show.
+  var error: String?
+}
+
 /// The commands the PC hasn't answered yet: the ones waiting to be sent when it is back, the
 /// ones that went stale, and the ones on their way right now. `AppModel` asks it what to do and
 /// shows the result; the rules live here so they can be unit tested.
@@ -71,6 +92,27 @@ final class Outbox {
   /// Too old to be sent by themselves. Each one waits for a tap on Send.
   var stale: [PendingCommand] { all.filter { isStale($0) } }
 
+  /// Everything here, counted in the groups the PC-offline card names.
+  var held: HeldCommands {
+    var held = HeldCommands()
+    for command in all {
+      if isStale(command) {
+        held.unsent += 1
+      } else if command.offline == .expire {
+        held.trying += 1
+      } else {
+        held.kept += 1
+      }
+    }
+    return held
+  }
+
+  /// See `HoldOutcome`. `unreachable` is true when the PC could not be reached at all
+  /// (connection refused, or Tailscale's 502 for a PC on which Sidekick isn't running).
+  static func outcome(why: String, unreachable: Bool) -> HoldOutcome {
+    unreachable ? HoldOutcome(level: "warning", error: nil) : HoldOutcome(level: "error", error: why)
+  }
+
   // MARK: Rules
 
   /// How long ago the command was given, if its time can be read.
@@ -101,10 +143,16 @@ final class Outbox {
         unsent: true, speech: "Not sent: \(why)",
         display: "Tap Send to send it now.")
     }
+    // The card above Recent says why the PC can't be reached; the row says what becomes of
+    // this command (Round B: three cards once said the same thing).
     if command.offline == .expire {
-      return Row(unsent: false, speech: "PC not reachable. Trying for a minute.", display: why)
+      return Row(
+        unsent: false, speech: "PC not reachable. Trying for a minute.",
+        display: "Tried for a minute, then it waits for a tap on Send.")
     }
-    return Row(unsent: false, speech: "Saved on this phone. It is sent when your PC is back.", display: why)
+    return Row(
+      unsent: false, speech: "Saved on this phone. It is sent when your PC is back.",
+      display: "Sent by itself when the PC is back.")
   }
 
   /// What the phone says when a command couldn't be sent.

@@ -129,7 +129,9 @@ final class RoundA3Tests: XCTestCase {
     let receipt = command("receipt", "log this receipt", .keep)
 
     XCTAssertFalse(box.row(for: game, why: "PC not reachable.").unsent)
-    XCTAssertEqual(box.row(for: game, why: "PC not reachable.").display, "PC not reachable.")
+    // Round B: the row says what becomes of the command; the card above Recent says why.
+    XCTAssertEqual(box.row(for: game, why: "PC not reachable.").display, "Tried for a minute, then it waits for a tap on Send.")
+    XCTAssertEqual(box.row(for: receipt, why: "PC not reachable.").display, "Sent by itself when the PC is back.")
     XCTAssertTrue(box.row(for: receipt, why: "x").speech.hasPrefix("Saved on this phone"))
 
     clock.now = start.addingTimeInterval(90)
@@ -186,6 +188,8 @@ final class RoundA3Tests: XCTestCase {
       let text = BackendError.failed(code).localizedDescription
       XCTAssertTrue(text.hasPrefix("PC not reachable."), text)
       XCTAssertFalse(text.contains("had an error"), text)
+      // Round B: the code read like a fault on the card ("... (502)").
+      XCTAssertFalse(text.contains("\(code)"), text)
     }
     guard case .server(500) = BackendError.failed(500) else {
       return XCTFail("A 500 is still an error in the backend")

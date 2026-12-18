@@ -126,10 +126,11 @@ enum BackendError: LocalizedError {
   /// What a status code outside 200 to 499 means. 502, 503 and 504 come from the Tailscale
   /// proxy on the PC when `sidekick serve` isn't running behind it: the PC is not reachable,
   /// which is not an error in the backend. Shown as such since the phone test of Dec 17, when
-  /// a stopped PC read "The backend had an error (502)".
+  /// a stopped PC read "The backend had an error (502)". The code itself is not shown: the
+  /// three mean the same thing, and "(502)" on the card read like a fault (phone test of Dec 18).
   static func failed(_ code: Int) -> BackendError {
     switch code {
-    case 502, 503, 504: return .unreachable("Sidekick isn't running on it (\(code)).")
+    case 502, 503, 504: return .unreachable("Sidekick isn't running on it.")
     default: return .server(code)
     }
   }

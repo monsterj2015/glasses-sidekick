@@ -46,6 +46,42 @@ enum PocketRules {
   static func wasSuspended(gap: TimeInterval) -> Bool { gap > tick * 4 }
 }
 
+/// How fast the phone's battery goes in pocket mode: one reading every ten minutes on
+/// battery, measured from when pocket mode started or the charger was last unplugged.
+/// Pure, so it is unit tested.
+struct PocketDrainMeter {
+  struct Reading: Equatable {
+    var text: String
+    var from: Int
+    var to: Int
+  }
+
+  private var start: (level: Float, at: Date)?
+  private var logged = Date.distantPast
+
+  /// Starts the measurement again, from this level.
+  mutating func reset(level: Float, now: Date) {
+    start = (level, now)
+  }
+
+  /// A reading once ten minutes have passed on battery, otherwise nil. Charging starts the
+  /// measurement again.
+  mutating func take(level: Float, unplugged: Bool, now: Date) -> Reading? {
+    guard unplugged, let start, start.level >= 0 else {
+      reset(level: level, now: now)
+      return nil
+    }
+    let seconds = now.timeIntervalSince(start.at)
+    guard now.timeIntervalSince(logged) >= 600,
+      let rate = PocketRules.drainPerHour(from: start.level, to: level, seconds: seconds)
+    else { return nil }
+    logged = now
+    return Reading(
+      text: String(format: "%.1f%% an hour over %d min", rate, Int(seconds / 60)),
+      from: Int(start.level * 100), to: Int(level * 100))
+  }
+}
+
 /// How the phone's audio is set up. In pocket mode the route is the glasses over Bluetooth
 /// hands-free (HFP), and it is left alone once it is up so the microphone never drops out.
 /// https://wearables.developer.meta.com/docs/develop/dat/microphones-and-speakers

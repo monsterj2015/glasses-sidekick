@@ -11,7 +11,9 @@ struct HomeView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var state: SidekickState { model.state }
-  private var offline: Bool { model.backendOK == false || model.queued > 0 }
+  /// The PC can't be reached. Commands held because the PC answered with an error show the
+  /// error banner instead, not this card.
+  private var offline: Bool { model.backendOK == false || (model.queued > 0 && model.lastError == nil) }
 
   @State private var choosingSource = false
 
@@ -34,7 +36,7 @@ struct HomeView: View {
             if let tap = model.pendingTap { tapCard(tap) }
             lens
             stateLine
-            if offline { offlineBanner }
+            if offline { OfflineCard(held: model.held) { Task { await model.refresh() } } }
             if let error = model.lastError { errorBanner(error) }
             replies
             if model.flags.anyOn {
@@ -222,7 +224,7 @@ struct HomeView: View {
     case .thinking: return "Usually takes a few seconds."
     case .speaking: return "Tap the lens to stop."
     case .paused: return "The microphone is off until you resume."
-    case .offline: return "Commands are saved and sent later."
+    case .offline: return "Your PC can\u{2019}t be reached. The card below says what waits."
     case .error: return "Nothing was lost. See below, then try again."
     }
   }
@@ -289,20 +291,6 @@ struct HomeView: View {
         Button("Cancel", role: .cancel) { model.dismissTap() }
           .frame(minHeight: 44)
           .accessibilityIdentifier("cancel_tap")
-      }
-    }
-  }
-
-  private var offlineBanner: some View {
-    Banner(
-      symbol: "icloud.slash", tint: Theme.Palette.warn,
-      message: "Your PC isn\u{2019}t reachable. What you save is kept on this phone and sent when it is back.",
-      actionTitle: "Try now", action: { Task { await model.refresh() } }
-    ) {
-      if model.queued > 0 {
-        Text("\(model.queued) waiting to send")
-      } else {
-        Text("Offline")
       }
     }
   }
@@ -557,10 +545,8 @@ struct ReplyCard: View {
           Text(item.date, style: .time).font(.footnote).foregroundStyle(Theme.Palette.text3)
         }
         HStack(alignment: .top, spacing: 12) {
-          if !compact, let photo = item.photo, let image = UIImage(data: photo) {
-            Image(uiImage: image).resizable().scaledToFill()
-              .frame(width: 60, height: 76)
-              .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous))
+          if !compact, let photo = item.photo {
+            PhotoPreview(data: photo, width: 60, height: 76)
               .accessibilityLabel("Photo for this command")
               .accessibilityIdentifier("reply_photo")
           } else if !compact, let saved = item.photoID {

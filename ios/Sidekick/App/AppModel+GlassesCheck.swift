@@ -54,6 +54,12 @@ extension AppModel {
     _ = await checkWaits.speakerQuiet.wait(upTo: 20, for: "the glasses check's sentence to end")
   }
 
+  /// Cuts the sentence being said: Turn on or Skip was tapped while the question was still
+  /// being spoken. Stopping the speaker resolves `checkWaits.speakerQuiet`, so `checkSay` returns.
+  func checkStopSaying() {
+    speaker.stop()
+  }
+
   /// Waits until the controls for the switches that are on are connected, up to `seconds`.
   func checkWaitForControls(_ seconds: Double) async -> Bool {
     await armControls()

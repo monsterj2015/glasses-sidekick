@@ -461,6 +461,28 @@ final class AnalyzerSession {
     }
   }
 
+  /// Asks for final results for everything heard up to `seconds` on the analyzer's clock,
+  /// without stopping it. The talk button was let go: the final words come sooner this way
+  /// than by waiting for a pause in speech.
+  /// https://developer.apple.com/documentation/speech/speechanalyzer/finalize(through:)
+  func finalize(through seconds: Double) {
+    guard let analyzer, seconds.isFinite, seconds >= 0 else { return }
+    // The listener's clock is wall time since the session started; the analyzer's is audio
+    // time, which can lag behind it after a restart of the audio engine. A time ahead of the
+    // audio only means the final words come when the audio reaches it; the hold's wait is
+    // bounded either way.
+    let time = CMTime(seconds: seconds, preferredTimescale: 1000)
+    Task {
+      do {
+        try await analyzer.finalize(through: time)
+      } catch {
+        // The words then come at the recogniser's own pace; the hold's wait covers that.
+        let why = error.localizedDescription
+        await MainActor.run { Log.info("listen", "finalize_failed", why) }
+      }
+    }
+  }
+
   func stop() {
     input?.finish()
     input = nil
@@ -514,7 +536,9 @@ final class Listener {
   private(set) var heard = Heard()
   private let engine = AVAudioEngine()
   private let feed = AudioFeed()
-  private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
+  /// The older recogniser, made when it is first needed and let go of by `releaseSpare()`
+  /// while SpeechAnalyzer does the listening.
+  private var recognizer: SFSpeechRecognizer?
   private var task: SFSpeechRecognitionTask?
   private var analyzer: AnyObject?
   private var generation = 0
@@ -522,6 +546,8 @@ final class Listener {
   /// The analyzer's clock restarts with each session; this keeps the listener's clock going.
   private var offset: Double = 0
   private var heardAt = Date()
+  /// Resolved each time the words change, for the hold's wait after the talk button.
+  private let wordsChanged = Pending<Bool>()
   private var taskBegan = Date()
   private var woke = false
   private var open = false
@@ -631,9 +657,17 @@ final class Listener {
     }
   }
 
+  /// Lets go of the older recogniser while SpeechAnalyzer is listening (the app went to the
+  /// background, or iOS warned about memory). It is made again if the analyzer ends.
+  func releaseSpare() {
+    guard kind != .older else { return }
+    recognizer = nil
+  }
+
   private func startOlder() {
     guard running else { return }
-    guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
+    if self.recognizer == nil { self.recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) }
+    guard let recognizer = self.recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
       problem = "This phone cannot recognise speech on-device, so Sidekick will not listen."
       stop()
       return
@@ -760,23 +794,30 @@ final class Listener {
   }
 
   /// The talk button is let go: the words said while it was held, once the recogniser has
-  /// caught up. When words arrived and nothing new came in the last 0.3 s, it is done at once.
-  /// Otherwise it waits at least 0.4 s (the recogniser lags behind speech) and until the words
-  /// stand still for 0.3 s, at most 1.2 s. The three numbers are tuned from the PC.
+  /// caught up (`HoldCatchUp`: at least 0.4 s, until the words stand still for 0.3 s, at most
+  /// 1.2 s, all tuned from the PC). SpeechAnalyzer is asked for its final words up to now. The
+  /// wait ends with each change of the words, not by looking every 50 ms.
   func stopHold() async -> String {
     guard holding else { return "" }
     holding = false
     let released = Date()
-    let tune = TuningStore.current
-    let caughtUp = !(heard.command(open: true) ?? "").isEmpty && released.timeIntervalSince(heardAt) >= tune.hold_quiet_s
-    var last = heard.current
-    var still = 0.0
-    while !caughtUp {
-      let waited = Date().timeIntervalSince(released)
-      if waited >= tune.hold_max_s || (waited >= tune.hold_min_s && still >= tune.hold_quiet_s) { break }
-      try? await Task.sleep(nanoseconds: 50_000_000)
-      if heard.current == last { still += 0.05 } else { still = 0 }
-      last = heard.current
+    let rule = HoldCatchUp(TuningStore.current)
+    if #available(iOS 26.0, *), let session = analyzer as? AnalyzerSession { session.finalize(through: clock - offset) }
+    var updates = 0
+    while true {
+      let now = Date()
+      let elapsed = now.timeIntervalSince(released)
+      let still = HoldCatchUp.still(heardAt: heardAt, released: released, now: now)
+      guard let wait = rule.nextWait(elapsed: elapsed, still: still) else { break }
+      // The words standing still is the usual way out of this wait, so running out is not
+      // logged here; the whole catch-up is bounded by `rule.most`, logged below when reached.
+      if await wordsChanged.wait(upTo: wait, for: "the recogniser after the talk button", expected: true) != nil {
+        updates += 1
+      }
+    }
+    let waited = Date().timeIntervalSince(released)
+    if waited >= rule.most {
+      Log.info("talk", "catch_up_max", String(format: "%.1f s", waited), ["updates": "\(updates)"])
     }
     onLive?("")
     let words = heard.command(open: true) ?? ""
@@ -844,6 +885,7 @@ final class Listener {
     heard.take(text, start: start, end: end, final: final, at: Date())
     guard heard.current != before else { return }
     heardAt = Date()
+    wordsChanged.resolve(true)
     // While a command is being said, its words go to the lens as they come.
     if woke || open || holding, let live = heard.command(open: open || holding), !muted {
       onLive?(live)

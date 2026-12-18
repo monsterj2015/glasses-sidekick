@@ -2,6 +2,9 @@
 
 ## Current state (2026-12-18)
 
+- Round B, part 1 (the fixes from the Round A.3 phone test) is built: see "Round B, part 1" at the top of Done and "Round B, part 1: phone test" under Next. Build: see the entry under Done once CI is green. Part 2 (Brain 2.0) follows in the order Collan gave: offline brain, morning brief, deep tier and the commitment catcher first.
+- **Round A.3 phone test, build 50339336003, 2026-12-18: all 5 steps passed** (talking and the offline queue with Send, pocket mode locked, camera on, the glasses check, App health). Found on the way, fixed in Round B part 1: the PC-off screen was red and said the same thing three times; a Skip during the spoken question only counted when the sentence ended; App health counted expected events as errors; the first "what's two plus two" was heard as "What's 2".
+- **MetricKit reports do arrive on a sideloaded build.** The first one (report a9875ab9bb6d4ed0, the day to Dec 17, build 65, iOS 26.7.3) reached the PC log as `health/exits`: 2 normal exits and 2 background exits for memory pressure. Pocket mode had logged a 475-second suspension at 05:25 UTC on Dec 18. Round A.3's open question ("whether a sideloaded build receives these reports at all") is answered.
 - Round A.3 (keep it solid: stale queued commands, App health, the contract check, the flaky tests and the new working rules) is built: see "Round A.3" at the top of Done and "Round A.3: phone test" under Next. Backend: 484 tests. Build: CI run 50339336003, green (276 unit tests and 18 simulator UI tests in the two UI groups plus the pause and background tests; the run's Summary lists no failure and no test that needed a second try). The fourth 5x run, 50326203249, was green in every group: 20, 70 and 1,370 of 1,370 test runs, no retry. The first build of the round, 50290646002, was green the same way in 19 minutes. GitHub Pages is on.
 - Round A.2 (faster builds, numbers tuned from the PC, the Meta Developer Center setup, the Hey Meta step, mock buttons on the check's cards, and the head-gestures switch) is built: see "Round A.2" at the top of Done and "Round A.2: phone test" under Next. Backend: 466 tests. Build: CI run 50255120732, green (213 unit tests and 25 simulator UI tests; no test needed a second try, and one group was run again after GitHub cancelled it before it started); the times are under "Faster builds".
 - Round A.1 (fixes from the phone test of build 50197085784) is built: see "Round A.1" at the top of Done and "Round A.1: phone test" under Next. Build: CI run 50212623605, green (192 unit tests, 25 simulator UI tests). Real-model spend: about 0.3 cents (`eval router` 22 of 22, `eval latency` twice). Backend: 445 tests.
@@ -138,6 +141,26 @@ Decided on 2026-12-15 (these were the open questions):
 - **Price checks at 1 to 3 cents: fine.**
 
 ## Done
+
+### Round B, part 1: fixes from the Round A.3 phone test (2026-12-18)
+
+Each fix has a unit test that fails without it (`RoundBTests.swift`).
+
+1. **PC off is a calm state, not an error.** The lens goes amber and says "PC offline" (its own colour and symbol, apart from Paused). One card (`OfflineCard`) says what waits: "N notes wait here until the PC is back", "N questions are being tried for a minute", "N questions weren't sent. Tap Send on each once the PC is back", or, before anything is held, the rules. The red "Something went wrong" is gone for an unreachable PC: `hold` sets the error only when the PC itself answered with an error (`HoldOutcome`). The Recent row no longer repeats the card ("Sent by itself when the PC is back." / "Tried for a minute, then it waits for a tap on Send."), and the "(502)" is gone from the text. The UI test waits for the card's sentence and the lens word.
+2. **Skip or Turn on takes effect at once.** `GlassesCheck.askOffer` stops the speaker on a tap, which ends `checkSay`, so the step moves on; before, the check awaited the end of the sentence after the tap.
+3. **App health counts the app's own errors.** New log level `warning` (`Log.warn`, amber in the app's log screen): an unreachable PC queueing a command, the check's microphone-route and speaker steps (which mock glasses can never pass) and the summary when only those failed (`CheckSummary.level`), and `pocket/was_suspended` (iOS's doing). App health counts `error` lines only. The contract fixture `logs_upload.json` carries a warning line.
+4. **Memory in the background.** What the app held: the photo bytes of every Recent reply for ever (a glasses photo is about a megabyte each, and the newest card decoded the whole picture on every redraw), the saved-photo thumbnails (up to 120), the phone camera's last frame after the camera stopped, a second speech recogniser and audio engine for the talk button, and the listener's older recogniser while SpeechAnalyzer listened. Now `MemoryTrim` drops the photo bytes of every reply but the newest and the ones still on their way, the thumbnails and the frame, and the spare recognisers, when the app leaves the screen and when iOS warns about memory (`app/memory_warning`, a warning line). Recent's photo is decoded small (`PhotoPreview`). The app's footprint (what iOS holds against its limit) is logged in MB on `app/background` (with the footprint before the trim and the photos dropped), `app/foreground`, the 30-second `app/background_alive` line and the ten-minute `pocket/battery` line, and MetricKit's daily memory numbers reach the PC as `health/memory` (peak, average while suspended). Not proven until the next MetricKit report: whether the background exits stop.
+5. **The hold's catch-up wait cut the end of speech.** Confirmed from the log: the first hold of the phone test let go at 2,156 ms had heard 8 characters ("What's 2"). The old rule returned at once when the words had stood still for 0.3 s before the release, and the recogniser's lagging "plus two" came after. `HoldCatchUp` (pure, unit tested) waits from the release: at least `hold_min_s` (0.4 s), until the words stand still for `hold_quiet_s` (0.3 s), at most `hold_max_s` (1.2 s), all tuned from the PC; SpeechAnalyzer is asked to finalize up to the release (`finalize(through:)`); and the wait ends on each change of the words (a `Pending`), not by looking every 50 ms. If the phone test still shows a short first result, raise `hold_min_s` from the PC. The talk button's own recogniser waits for its final words the same way instead of polling.
+- **Leave it better.** Out of `AppModel.swift`: the hold's rules (`Outbox.held`, `Outbox.outcome`), the card's words (`OfflineWords`), the memory work (`MemoryTrim`, `MemoryUse`, `AppModel+Memory.swift`), the battery drain reading (`PocketDrainMeter`), the mock glasses' test server (`UITestMode.startMockGlasses`) and the identity line (`SigningInfo.logIdentity`). The background's wait for the command in hand, which looked every half second, now waits for the event.
+
+#### The three counts
+
+| Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |
+|---|---|---|---|
+| A.3 | 2,238 | 33 | 107 |
+| B, part 1 | 2,231 | 30 | 104 |
+
+`Task.sleep` is down by three: the hold's 50-ms poll, the talk button's 50-ms poll and the background's half-second poll now wait for the event. `try?` is down by three with them. Counted with `grep -c` over `ios/Sidekick`.
 
 ### Round A.3: keep it solid (2026-12-18)
 
@@ -630,6 +653,16 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 5. App work that needs no glasses and is not built yet: the hand skeleton in Try it, the photo next to "where are my keys?", sending a barcode with a price check, and the listening pipeline. I held these back because none can be tried without the phone, and the listening design should be checked on the device first.
 6. On approval: Phase 3, real glasses.
 
+## Round B, part 1: phone test (no glasses needed, about 10 minutes)
+
+Build: the first green CI run of Round B part 1 (`gh run download <run> --name Sidekick-unsigned-ipa --dir builds`). Restart `sidekick serve` on the PC first.
+
+1. **PC off.** Stop `sidekick serve`. Say "remember the spare key is in the blue bowl": the phone says "Saved. I'll send it when the PC is back.", the lens goes amber with "PC offline" (not red), and there is one card under the lens: "1 note waits here until the PC is back." No "Something went wrong", no "(502)" anywhere. Ask "what's two plus two": the card adds "1 question is being tried for a minute", and after a minute "1 question wasn't sent. Tap Send on it once the PC is back." Start `sidekick serve`: the note goes by itself, the card disappears, the lens is calm again.
+2. **Skip at once.** Status > Run the glasses check. At "Turn on glasses buttons?" tap **Skip** while the question is still being spoken: the sentence stops mid-word and the next step starts at once.
+3. **App health.** At the bottom of Status: "App health: 0 crashes, 0 hangs, 0 errors in the last 24 hours" after steps 1 and 2 (the queued note, the microphone and speaker steps and the check summary are warnings now). On the PC, `sidekick logs` shows them with `WARNING`.
+4. **Memory.** Lock the phone for a minute, unlock it. On the PC, `sidekick logs` shows `app/background` with `footprint_mb`, `before_mb` and `photos_dropped`, and `app/foreground` with the footprint after. Note both footprints here for the next MetricKit report.
+5. **Talking.** Hold the talk button and say "what's two plus two" at an ordinary pace, letting go right after the last word. The transcript on the card reads the whole question and the answer is four. Try it three times. If one still comes short, say so: `hold_min_s` can be raised from the PC.
+
 ## Round A.3: phone test (no glasses needed, about 10 minutes)
 
 Build: CI run 50339336003 (`gh run download 50339336003 --name Sidekick-unsigned-ipa --dir builds`). Restart `sidekick serve` on the PC first (the backend changed).
@@ -861,12 +894,12 @@ Step 5 needs the verified developer account from the checklist below. Steps 1 to
 
 Site: https://wearables.developer.meta.com
 
-- [ ] Sign in and verify the developer account with identity verification (Team > Verification). Required for Developer Mode since Dec 9, 2026.
-- [ ] Designate a test account. Also required for Developer Mode.
+- [x] Sign in and verify the developer account with identity verification (Team > Verification). Required for Developer Mode since Dec 9, 2026. (Done by Collan, 2026-12-18: a version is active on Beta, which needs the verified organization.)
+- [x] Designate a test account. Also required for Developer Mode. (Done by Collan, 2026-12-18: an active Beta tester; which account is in PRIVATE.md.)
 - [ ] Meta AI app: update it to **V302 or newer** and the glasses firmware to **V130 or newer** (the minimums for DAT 1.2.0 on the Version Dependencies page). After a firmware update, restart the glasses: photo capture can fail until then (known issue).
 - [ ] Meta AI app: Settings > App Info > tap the App version number five times > turn on Developer Mode.
-- [ ] Create a project for Sidekick.
-- [ ] **Round A.2:** Configuration > iOS app details. Enter:
+- [x] Create a project for Sidekick. (Done by Collan, 2026-12-18.)
+- [x] **Round A.2:** Configuration > iOS app details (done by Collan, 2026-12-18; the saved bundle ID and Team ID are in PRIVATE.md, never in this file). Enter:
   - the **bundle ID** and **Team ID** exactly as Status shows them on the signature card;
   - **Universal link**: `https://monsterj2015.github.io/glasses-sidekick/meta/` (needs GitHub Pages on).
 
@@ -875,8 +908,8 @@ Site: https://wearables.developer.meta.com
 - [x] Configuration > Capabilities > **Show experimental capabilities**: Voice Invocation, Inputs and **Motion** are on (done by Collan, 2026-12-17). Leave Audio Streaming off.
 - [ ] Speech and Camera Capture: only if those features are tried.
 - [ ] Only if you try `Sidekick-entitled.ipa` with a paid team: turn on **Wi-Fi Aware** too (DAT 1.2.0, iOS 26.5 or later, development and beta only).
-- [ ] Distribute > Versions: create a **new version** after the iOS details are saved, and wait until its Build says **Ready** (10 to 30 minutes). A saved change does not update existing versions.
-- [ ] Distribute > Release channels > Beta: assign that version and invite your own Meta account as a tester. Needs the organization verified.
+- [x] Distribute > Versions: create a **new version** after the iOS details are saved, and wait until its Build says **Ready** (10 to 30 minutes). A saved change does not update existing versions. (Done by Collan, 2026-12-18: version 1.0.0 is Ready.)
+- [x] Distribute > Release channels > Beta: assign that version and invite your own Meta account as a tester. Needs the organization verified. (Done by Collan, 2026-12-18: 1.0.0 is active on Beta with an active tester.)
 - [ ] Only if the release-channel variant is needed: store `META_APP_ID`, `CLIENT_TOKEN` and `APPLE_TEAM_ID` as Actions secrets (`docs/SIDELOAD.md` step 5).
 
 The last five items are not needed until Phase 3/4. The exact labels come from Meta's docs and may differ slightly on the site.
@@ -937,6 +970,16 @@ From the outside review, in my words, for you to pick from. Two are built (`spen
 
 ## Decisions
 
+- 2026-12-18, Round B. Approved by Collan: the plan for part 1 (the five fixes) and part 2 (Brain 2.0), with my four defaults, and two changes: the deep tier says "Thinking hard, this takes a bit" right away and shows the answer's cost on its card; part 2 is built in the order offline brain, morning brief, deep tier, commitment catcher, then the rest. The defaults: part 2 starts as soon as part 1's build is green, without waiting for its phone test; the Brain MCP server is stdio-only with its token required in its environment; the deep tier's own daily cap is $0.75 and "think hard" is the only voice phrase that reaches it; `pocket/was_suspended` is a warning.
+- 2026-12-18, Round B, part 1. Mine:
+  - The HTTP code is dropped from the "PC not reachable" text; the log line keeps the event, and the code was never useful on the card.
+  - The PC-offline card shows when the PC can't be reached, or when commands wait and there is no error; a PC that answered with an error keeps the red banner and no card.
+  - "Save that" with the PC off stays an error (`save_that_unsent`): it is the one loss the wearer can't get back, and worth counting.
+  - The Recent row of a held command says what becomes of it, not why; the card says why.
+  - `hold`, `showHeld` and `countHeld` stay in `AppModel.swift` (they touch the queue, Recent, the speaker and the error at once); their rules are in `Outbox` and `OfflineWords`.
+  - `history` lost its `private(set)` so the trim in `AppModel+Memory.swift` can assign it; views still only read it.
+  - The background's wait for the command in hand is tied to the stay it belongs to (`BackgroundTime.begin()` returns a run number): going back on screen and away again does not let the older wait end the newer time.
+  - Memory: the trim runs on leaving the screen and on iOS's warning, not on a timer; the listener and the glasses session are never trimmed (pocket mode needs them). The catch-up wait's three numbers are the existing `hold_*` tuning, so a change needs no build.
 - 2026-12-18, Round A.3, at the end. Collan: stop chasing the XCTest idle stall this round (it is XCTest's own idle notification, the phone is not affected); it is logged under Known issues with what the probe showed, the single rerun stays as the safety net, the idle probe stays on, and there are no more 5x runs this round.
 - 2026-12-18, Round A.3. Approved by Collan: the plan, with a command that expires still shown in Recent as "not sent", with a Send button; and my three defaults:
   - A command the phone can't sort counts as needing a live answer. Changed the same day by Collan: a command with a photo is always kept, whatever it says.

@@ -1,3 +1,4 @@
+import MWDATMockDevice
 import UIKit
 
 /// What the app does differently in the UI tests (`--ui-testing`), all in one place. Nothing
@@ -5,6 +6,19 @@ import UIKit
 enum UITestMode {
   /// True in the UI tests, once `prepare` ran.
   @MainActor private(set) static var active = false
+
+  /// The UI tests drive a simulated device from the test process over a loopback test server.
+  /// https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios
+  @MainActor static func startMockGlasses(portFile: String?) {
+    MockDeviceKit.shared.enable()
+    Task {
+      do {
+        _ = try await MockDeviceKit.shared.startTestServer(portFilePath: portFile)
+      } catch {
+        Log.error("mock", "test_server_failed", "\(error)")
+      }
+    }
+  }
 
   @MainActor static func prepare() {
     active = true

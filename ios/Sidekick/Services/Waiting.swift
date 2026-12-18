@@ -2,7 +2,8 @@ import Foundation
 
 /// One answer that code waits for, in place of looking again every fraction of a second.
 /// `wait` returns the answer when `resolve` is called, or nil when the time limit runs out
-/// (which is logged) or the waiting task is cancelled. One waiter at a time.
+/// (which is logged, unless running out is `expected`: the words standing still after the talk
+/// button is let go) or the waiting task is cancelled. One waiter at a time.
 @MainActor
 final class Pending<Value: Sendable> {
   private var waiter: CheckedContinuation<Value?, Never>?
@@ -10,7 +11,7 @@ final class Pending<Value: Sendable> {
 
   var isWaiting: Bool { waiter != nil }
 
-  func wait(upTo seconds: TimeInterval, for what: String) async -> Value? {
+  func wait(upTo seconds: TimeInterval, for what: String, expected: Bool = false) async -> Value? {
     finish(nil)
     return await withTaskCancellationHandler {
       await withCheckedContinuation { (continuation: CheckedContinuation<Value?, Never>) in
@@ -23,7 +24,7 @@ final class Pending<Value: Sendable> {
           // The time limit itself. Cancelled, and so cut short, when the answer comes first.
           try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
           guard !Task.isCancelled else { return }
-          Log.info("wait", "timed_out", what, ["seconds": String(format: "%.0f", seconds)])
+          if !expected { Log.info("wait", "timed_out", what, ["seconds": String(format: "%.0f", seconds)]) }
           self?.finish(nil)
         }
       }

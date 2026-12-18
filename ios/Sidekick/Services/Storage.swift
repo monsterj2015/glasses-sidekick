@@ -162,6 +162,17 @@ enum SigningInfo {
     return parts.url
   }
 
+  /// One log line at launch with what the Developer Center needs, as the phone really has it:
+  /// Sideloadly can change the bundle ID when it signs, and the Team ID is the signing account's.
+  @MainActor static func logIdentity() {
+    Log.info(
+      "app", "identity", bundleID,
+      [
+        "bundle_id": bundleID, "team_id": teamID() ?? "none", "built_team_id": builtTeamID, "app_link": appLink,
+        "variant": isReleaseVariant ? "release" : "developer_mode",
+      ])
+  }
+
   /// Whether this is the release-channel variant (a Meta App ID is compiled in).
   static var isReleaseVariant: Bool {
     let mwdat = Bundle.main.object(forInfoDictionaryKey: "MWDAT") as? [String: Any]

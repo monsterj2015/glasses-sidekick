@@ -64,6 +64,8 @@ final class PhoneFrameFeed: NSObject, AVCaptureVideoDataOutputSampleBufferDelega
   func stop() {
     lock.lock()
     watcher = nil
+    // The last frame is let go of too: it was held until the next start (Round B, memory).
+    latest = nil
     lock.unlock()
     queue.async { [self] in
       if session.isRunning { session.stopRunning() }

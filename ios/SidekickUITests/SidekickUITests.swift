@@ -362,7 +362,12 @@ final class SidekickUITests: XCTestCase {
     // Nothing listens on this port.
     await launch(source: "testImage", backend: "http://localhost:9")
     send()
-    XCTAssertTrue(text("1 waiting to send").waitForExistence(timeout: 60), "The command should be queued")
+    // One calm card (Round B): no rules have come from the PC, so the command is kept.
+    XCTAssertTrue(text("1 note waits here until the PC is back.").waitForExistence(timeout: 60), "The command should be queued")
+    XCTAssertFalse(app.staticTexts["last_error"].exists, "An unreachable PC is not an error")
+    // The lens word, once "Saved. I'll send it when the PC is back." has been said.
+    let calm = NSPredicate(format: "label == %@", "PC offline")
+    await fulfillment(of: [expectation(for: calm, evaluatedWith: app.staticTexts["state_word"])], timeout: 30)
   }
 
   func testStatusScreenShowsBackendAndBuild() async throws {

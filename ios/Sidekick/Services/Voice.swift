@@ -443,12 +443,24 @@ final class PushToTalk: ObservableObject {
     }
   }
 
-  private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US"))
-  private let engine = AVAudioEngine()
+  /// Made when the button is first held and let go of by `release()`: this is the fallback
+  /// for when the listener (which has its own recogniser) is not running.
+  private var recognizer: SFSpeechRecognizer?
+  private var engine: AVAudioEngine?
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private var task: SFSpeechRecognitionTask?
   private var latest = ""
-  private var settled = false
+  private var isSettled = false
+  /// Resolved when the recogniser gives its final words (or an error).
+  private let settled = Pending<Bool>()
+
+  /// Lets go of the recogniser and the audio engine while the button is not held: the app
+  /// is in the background, or iOS warned about memory. They are made again on the next hold.
+  func release() {
+    guard !isListening else { return }
+    engine = nil
+    recognizer = nil
+  }
 
   func start() async throws {
     guard !isListening else { return }
@@ -458,9 +470,12 @@ final class PushToTalk: ObservableObject {
     guard speechOK else { throw TalkError.notAllowed("Speech recognition") }
     guard await AVAudioApplication.requestRecordPermission() else { throw TalkError.notAllowed("Microphone") }
     // On-device only: if the phone can't do that, refuse instead of sending audio to a server.
-    guard let recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
+    if self.recognizer == nil { self.recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-US")) }
+    guard let recognizer = self.recognizer, recognizer.isAvailable, recognizer.supportsOnDeviceRecognition else {
       throw TalkError.unavailable
     }
+    if self.engine == nil { self.engine = AVAudioEngine() }
+    guard let engine = self.engine else { throw TalkError.unavailable }
 
     try AudioRoute.apply(mode: .measurement)
 
@@ -470,7 +485,7 @@ final class PushToTalk: ObservableObject {
     self.request = request
     latest = ""
     partial = ""
-    settled = false
+    isSettled = false
 
     let input = engine.inputNode
     input.removeTap(onBus: 0)
@@ -488,7 +503,10 @@ final class PushToTalk: ObservableObject {
           self?.latest = text
           self?.partial = text
         }
-        if last { self?.settled = true }
+        if last {
+          self?.isSettled = true
+          self?.settled.resolve(true)
+        }
       }
     }
     isListening = true
@@ -497,16 +515,12 @@ final class PushToTalk: ObservableObject {
   /// Stops listening and returns what was heard.
   func stop() async -> String {
     guard isListening else { return "" }
-    engine.stop()
-    engine.inputNode.removeTap(onBus: 0)
+    engine?.stop()
+    engine?.inputNode.removeTap(onBus: 0)
     request?.endAudio()
-    // Wait for the recognizer to settle on its final words: usually a fraction of a second,
-    // and never more than 0.7 s.
-    var waited = 0
-    while !settled, waited < 700 {
-      try? await Task.sleep(nanoseconds: 50_000_000)
-      waited += 50
-    }
+    // The recogniser's final words: usually a fraction of a second after the audio ends, and
+    // waited for up to 0.7 s (logged when that runs out).
+    if !isSettled { _ = await settled.wait(upTo: 0.7, for: "the talk button's recogniser to settle") }
     task?.cancel()
     task = nil
     request = nil

@@ -64,6 +64,10 @@ final class ThumbCache {
     gone.insert(id)
   }
 
+  /// Drops every thumbnail (the app left the screen, or iOS warned about memory). Which
+  /// photos are gone is kept, so no row asks the PC again for one.
+  func clear() { cache.removeAllObjects() }
+
   /// Decodes straight to a small bitmap instead of holding the full photo in memory.
   nonisolated static func downsample(_ data: Data, side: CGFloat) -> UIImage? {
     let options: [CFString: Any] = [
@@ -75,6 +79,32 @@ final class ThumbCache {
       let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     else { return nil }
     return UIImage(cgImage: image)
+  }
+}
+
+/// A photo the phone holds as JPEG bytes, drawn small: decoded to about the size it is shown
+/// at, not the whole picture (a 2,400-pixel photo decodes to about 17 MB, and the newest
+/// reply card used to decode it on every redraw).
+struct PhotoPreview: View {
+  let data: Data
+  let width: CGFloat
+  let height: CGFloat
+  @State private var image: UIImage?
+
+  var body: some View {
+    ZStack {
+      RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous).fill(Theme.Palette.raised)
+      if let image {
+        Image(uiImage: image).resizable().scaledToFill()
+      }
+    }
+    .frame(width: width, height: height)
+    .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.xs, style: .continuous))
+    .task(id: data) {
+      let side = max(width, height) * 3
+      let bytes = data
+      image = await Task.detached { ThumbCache.downsample(bytes, side: side) }.value
+    }
   }
 }
 

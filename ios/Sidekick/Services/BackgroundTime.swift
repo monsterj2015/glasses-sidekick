@@ -25,13 +25,26 @@ enum BackgroundTime {
   /// How long to wait for a command in flight. iOS allows about 30 seconds in all.
   static let budget: TimeInterval = 25
   private static var task: UIBackgroundTaskIdentifier = .invalid
+  /// Counts the times the app left the screen, so the wait of an older stay in the background
+  /// does not end the time of a newer one (back on screen and away again meanwhile).
+  private(set) static var run = 0
 
-  static func begin() {
+  /// Returns this stay's number, for `end(run:)`.
+  @discardableResult
+  static func begin() -> Int {
     end()
+    run += 1
     task = UIApplication.shared.beginBackgroundTask(withName: "sidekick.finish") {
       // Out of time: iOS ends the app if the task is still open when this returns.
       Task { @MainActor in BackgroundTime.end() }
     }
+    return run
+  }
+
+  /// Ends the time of stay `run` only; an older stay's wait does nothing.
+  static func end(run: Int) {
+    guard run == self.run else { return }
+    end()
   }
 
   static func end() {

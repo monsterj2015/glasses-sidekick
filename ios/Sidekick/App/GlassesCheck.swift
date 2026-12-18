@@ -82,6 +82,24 @@ enum CheckSummary {
     return base + " \(first.title) failed: \(first.detail)"
   }
 
+  /// Steps whose failure is about the setup, not the app: the phone is not using the glasses'
+  /// microphone or speaker, which mock glasses never offer. Logged as warnings, so App health
+  /// counts the app's own errors only.
+  static let setupSteps: Set<String> = ["mic_route", "speaker"]
+
+  /// The log level of a step's line: "info" unless it failed; "warning" for a setup step.
+  static func level(of step: CheckStep) -> String {
+    guard step.result == .fail else { return "info" }
+    return setupSteps.contains(step.id) ? "warning" : "error"
+  }
+
+  /// The log level of the summary line: "error" only when a step that is not about the setup failed.
+  static func level(_ steps: [CheckStep]) -> String {
+    let levels = steps.map { level(of: $0) }
+    if levels.contains("error") { return "error" }
+    return levels.contains("warning") ? "warning" : "info"
+  }
+
   /// "4.2" seconds, as the log line carries it.
   static func seconds(_ value: Double) -> String { String(format: "%.1f", value) }
 
@@ -165,16 +183,30 @@ final class GlassesCheck: ObservableObject {
     answer.resolve(yes)
   }
 
+  /// Asks the question and waits for the answer. The sentence is spoken meanwhile; a tap ends
+  /// it, so the step moves on at once (in the phone test of Dec 18 a tap took effect only when
+  /// the sentence ended). Nil when nobody answered in `seconds`.
+  static func askOffer(
+    say: @escaping @MainActor () async -> Void, stopSaying: @escaping @MainActor () -> Void, answer: Pending<Bool>,
+    seconds: TimeInterval, what: String
+  ) async -> Bool? {
+    async let said: Void = say()
+    let tapped = await answer.wait(upTo: seconds, for: what)
+    if tapped != nil { stopSaying() }
+    await said
+    return tapped
+  }
+
   /// True when the switch is on, or was turned on for this run after asking.
   private func ensure(_ wanted: SwitchOffer, _ model: AppModel) async -> Bool {
     if isOn(wanted, model) { return true }
     guard !declined.contains(wanted.key), !Task.isCancelled else { return false }
     offer = wanted
     Log.info("glasses_check", "offer", wanted.name, ["run": run])
-    // Spoken without waiting for the end of the sentence: a tap during it counts.
-    async let said: Void = model.checkSay(wanted.question + " Tap Turn on or Skip.")
-    let tapped = await answer.wait(upTo: offerSeconds, for: "glasses check offer: \(wanted.name)")
-    await said
+    let question = wanted.question + " Tap Turn on or Skip."
+    let tapped = await Self.askOffer(
+      say: { await model.checkSay(question) }, stopSaying: { model.checkStopSaying() }, answer: answer,
+      seconds: offerSeconds, what: "glasses check offer: \(wanted.name)")
     let yes = tapped == true && !Task.isCancelled
     offer = nil
     guard yes else {
@@ -249,13 +281,9 @@ final class GlassesCheck: ObservableObject {
     }
     sendFacts(model)
     summary = CheckSummary.line(steps)
-    let level = steps.contains { $0.result == .fail }
-    let data = ["result": level ? "fail" : "pass", "run": run]
-    if level {
-      Log.error("glasses_check", "summary", summary, data)
-    } else {
-      Log.info("glasses_check", "summary", summary, data)
-    }
+    let failed = steps.contains { $0.result == .fail }
+    let data = ["result": failed ? "fail" : "pass", "run": run]
+    RemoteLogger.shared.log(CheckSummary.level(steps), "glasses_check", "summary", summary, data)
     await model.checkSay(CheckSummary.spoken(steps))
     await RemoteLogger.shared.flush()
   }
@@ -272,11 +300,7 @@ final class GlassesCheck: ObservableObject {
 
   private func report(_ step: CheckStep) {
     let data = ["result": step.result.rawValue, "run": run, "seconds": CheckSummary.seconds(step.seconds)]
-    if step.result == .fail {
-      Log.error("glasses_check", step.id, step.detail, data)
-    } else {
-      Log.info("glasses_check", step.id, step.detail, data)
-    }
+    RemoteLogger.shared.log(CheckSummary.level(of: step), "glasses_check", step.id, step.detail, data)
   }
 
   /// What DAT tells about the glasses. DAT does not give the firmware or Meta AI app version

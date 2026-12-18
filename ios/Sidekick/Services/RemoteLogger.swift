@@ -159,6 +159,13 @@ enum Log {
     RemoteLogger.shared.log("info", source, event, message, data)
   }
 
+  /// Something expected that is still worth a look on the PC: the PC itself not reachable, a
+  /// check step that only mock glasses can fail, iOS suspending the app. Not counted by App
+  /// health, which counts errors (Round B: the count had stood for expected events).
+  static func warn(_ source: String, _ event: String, _ message: String = "", _ data: [String: String] = [:]) {
+    RemoteLogger.shared.log("warning", source, event, message, data)
+  }
+
   static func error(_ source: String, _ event: String, _ message: String = "", _ data: [String: String] = [:]) {
     RemoteLogger.shared.log("error", source, event, message, data)
   }

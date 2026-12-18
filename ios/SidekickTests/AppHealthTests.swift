@@ -491,6 +491,9 @@ final class AppHealthTests: XCTestCase {
     logger.log("info", "app", "launch")
     // Health's own trouble is not an error of the app.
     logger.log("error", "health", "save_failed")
+    // Expected events are warnings (Round B): the PC off, a mock-only check step, a suspension.
+    logger.log("warning", "command", "queued", "PC not reachable.")
+    logger.log("warning", "pocket", "was_suspended", "40 s")
     XCTAssertEqual(health.errors, 2)
     XCTAssertEqual(health.counts(now: fixture.now).line, "0 crashes, 0 hangs, 2 errors in the last 24 hours")
   }
