@@ -125,7 +125,17 @@ MODE_COMMANDS: dict[str, tuple[str, bool]] = {
     "games": ("let's play trivia", False),
 }
 # Handled by a built-in above, or pointless as a gesture.
-HIDDEN_MODES = {"note", "forget", "rules", "spend", "translate", "deep", "promise", "trigger"}
+HIDDEN_MODES = {
+    "note",
+    "forget",
+    "rules",
+    "spend",
+    "translate",
+    "deep",
+    "promise",
+    "trigger",
+    "review",
+}
 # Actions that no longer exist. A saved mapping that still uses one keeps everything else.
 REMOVED_ACTIONS = {"gesture_window"}
 

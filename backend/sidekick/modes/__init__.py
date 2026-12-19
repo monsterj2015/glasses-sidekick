@@ -22,6 +22,7 @@ from .pet import PetMode
 from .plant import PlantMode
 from .promise import PromiseMode
 from .receipt import ReceiptMode
+from .review import ReviewMode
 from .rules import RulesMode
 from .spend import SpendMode
 from .translate import TranslateMode
@@ -53,6 +54,10 @@ MODES: dict[str, Mode] = {
         FindMode(),
         # "I sent Priya the report": after every saving mode, so a tie goes to them.
         PromiseMode(),
+        # "Keep this", "got it", "review me" (spaced review): whole commands only, and after
+        # every mode that was here first, so a phrase any of them claims is still theirs
+        # ("keep that" saves a note, "quiz me" starts a game).
+        ReviewMode(),
         # After every narrower mode, so "what did I spend today" and "price check this" stay
         # where they were; before ask, so a question about today is not answered from memory.
         LiveMode(),
@@ -61,7 +66,13 @@ MODES: dict[str, Mode] = {
 }
 
 # Modes that are off until their setting is switched on.
-FLAGGED = {"translate": "translator", "deep": "deep", "promise": "promises", "trigger": "triggers"}
+FLAGGED = {
+    "translate": "translator",
+    "deep": "deep",
+    "promise": "promises",
+    "trigger": "triggers",
+    "review": "review",
+}
 
 
 def active(settings) -> dict[str, Mode]:

@@ -23,6 +23,8 @@ KEEP = {
     "promise",
     # "Next time I'm at Costco, remind me ...": a reminder too.
     "trigger",
+    # "Keep this" marks a note for spaced review: it waits like any other save.
+    "review",
 }
 
 

@@ -57,4 +57,5 @@ def test_status_says_which_optional_features_are_on(deps):
         "stories": False,
         "triggers": False,
         "mcp": False,
+        "review": False,
     }

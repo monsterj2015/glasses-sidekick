@@ -8,6 +8,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from . import review
 from .config import Settings
 from .db import now_iso, transaction
 
@@ -53,6 +54,9 @@ def delete_capture(conn: sqlite3.Connection, settings: Settings, capture_id: str
 
 def _delete_rows(conn: sqlite3.Connection, capture_id: str) -> None:
     one = (capture_id,)
+    # Spaced review: its quiz goes, and so does any reply that quoted the quiz.
+    for quoting in review.forgetting(conn, capture_id):
+        _delete_rows(conn, quoting)
     conn.execute(
         "DELETE FROM receipt_items WHERE receipt_id IN"
         " (SELECT id FROM receipts WHERE capture_id = ?)",
@@ -201,6 +205,7 @@ def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
         "pet_logs",
         "pets",
         "reminders",
+        "reviews",
         "shopping_list",
         "game_state",
         "logs",

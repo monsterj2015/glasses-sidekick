@@ -285,6 +285,48 @@ def run_promise_eval(claude: Claude) -> tuple[dict[str, bool], list[str], list[s
     return planted, decoys, found, cost
 
 
+# --- spaced review ------------------------------------------------------------------------------
+
+# Three saved notes, each with one fact worth keeping, and a word its answer must hold. Text
+# only, on the fast model: well under a cent for the lot.
+REVIEW_NOTES = [
+    ("The wifi password at the cabin is trout42.", ("trout42", "trout 42")),
+    (
+        "[12:03:41] Speaker 1: So the dentist moved my cleaning to Thursday at four.\n"
+        "[12:03:50] Speaker 2: OK, I'll put it on the calendar.",
+        ("thursday",),
+    ),
+    ("Priya's flight lands at gate B12, and she likes oat milk in her coffee.", ("b12", "oat")),
+]
+
+
+def run_review_eval(claude: Claude) -> tuple[list[tuple[str, str, bool]], float]:
+    """Turn the three notes into quizzes with the real fast model. Returns (question, answer,
+    whether the answer holds the fact and the question does not give it away) for each note,
+    and the cost."""
+    from .review import SYSTEM_PROMPT, Quiz
+
+    made: list[tuple[str, str, bool]] = []
+    cost = 0.0
+    for note, facts in REVIEW_NOTES:
+        reply = claude.ask(
+            purpose="eval",
+            tier="fast",
+            system=SYSTEM_PROMPT,
+            text=captured(note),
+            schema=Quiz,
+            max_tokens=1500,
+            effort="low",
+        )
+        assert isinstance(reply.parsed, Quiz)
+        cost += reply.cost_usd
+        question, answer = reply.parsed.question.strip(), reply.parsed.answer.strip()
+        told = any(fact in answer.lower() for fact in facts)
+        given_away = any(fact in question.lower() for fact in facts)
+        made.append((question, answer, bool(question) and told and not given_away))
+    return made, cost
+
+
 # --- real photos -------------------------------------------------------------------------------
 
 # Collan's own photos, kept under data/ (gitignored, never committed). Each is run through its

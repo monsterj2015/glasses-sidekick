@@ -191,6 +191,21 @@ CREATE TABLE IF NOT EXISTS brain_runs (
     detail       TEXT
 );
 
+-- review: saved notes marked "keep", asked again as quizzes at growing intervals
+CREATE TABLE IF NOT EXISTS reviews (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    capture_id     TEXT NOT NULL REFERENCES captures(id),
+    question       TEXT NOT NULL,
+    answer         TEXT NOT NULL,
+    step           INTEGER NOT NULL DEFAULT 0,  -- 0-based: how many times it has been asked
+    due_at         TEXT NOT NULL,          -- UTC; the start of the local day it is due
+    created_at     TEXT NOT NULL,
+    last_asked_at  TEXT,
+    retired_at     TEXT,                   -- "drop that one": kept, but never asked again
+    kept_by        TEXT                    -- the command that kept it (most recently)
+);
+CREATE INDEX IF NOT EXISTS reviews_due ON reviews (due_at);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(capture_id UNINDEXED, text);
 """
 
@@ -278,11 +293,19 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
         ("reminders", "trigger_kind", "TEXT"),
         ("reminders", "trigger_value", "TEXT"),
         ("reminders", "trigger_fired_at", "TEXT"),
+        # Spaced review: the "keep this" command that kept the quiz.
+        ("reviews", "kept_by", "TEXT"),
     ]
     for table, column, kind in added:
         have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
         if column not in have:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    # One quiz for each saved thing. Made here, not in the schema, so a database that already
+    # has the table gets the index too, after any second quiz for the same thing is removed.
+    conn.execute(
+        "DELETE FROM reviews WHERE id NOT IN (SELECT MIN(id) FROM reviews GROUP BY capture_id)"
+    )
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS reviews_capture ON reviews (capture_id)")
     conn.commit()
     _drop_saved_audio(conn, db_path)
     return conn

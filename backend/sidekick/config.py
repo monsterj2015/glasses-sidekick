@@ -76,6 +76,11 @@ class Settings:
     # Brain 2.0: the Brain MCP server (`python -m sidekick mcp`), read-only, for Claude Code and
     # the Claude desktop app on this PC. Stdio only, and it needs the bearer token. Off by default.
     mcp: bool = False
+    # Brain 2.0: spaced review. A note marked "keep this" comes back as a short spoken quiz at
+    # growing intervals; marking makes one fast-model call. Off by default.
+    review: bool = False
+    # The most quizzes handed to the phone in one day, so a backlog is not a stream.
+    review_daily_max: int = 3
     # Live answers (weather, news, prices...). Web searches for them stop for the day at this
     # many dollars; weather and the time are free and carry on. 0 turns the cap off.
     live_daily_cap_usd: float = 0.25
@@ -132,6 +137,10 @@ def load_settings(env_file: Path | None = None) -> Settings:
         stories=flag("SIDEKICK_STORIES"),
         triggers=flag("SIDEKICK_TRIGGERS"),
         mcp=flag("SIDEKICK_MCP"),
+        review=flag("SIDEKICK_REVIEW"),
+        review_daily_max=int(
+            os.environ.get("SIDEKICK_REVIEW_DAILY_MAX", defaults.review_daily_max)
+        ),
         deep_model=os.environ.get("SIDEKICK_DEEP_MODEL", defaults.deep_model),
         deep_daily_cap_usd=float(
             os.environ.get("SIDEKICK_DEEP_DAILY_CAP_USD", defaults.deep_daily_cap_usd)

@@ -208,9 +208,13 @@ def ignored(transcript: str, spans: Spans) -> Reply:
 
 
 # Modes whose replies should not have a nightly-review heads-up put in front of them.
-NO_HEADS_UP = {"games", "brain", "forget", "note"}
-# Modes whose saved words ("save that", "remember that ...") are read for promises.
-PROMISE_MODES = {"note", "find"}
+NO_HEADS_UP = {"games", "brain", "forget", "note", "review"}
+# Modes whose saved words ("save that", "remember that ...", "keep in mind that ...") are read
+# for promises.
+PROMISE_MODES = {"note", "find", "review"}
+# Modes whose phrases are everyday words ("got it", "I missed that one"). Mid-game they are
+# weighed as words with no keyword rule are, so their switch changes nothing about a game.
+PLAIN_WORDS = {"review"}
 
 
 def _handle(
@@ -264,7 +268,8 @@ def _handle(
     keyword = match_keywords(transcript, modes)
     game_ended = False
     if game is not None and not confirming and keyword != "games":
-        if game_input(transcript, game) if keyword is None else clearly_a_turn(transcript, game):
+        plain = keyword is None or keyword in PLAIN_WORDS
+        if game_input(transcript, game) if plain else clearly_a_turn(transcript, game):
             keyword = "games"
         else:
             # Mid-game, something that can't be a turn in the game ("I left my keys on the

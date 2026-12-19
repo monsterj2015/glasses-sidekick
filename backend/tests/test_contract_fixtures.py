@@ -68,6 +68,8 @@ MADE_HERE = (
     "brief_morning.json",
     "brain_reminders.json",
     "triggers.json",
+    "review_due.json",
+    "review_asked.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json",)
 
@@ -377,6 +379,54 @@ def test_the_triggers_the_phone_watches_for(deps):
         "Next time you see a bicycle",
         "Next time with Jake",
     ]
+
+
+def test_the_quiz_that_is_due_for_review(deps, monkeypatch):
+    """GET /v1/review/due (Brain 2.0, spaced review): one quiz is due and it is handed out
+    (`waiting` counts every quiz that is due, the one handed out included). "Saved on Tuesday"
+    is worked out from the PC's clock, so the note's time and the clock are both fixed before
+    the example is compared."""
+    from datetime import UTC, datetime
+
+    from sidekick import review
+    from sidekick.review import Quiz
+
+    deps.settings = replace(deps.settings, review=True)
+    on = Deps(
+        settings=deps.settings,
+        conn=deps.conn,
+        claude=Claude(deps.claude.backend, deps.settings, deps.conn),
+    )
+    api = TestClient(create_app(on, ShortVoice()))
+    on.claude.backend.answers = [
+        Quiz(question="What's the wifi password at the cabin?", answer="trout42")
+    ]
+    kept = send(
+        api,
+        "keep in mind that the wifi password at the cabin is trout42",
+        "contract-review-0001",
+    )
+    assert kept["data"]["marked"] is True and kept["speech"].startswith("Kept. I'll quiz you")
+    # Saved at noon on Tuesday the 15th where the PC is (so it is Tuesday in every time zone),
+    # due since the 16th, and asked for on Friday the 18th.
+    tuesday = datetime(2026, 12, 15, 12, 0).astimezone().astimezone(UTC).isoformat(
+        timespec="seconds"
+    )
+    deps.conn.execute(
+        "UPDATE captures SET created_at = ? WHERE id = ?", (tuesday, "contract-review-0001")
+    )
+    deps.conn.execute("UPDATE reviews SET due_at = '2026-12-16T00:00:00+00:00'")
+    deps.conn.commit()
+    fixed = datetime(2026, 12, 18, 7, 30).astimezone()
+    real = review.due
+    monkeypatch.setattr(review, "due", lambda conn, settings, now=None: real(conn, settings, fixed))
+    body = api.get("/v1/review/due", headers=AUTH).json()
+    assert body["quiz"]["saved"] == "on Tuesday" and body["waiting"] == 1
+    check("review_due.json", body)
+    # The phone said it aloud: the quiz moves on to its second interval.
+    asked = api.post(f"/v1/review/{body['quiz']['id']}/asked", headers=AUTH).json()
+    assert asked == {"ok": True, "next": "in 3 days"}
+    check("review_asked.json", asked)
 
 
 def test_the_morning_brief_with_something_due_and_something_next(deps, monkeypatch):

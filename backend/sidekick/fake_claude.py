@@ -177,6 +177,8 @@ DEMO_ANSWERS: dict[str, dict] = {
         ],
     },
     "BrainFindings": {"items": []},
+    # Spaced review (SIDEKICK_REVIEW=1): the quiz made when a note is marked "keep this".
+    "Quiz": {"question": "What did you ask me to keep?", "answer": "A canned note."},
 }
 
 

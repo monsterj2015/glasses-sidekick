@@ -22,6 +22,7 @@ from . import (
     morning_brief,
     phone_copy,
     phone_views,
+    review,
     triggers,
 )
 from .db import now_iso, parse_time
@@ -418,6 +419,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 "stories": deps.settings.stories,
                 "triggers": deps.settings.triggers,
                 "mcp": deps.settings.mcp,
+                "review": deps.settings.review,
             },
         }
 
@@ -476,6 +478,26 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             if not triggers.fire(deps.conn, reminder_id, triggers.WATCHED):
                 raise HTTPException(404, "No such trigger")
         return {"ok": True}
+
+    @app.get("/v1/review/due", dependencies=auth)
+    def review_due() -> dict:
+        """Brain 2.0, spaced review: the next quiz for the phone to say, if one is due and
+        today's few have not been used up. 404 while the switch is off."""
+        if not deps.settings.review:
+            raise HTTPException(404, "Spaced review is off (SIDEKICK_REVIEW)")
+        with deps.lock:
+            return review.due(deps.conn, deps.settings)
+
+    @app.post("/v1/review/{review_id}/asked", dependencies=auth)
+    def review_asked(review_id: int) -> dict:
+        """The phone said quiz N aloud: it comes back after its next, longer interval."""
+        if not deps.settings.review:
+            raise HTTPException(404, "Spaced review is off (SIDEKICK_REVIEW)")
+        with deps.lock:
+            when = review.asked(deps.conn, review_id)
+        if when is None:
+            raise HTTPException(404, "No such quiz")
+        return {"ok": True, "next": when}
 
     @app.get("/v1/phone-copy", dependencies=auth)
     def phone_copy_snapshot() -> dict:

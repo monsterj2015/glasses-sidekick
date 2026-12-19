@@ -24,6 +24,7 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m sidekick eval photos      # my own photos in data\eval_photos through the real model; a few cents
 .venv\Scripts\python -m sidekick eval latency     # reply speed, old way against new, real model and voice; under a cent
 .venv\Scripts\python -m sidekick eval promises    # the commitment catcher on three notes, real fast model; under a cent
+.venv\Scripts\python -m sidekick eval review      # the quiz writer on three notes, real fast model; under a cent
 .venv\Scripts\python -m sidekick brain digest     # what the nightly review would send; free
 .venv\Scripts\python -m sidekick retention --dry-run
 .venv\Scripts\python -m sidekick voice setup      # one time: download the Kokoro speech model (340 MB)

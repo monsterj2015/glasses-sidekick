@@ -33,6 +33,7 @@ KINDS = {
     "brain": "brain request",
     "rules": "rule check-in",
     "spend": "spending question",
+    "review": "review",
 }
 
 
