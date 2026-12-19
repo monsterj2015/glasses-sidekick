@@ -2,7 +2,7 @@
 
 ## Current state (2026-12-19)
 
-- **Round B.3 is under way** (approved by Collan on Dec 19): Part A is done (green in run 50473084734); Part B (the workflow round) is being built on the `work` branch; Part C (design polish) follows, then the phone test in `PHONE_TEST.md`. Round C (model policy, Visual Coach) must be done by Dec 24 night; real glasses arrive Dec 25.
+- **Round B.3 is under way** (approved by Collan on Dec 19): Part A is done (green in run 50473084734); Part B (the workflow round) is done (green in run 50501701600, main promoted to it); Part C (design polish) follows, then the phone test in `PHONE_TEST.md`. Round C (model policy, Visual Coach) must be done by Dec 24 night; real glasses arrive Dec 25.
 - **Round B part 2 phone test, build 72, Dec 19:** story reminders, the commitment catcher, the deep tier (with and without a photo) and the offline lines in the PC's voice passed. Its four findings were Round B.3 Part A.
 - **The build to sideload** is the iOS run of the commit `main` points to (main has no runs of its own now). From Part B on, `main` only moves to a `work` commit whose CI is green (`scripts/promote.py`), and each phone-tested build is tagged `tested-<run id>`, its .ipa kept in `builds/known-good/` (`scripts/tested.py`).
 - **Background memory:** Vision's image classifier holds about 47 MB once it has run, and nothing lets it go; it runs only while a "next time I see …" reminder waits (Collan's decision of Dec 19). Collan asked for it to be released when the last such reminder ends: Vision cannot do that, so that part is not met (a question for Collan with the Part B report). Target: under 60 MB in the background when no such reminder has waited since the app was launched; checked in the Round B.3 phone test.
@@ -112,7 +112,9 @@ Older rounds: [docs/history](docs/history). Decisions: [docs/DECISIONS.md](docs/
 5. **Notes.** PROGRESS.md went from 1,346 lines to about 230: older rounds in `docs/history/`, decisions in `docs/DECISIONS.md`, ideas in `docs/IDEAS.md`, the Developer Center checklist in `docs/DEVELOPER_CENTER.md`, and `NEXT.md` with the resume point.
 6. **CLAUDE.md**: the branch flow, the two-run time box, checking quoted numbers, `sidekick report` for phone tests, small notes and NEXT.md, and the cost line. `scripts/ci_minutes.py` sums runner minutes.
 
-Cost line (Round B.3 so far): real-model spend $0.00 (no model checks were run); CI 97 runner minutes for Part A's two iOS runs, Part B's to follow.
+7. **CI and the branch flow, for real:** run 50501701600 on `work` is green (387 unit and 21 UI tests; backend run 50501701626 green), and `scripts/promote.py` moved `main` to 662971b with no second run. One test passed only on its second try: `SidekickTests.testMockClipIsWrittenAsAPlayableVideo` ("The mock video writer stalled."), an older test; it is a bug to fix, first thing in Part C.
+
+Cost line (Round B.3, Parts A and B): real-model spend by my checks $0.00 (no eval run; `report --cost` since Dec 19 shows $0.22 served, from Collan's phone use); CI 150 runner minutes over 7 runs (`scripts/ci_minutes.py`).
 
 ### Round B.3, Part A: fixes from the Round B part 2 phone test (2026-12-19)
 
