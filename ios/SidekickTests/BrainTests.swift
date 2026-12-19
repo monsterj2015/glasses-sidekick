@@ -121,7 +121,7 @@ final class BrainTests: XCTestCase {
     XCTAssertEqual(answered, .answered("Canberra."))
   }
 
-  /// Answers by question, so the ten-question check can be tried without Apple's model.
+  /// Answers by question, so the check can be tried without Apple's model.
   private struct ScriptedModel: OnDeviceModel {
     var availability: OnDeviceAvailability = .available
     var answers: [String: String]
@@ -132,22 +132,108 @@ final class BrainTests: XCTestCase {
   }
 
   @MainActor
-  func testTheTenQuestionCheckCountsAnswersDeferralsAndFailures() async {
-    XCTAssertEqual(OfflineBrainCheck.questions.count, 10)
-    XCTAssertEqual(Set(OfflineBrainCheck.questions).count, 10)
+  func testTheCheckCountsAnswersDeferralsAndFailures() async {
+    XCTAssertEqual(OfflineBrainCheck.questions.count, 12)
+    XCTAssertEqual(Set(OfflineBrainCheck.questions).count, 12)
+    XCTAssertTrue(OfflineBrainCheck.questions.contains("what is the capital of Australia"), "the Dec 19 wording")
+    XCTAssertFalse(OfflineBrainCheck.questions.contains(where: OfflineBrain.needsPC), "every one is the model's to answer")
     var answers = Dictionary(uniqueKeysWithValues: OfflineBrainCheck.questions.map { ($0, "An answer.") })
     answers["what's the capital of Australia"] = "That will have to wait until the computer is back."
     answers["who wrote Pride and Prejudice"] = "I can't answer that one here."
     answers["what's 15 percent of 80"] = nil
     let outcome = await OfflineBrainCheck.outcome(of: OfflineBrain(model: ScriptedModel(answers: answers)))
-    XCTAssertEqual(outcome.answered.count, 7)
+    XCTAssertEqual(outcome.answered.count, 9)
     XCTAssertEqual(outcome.deferred, ["what's the capital of Australia", "who wrote Pride and Prejudice"])
     XCTAssertEqual(outcome.failed, ["what's 15 percent of 80"])
+    XCTAssertEqual(outcome.changed, [], "a scripted model says the same every time")
     XCTAssertEqual(
       outcome.summary,
-      "7 of 10 answered. Put off: what's the capital of Australia; who wrote Pride and Prejudice. No answer: what's 15 percent of 80.")
+      "9 of 12 answered. Put off: what's the capital of Australia; who wrote Pride and Prejudice. No answer: what's 15 percent of 80.")
     let all = await OfflineBrainCheck.outcome(of: OfflineBrain(model: FakeModel(result: .success("Yes."))))
-    XCTAssertEqual(all.summary, "10 of 10 answered.")
+    XCTAssertEqual(all.summary, "12 of 12 answered.")
+  }
+
+  /// A model that answers on odd calls and puts off on even ones, like the phone on Dec 19.
+  private final class Flaky: OnDeviceModel, @unchecked Sendable {
+    var availability: OnDeviceAvailability { .available }
+    var calls = 0
+    var instructionsSeen: [String] = []
+    func answer(_ question: String, instructions: String) async throws -> String {
+      calls += 1
+      instructionsSeen.append(instructions)
+      return calls % 2 == 1 ? "Canberra." : "That will have to wait until the computer is back."
+    }
+  }
+
+  /// A model whose answer changes from one try to the next is named by the check.
+  private final class Changing: OnDeviceModel, @unchecked Sendable {
+    var availability: OnDeviceAvailability { .available }
+    var calls = 0
+    func answer(_ question: String, instructions: String) async throws -> String {
+      calls += 1
+      // First try: an answer. Second try and its firmer retry: put off.
+      return calls == 1 ? "Canberra." : "I have no access to that."
+    }
+  }
+
+  @MainActor
+  func testTheCheckShowsAQuestionThatCameOutDifferentlyTheSecondTime() async {
+    let outcome = await OfflineBrainCheck.outcome(
+      of: OfflineBrain(model: Changing()), questions: ["what's the capital of Australia"], tries: 2)
+    XCTAssertEqual(outcome.answered, ["what's the capital of Australia"])
+    XCTAssertEqual(outcome.changed, ["what's the capital of Australia"])
+    XCTAssertEqual(
+      outcome.summary, "1 of 1 answered. Different the second time: what's the capital of Australia.")
+  }
+
+  /// Dec 19: a plain fact answered once and put off the next time. A deferral of a question the
+  /// rules give the model gets one firmer try before it is handed on.
+  @MainActor
+  func testAPlainFactPutOffOnceIsAskedOnceMoreFirmly() async {
+    let model = Flaky()
+    model.calls = 1  // the next call puts it off
+    let result = await OfflineBrain(model: model).ask("what's the capital of Australia", id: "t6")
+    XCTAssertEqual(result, .answered("Canberra."))
+    XCTAssertEqual(model.instructionsSeen, [OfflineBrain.instructions, OfflineBrain.retryInstructions])
+  }
+
+  /// Questions only the PC can answer are put off by rule, without asking the model, every time.
+  @MainActor
+  func testQuestionsOnlyThePCCanAnswerArePutOffByRule() async {
+    let model = Flaky()
+    let brain = OfflineBrain(model: model)
+    for question in [
+      "where are my keys", "what's the weather tomorrow", "what's the latest news", "what is this",
+      "what did I say about the venue", "what's the stock price of Apple",
+    ] {
+      let result = await brain.ask(question, id: "t7")
+      XCTAssertEqual(result, .deferred, question)
+    }
+    XCTAssertEqual(model.calls, 0, "the model was never asked")
+    // General knowledge, even with "my", "note" or "weather" in it (the reviewer's 36 questions).
+    for question in [
+      "what do you call a baby kangaroo", "what's the difference between a stock and a bond",
+      "how many sides does a hexagon have", "how do I unclog my drain", "how do I get a stain out of my shirt",
+      "how long should I rest my steak", "how do I calculate my BMI", "how do I tie my tie",
+      "what's the deepest mine in the world", "what's a whole note in music", "what note is middle C",
+      "how is a tennis score counted", "who sang Yesterday", "remind me what the capital of Peru is",
+      "what's the latest time I can plant tulips", "what's the weather like in Sydney in July",
+      "how long do I boil an egg",
+    ] {
+      XCTAssertFalse(OfflineBrain.needsPC(question), question)
+    }
+    for question in ["what's my blood type", "what's the price of a stamp", "is this mushroom safe"] {
+      XCTAssertTrue(OfflineBrain.needsPC(question), question)
+    }
+  }
+
+  func testEveryDeferralWordingHasItsOwnReason() {
+    XCTAssertEqual(OfflineBrain.deferralReason("That will have to wait until the computer is back."), "wait_for_computer")
+    XCTAssertEqual(OfflineBrain.deferralReason("I'm unable to provide that without the computer."), "unable")
+    XCTAssertEqual(OfflineBrain.deferralReason("Sorry, I don't have real-time information here."), "no_live_data")
+    XCTAssertEqual(OfflineBrain.deferralReason("I cannot provide that right now."), "cant_answer")
+    XCTAssertNil(OfflineBrain.deferralReason("Canberra is the capital of Australia."))
+    XCTAssertEqual(Set(OfflineBrain.deferrals.map { $0.code }).count, OfflineBrain.deferrals.count)
   }
 
   func testEveryAvailabilityHasItsOwnWords() {

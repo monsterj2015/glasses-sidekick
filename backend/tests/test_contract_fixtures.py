@@ -409,8 +409,8 @@ def test_the_quiz_that_is_due_for_review(deps, monkeypatch):
     assert kept["data"]["marked"] is True and kept["speech"].startswith("Kept. I'll quiz you")
     # Saved at noon on Tuesday the 15th where the PC is (so it is Tuesday in every time zone),
     # due since the 16th, and asked for on Friday the 18th.
-    tuesday = datetime(2026, 12, 15, 12, 0).astimezone().astimezone(UTC).isoformat(
-        timespec="seconds"
+    tuesday = (
+        datetime(2026, 12, 15, 12, 0).astimezone().astimezone(UTC).isoformat(timespec="seconds")
     )
     deps.conn.execute(
         "UPDATE captures SET created_at = ? WHERE id = ?", (tuesday, "contract-review-0001")

@@ -65,11 +65,42 @@ struct OfflineBrain {
     computer is back. Never say or guess who a person is.
     """
 
+  /// The second try, after the model put a plain question off: the same rules, said firmly.
+  static let retryInstructions =
+    instructions + " This question is general knowledge, so it is yours to answer: answer it from what you know."
+
+  /// How the model puts a question off, each with the code the log gives as the reason. Only the
+  /// model speaking of itself counts ("I can't answer", not "scientists cannot answer").
+  static let deferrals: [(code: String, pattern: String)] = [
+    ("wait_for_computer", #"\bwait (?:until|till|for) (?:the|your) computer\b"#),
+    ("computer_back", #"\bcomputer is back\b"#),
+    ("cant_answer", #"\bI (?:can['’]?t|cannot) (?:answer|help with|provide)\b"#),
+    ("no_access", #"\bI (?:have no|don['’]?t have|do not have) access to\b"#),
+    ("unable", #"\bI(?:['’]m| am) (?:not able|unable) to (?:answer|help|provide)\b"#),
+    ("no_live_data", #"\bI (?:don['’]?t|do not) have (?:real[- ]time|current|up[- ]to[- ]date|live)\b"#),
+  ]
+
+  /// Why the model's words are a deferral, or nil when they are an answer.
+  static func deferralReason(_ text: String) -> String? {
+    deferrals.first { text.range(of: $0.pattern, options: [.regularExpression, .caseInsensitive]) != nil }?.code
+  }
+
   /// True when the model put a question off to the computer instead of answering it.
-  static func isDeferral(_ text: String) -> Bool {
-    text.range(
-      of: #"\b(?:wait (?:until|till|for) (?:the|your) computer|computer is back|I (?:can['’]?t|cannot) (?:answer|help with)|I (?:have no|don['’]?t have) access to)\b"#,
-      options: [.regularExpression, .caseInsensitive]) != nil
+  static func isDeferral(_ text: String) -> Bool { deferralReason(text) != nil }
+
+  /// Questions only the PC can answer (the wearer's own things, the news, prices, the weather,
+  /// what is in view, an action). Decided by these rules, not by the model, so the same
+  /// question is put off every time and a plain fact never is.
+  static let needsPCWords =
+    #"\b(?:where (?:are|is|did I (?:put|leave)) my|"#
+    + #"my (?:keys|wallet|car|phone|glasses|notes?|receipts?|reminders?|list|shopping|calendar|schedule|appointments?|spending|budget|promises?|blood type|password|code)|"#
+    + #"what did I (?:say|save|tell|buy|spend|promise)|did I (?:save|say|promise)|I saved|"#
+    + #"news|headlines?|weather (?:today|tomorrow|now|this week|right now|outside|here)|forecast|"#
+    + #"stock price|share price|price of|latest (?:news|score|scores|headlines)|score of the|"#
+    + #"right now|today|tonight|tomorrow|this week|near me|nearby|this|these|that one)\b"#
+
+  static func needsPC(_ question: String) -> Bool {
+    question.range(of: needsPCWords, options: [.regularExpression, .caseInsensitive]) != nil
   }
 
   var model: any OnDeviceModel
@@ -125,6 +156,11 @@ struct OfflineBrain {
     return LocalReply(speech: words, display: words, route: Self.route)
   }
 
+  /// The Dec 19 phone test: "what's the capital of Australia" was answered once and put off the
+  /// next time. The model now picks its most likely words (greedy sampling, the same answer for
+  /// the same question), the questions only the PC can answer are decided by rules first, and a
+  /// plain question the model puts off gets one firmer second try. Every deferral logs its reason
+  /// as a code; the model's words and the question are never logged.
   @MainActor
   func ask(_ question: String, id: String) async -> Outcome {
     let state = model.availability
@@ -132,19 +168,29 @@ struct OfflineBrain {
       Log.info("brain", "offline_unavailable", state.words, ["id": id])
       return .nothing
     }
+    if Self.needsPC(question) {
+      Log.info("brain", "offline_deferred", "needs_pc_rule", ["id": id])
+      return .deferred
+    }
     do {
-      let words = Self.tidy(try await model.answer(question, instructions: Self.instructions))
+      var words = Self.tidy(try await model.answer(question, instructions: Self.instructions))
+      var tries = 1
+      if let first = Self.deferralReason(words) {
+        // Put off, though the rules say it is the model's to answer: once more, firmly.
+        words = Self.tidy(try await model.answer(question, instructions: Self.retryInstructions))
+        tries = 2
+        // Handed on like a decline, so direct mode or the queue can have it, and logged apart
+        // from an answer (Dec 18: a deferral was logged as 39 answered characters).
+        if let second = Self.deferralReason(words) {
+          Log.info("brain", "offline_deferred", "model_twice", ["id": id, "first": first, "second": second])
+          return .deferred
+        }
+      }
       guard !words.isEmpty else {
         Log.warn("brain", "offline_failed", "The model answered with nothing", ["id": id])
         return .nothing
       }
-      // Put off to the PC: handed on like a decline, so direct mode or the queue can have it,
-      // and logged apart from an answer (Dec 18: a deferral was logged as 39 answered characters).
-      guard !Self.isDeferral(words) else {
-        Log.info("brain", "offline_deferred", "\(words.count) characters", ["id": id])
-        return .deferred
-      }
-      Log.info("brain", "offline_answered", "\(words.count) characters", ["id": id])
+      Log.info("brain", "offline_answered", "\(words.count) characters", ["id": id, "tries": "\(tries)"])
       return .answered(words)
     } catch OnDeviceModelError.declined(let why) {
       // Apple's guardrails decline benign questions at times; handed on, so Claude can answer.
@@ -189,8 +235,11 @@ struct NoOnDeviceModel: OnDeviceModel {
 
     func answer(_ question: String, instructions: String) async throws -> String {
       let session = LanguageModelSession { instructions }
-      // The documented initialiser; the sampling mode is the model's default.
-      let options = GenerationOptions(sampling: nil, temperature: nil, maximumResponseTokens: 160)
+      // Greedy: "always produces the same output for a given input", for a given version of
+      // the model. The `sampling:` label is the one this SDK is known to build with (Apple now
+      // also documents `samplingMode:`).
+      // https://developer.apple.com/documentation/foundationmodels/generationoptions/samplingmode-swift.struct/greedy
+      let options = GenerationOptions(sampling: .greedy, temperature: nil, maximumResponseTokens: 160)
       do {
         let response = try await session.respond(options: options) { question }
         return response.content

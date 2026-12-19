@@ -549,13 +549,18 @@ jobs:
           python scripts/ci_test_results.py group "$SHARD" "$RUNNER_TEMP/xcodebuild-test.log" \
             "$RUNNER_TEMP/xcodebuild-retry.log" --iterations "$ITERATIONS" > "$RUNNER_TEMP/results-$SHARD.tsv"
           cat "$RUNNER_TEMP/results-$SHARD.tsv"
+          # MemoryProbeTests prints the footprint after loading each part (Round B.3, item 4).
+          python scripts/ci_test_results.py memory "$RUNNER_TEMP/xcodebuild-test.log" > "$RUNNER_TEMP/results-$SHARD.memory"
+          cat "$RUNNER_TEMP/results-$SHARD.memory"
 
       - name: Upload the list
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: results-${{ matrix.shard }}
-          path: ${{ runner.temp }}/results-${{ matrix.shard }}.tsv
+          path: |
+            ${{ runner.temp }}/results-${{ matrix.shard }}.tsv
+            ${{ runner.temp }}/results-${{ matrix.shard }}.memory
           retention-days: 3
 
       - name: Collect the app's remote logs

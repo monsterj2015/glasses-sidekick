@@ -155,7 +155,6 @@ def catch(
         return [], []
     found = reply.parsed
     assert isinstance(found, Promises)
-    have = {key(r["text"]): r for r in open_promises(conn)}
     added: list[str] = []
     closed: list[str] = []
     for item in found.items[:MOST_PER_NOTE]:
@@ -163,14 +162,14 @@ def catch(
         k = key(words)
         if not k:
             continue
+        kind = KIND_MINE if item.mine else KIND_THEIRS
         if item.done:
-            kind = KIND_MINE if item.mine else KIND_THEIRS
             row = match_open(conn, words, _name(item.who), kind=kind)
             if row is not None:
                 close(conn, row["id"])
                 closed.append(row["text"])
             continue
-        if k in have:
+        if known(conn, words, _name(item.who), kind):
             continue
         conn.execute(
             "INSERT INTO reminders (capture_id, source, kind, text, due, created_at, who)"
@@ -185,10 +184,48 @@ def catch(
                 _name(item.who),
             ),
         )
-        have[k] = None  # type: ignore[assignment]
         added.append(words)
     conn.commit()
     return added, closed
+
+
+RECENTLY_KEPT = timedelta(hours=24)
+
+
+def same_promise(a: str, b: str, who: str | None = None) -> bool:
+    """True when two wordings are one promise: the same content words, or one wording's words
+    all inside the other's ("Send the lab report (Priya)" and "Send the lab report by Thursday
+    (Priya)"). The person's name is left out of the count, so a bare "Email (Priya)" does not
+    swallow "Email the invoice (Priya)"; two things for the same person ("Send the slides") are
+    not one."""
+    name = _words(who or "")
+    one, two = _words(a) - name, _words(b) - name
+    if not one or not two:
+        return False
+    if one == two:
+        return True
+    shared = one & two
+    return len(shared) >= 2 and (shared == one or shared == two)
+
+
+def known(
+    conn: sqlite3.Connection, words: str, who: str | None, kind: str, now: datetime | None = None
+) -> bool:
+    """True when this promise is already on the list: open, or kept in the last 24 hours, for
+    the same person. A second "save that" over words already saved finds the same promise
+    again (Dec 19 phone test: "I'll send Priya the lab report by Thursday" was listed twice)."""
+    now = now or datetime.now(UTC)
+    since = (now - RECENTLY_KEPT).astimezone(UTC).isoformat(timespec="seconds")
+    rows = conn.execute(
+        "SELECT text, who FROM reminders WHERE source = ? AND kind = ?"
+        " AND (done_at IS NULL OR done_at >= ?)",
+        (SOURCE, kind, since),
+    ).fetchall()
+    person = (who or "").lower()
+    return any(
+        (row["who"] or "").lower() == person and same_promise(words, row["text"], who)
+        for row in rows
+    )
 
 
 def match_open(

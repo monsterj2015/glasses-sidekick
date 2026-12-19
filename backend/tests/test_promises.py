@@ -157,6 +157,67 @@ def test_the_same_promise_saved_twice_is_one_item(on, fake):
     assert reply.speech == "Saved." and "promises" not in reply.data
 
 
+def test_a_second_save_that_rereads_a_promise_with_its_date_is_one_item(on, fake):
+    """Dec 19 phone test: "save that" a minute later re-caught "I'll send Priya the lab report
+    by Thursday" from the buffer, worded a little differently, and listed it twice."""
+    fake.answers = [
+        Promises(items=[promise("Send the lab report", who="Priya", by="2026-12-24")]),
+        Promises(items=[promise("Send the lab report by Thursday", who="Priya")]),
+    ]
+    say(on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report by Thursday.")
+    say(on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report by Thursday.")
+    assert [r["text"] for r in promises.open_promises(on.conn)] == ["Send the lab report (Priya)"]
+
+
+def test_a_promise_kept_today_is_not_caught_again_but_a_new_one_for_the_same_person_is(on, fake):
+    fake.answers = [
+        Promises(items=[promise("Send the lab report", who="Priya")]),
+        Promises(
+            items=[
+                promise("Send the lab report", who="Priya"),
+                promise("Send the slides", who="Priya"),
+                promise("Send the lab report", who="Jake"),
+            ]
+        ),
+    ]
+    say(on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report.")
+    promises.close(on.conn, promises.open_promises(on.conn)[0]["id"])
+    say(on, "save that", buffer="[12:01:00] Speaker 1: I'll send Priya the lab report.")
+    assert sorted(r["text"] for r in promises.open_promises(on.conn)) == [
+        "Send the lab report (Jake)",
+        "Send the slides (Priya)",
+    ]
+
+
+def test_a_promise_kept_more_than_a_day_ago_can_be_made_again(on, fake):
+    fake.answers = [
+        Promises(items=[promise("Water the plants", who="Sam")]),
+        Promises(items=[promise("Water the plants", who="Sam")]),
+    ]
+    say(on, "save that", buffer="[12:00:00] Speaker 1: I'll water the plants for Sam.")
+    row = promises.open_promises(on.conn)[0]
+    two_days = (datetime.now(UTC) - timedelta(days=2)).isoformat(timespec="seconds")
+    on.conn.execute("UPDATE reminders SET done_at = ? WHERE id = ?", (two_days, row["id"]))
+    on.conn.commit()
+    say(on, "save that", buffer="[12:00:00] Speaker 1: I'll water the plants for Sam.")
+    assert len(promises.open_promises(on.conn)) == 1
+
+
+def test_same_promise_reads_wordings_not_people():
+    assert promises.same_promise(
+        "Send the lab report (Priya)", "Send the lab report by Thursday (Priya)"
+    )
+    assert promises.same_promise("send the lab reports", "Send the lab report")
+    assert not promises.same_promise("Send the slides (Priya)", "Send the lab report (Priya)")
+    assert not promises.same_promise("Call", "Call the bank")
+    # The name is not a shared word: a bare verb does not swallow a longer task.
+    assert not promises.same_promise("Email (Priya)", "Email the invoice (Priya)", "Priya")
+    assert not promises.same_promise("Call (Mom)", "Call about the lease (Mom)", "Mom")
+    assert promises.same_promise(
+        "Send the report (Priya)", "Send the report today (Priya)", "Priya"
+    )
+
+
 def test_a_model_failure_leaves_the_note_saved_and_nothing_else(on, fake):
     from sidekick.claude_client import ClaudeError
 

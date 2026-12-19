@@ -11,7 +11,7 @@ struct BrainSettingsView: View {
         Toggle("Offline brain", isOn: $model.brain.offlineBrain).accessibilityIdentifier("brain_offline")
         LabeledContent("Apple\u{2019}s model", value: model.offlineBrainState)
           .accessibilityIdentifier("offline_brain_state")
-        Button("Try ten questions") { Task { await check.run(model.offlineBrain) } }
+        Button("Try the offline questions") { Task { await check.run(model.offlineBrain) } }
           .disabled(check.running)
           .accessibilityIdentifier("offline_brain_check")
         if !check.result.isEmpty {
@@ -20,7 +20,7 @@ struct BrainSettingsView: View {
         }
       } footer: {
         Text(
-          "When the PC can't be reached, Apple's on-device model answers plain questions, on this phone only. Nothing leaves the phone and nothing is saved. It can't see a photo, so questions about what's in view, receipts and reminders still wait for the PC. Needs Apple Intelligence on iOS 26. \u{201C}Try ten questions\u{201D} asks it ten general-knowledge questions and says how many it answered itself; the PC's log gets the counts, not the answers."
+          "When the PC can't be reached, Apple's on-device model answers plain questions, on this phone only. Nothing leaves the phone and nothing is saved. It can't see a photo, so questions about what's in view, receipts and reminders still wait for the PC. Needs Apple Intelligence on iOS 26. \u{201C}Try the offline questions\u{201D} asks it twelve general-knowledge questions, each twice, and says how many it answered itself and whether any came out differently the second time; the PC's log gets the counts, not the answers."
         )
       }
 

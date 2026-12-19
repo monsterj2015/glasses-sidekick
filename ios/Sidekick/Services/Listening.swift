@@ -116,6 +116,19 @@ struct Heard: Equatable {
     var words: Int
   }
   private(set) var cut: Cut?
+  /// "Save that" has sent everything heard up to this time. A second save sends only what was
+  /// heard after it (Dec 19 phone test: a second save a minute later re-read a promise that was
+  /// already saved, and the PC listed it twice). -1: nothing saved yet.
+  private(set) var savedUpTo: Double = -1
+
+  /// What was heard up to `mark` (a time on the listener's clock) has been saved.
+  mutating func markSaved(upTo mark: Double) { savedUpTo = max(savedUpTo, mark) }
+
+  /// True when "save that" has nothing to send because everything heard was saved already.
+  func nothingNewSinceSave(now: Date) -> Bool {
+    savedUpTo >= 0 && kept(now: now).isEmpty
+      && all.contains { now.timeIntervalSince($0.at) <= window }
+  }
 
   /// Takes one result from the recogniser.
   mutating func take(_ text: String, start: Double, end: Double, final: Bool, at: Date) {
@@ -218,7 +231,7 @@ struct Heard: Equatable {
   /// the words before its wake word.
   func kept(now: Date) -> [Piece] {
     all.compactMap { piece in
-      guard now.timeIntervalSince(piece.at) <= window else { return nil }
+      guard now.timeIntervalSince(piece.at) <= window, piece.end > savedUpTo else { return nil }
       guard inCommand(piece) else { return piece }
       guard let before = ListeningRules.beforeWake(piece.text), !before.isEmpty else { return nil }
       var cut = piece
@@ -891,11 +904,18 @@ final class Listener {
     heard.take(text, start: now, end: now + 1, final: true, at: date)
   }
 
-  /// The text "save that" sends, or nil when nothing was heard.
-  func saved(now: Date = Date()) -> String? {
+  /// What "save that" sends: the words heard since the last confirmed save (nil text when
+  /// there are none), and the time they reach up to. Nothing is marked here: `markSaved` does
+  /// that once the PC has the words.
+  func saveText(now: Date = Date()) -> SaveThat.Taken {
     let text = heard.text(now: now)
-    return text.isEmpty ? nil : text
+    return SaveThat.Taken(text: text.isEmpty ? nil : text, words: heard.words(now: now), mark: heard.latest)
   }
+
+  func markSaved(upTo mark: Double) { heard.markSaved(upTo: mark) }
+
+  /// "Save that" when everything heard has been saved already.
+  func nothingNewSinceSave(now: Date = Date()) -> Bool { heard.nothingNewSinceSave(now: now) }
 
   func words(now: Date = Date()) -> Int { heard.words(now: now) }
   func seconds(now: Date = Date()) -> Int { heard.seconds(now: now) }

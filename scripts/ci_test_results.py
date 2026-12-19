@@ -3,7 +3,10 @@
     python scripts/ci_test_results.py group <name> <test.log> [<retry.log>] [--iterations N]
         One test group's rows, tab-separated, on stdout.
     python scripts/ci_test_results.py summary <folder> [--groups a,b,c]
-        Every group's rows (the *.tsv files under the folder) as one Markdown list on stdout.
+        Every group's rows (the *.tsv files under the folder) as one Markdown list on stdout,
+        then the memory measurements (MEMORY| lines in the *.memory files), if any.
+    python scripts/ci_test_results.py memory <test.log>
+        The MemoryProbeTests lines of one test log ("MEMORY|step|delta MB|total MB").
 
 The logs are xcodebuild's own output, before xcbeautify.
 """
@@ -147,7 +150,37 @@ def summary(folder: Path, groups: list[str]) -> str:
     out.append("")
     for group, _, _, runs, tests, _ in totals:
         out.append(f"{group}: {tests} tests, {runs} runs.")
+    measured = memory_rows(folder)
+    if measured:
+        out += ["", "## Memory in the simulator (MemoryProbeTests)", "", "| Step | Change | Footprint |"]
+        out.append("|---|---|---|")
+        out += [f"| {name} | {delta:+d} MB | {total} MB |" for name, delta, total in measured]
     return "\n".join(out) + "\n"
+
+
+MEMORY = re.compile(r"^MEMORY\|([a-z_]+)\|(-?\d+)\|(-?\d+)\s*$")
+
+
+def memory_lines(text: str) -> list[str]:
+    """The probe's lines, as printed, in order; the first of each step only (a retry prints again)."""
+    seen: set[str] = set()
+    out = []
+    for line in text.splitlines():
+        match = MEMORY.match(line.strip())
+        if match and match.group(1) not in seen:
+            seen.add(match.group(1))
+            out.append(line.strip())
+    return out
+
+
+def memory_rows(folder: Path) -> list[tuple[str, int, int]]:
+    rows = []
+    for path in sorted(folder.rglob("*.memory")):
+        for line in memory_lines(path.read_text(encoding="utf-8")):
+            match = MEMORY.match(line)
+            assert match
+            rows.append((match.group(1), int(match.group(2)), int(match.group(3))))
+    return rows
 
 
 def emit(text: str) -> None:
@@ -173,6 +206,11 @@ def main(argv: list[str]) -> int:
             int(option("--iterations", "1") or "1"),
         )
         emit("".join("\t".join(row) + "\n" for row in rows))
+        return 0
+    if len(plain) >= 2 and plain[0] == "memory":
+        path = Path(plain[1])
+        text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        emit("".join(line + "\n" for line in memory_lines(text)))
         return 0
     if len(plain) >= 2 and plain[0] == "summary":
         wanted = [g for g in option("--groups", "").split(",") if g]

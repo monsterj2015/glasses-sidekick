@@ -55,6 +55,46 @@ final class RoundATests: XCTestCase {
     XCTAssertEqual(saved, "[08:00:00] we should book the venue by Friday")
   }
 
+  /// Dec 19 phone test: a second "save that" a minute later re-sent a promise already saved.
+  func testASecondSaveSendsOnlyWhatWasHeardSinceTheFirst() {
+    let utc = TimeZone(identifier: "UTC")!
+    var heard = Heard()
+    XCTAssertFalse(heard.nothingNewSinceSave(now: t0), "nothing saved yet")
+    heard.take("I'll send Priya the lab report by Thursday", start: 0, end: 3, final: true, at: t0)
+    XCTAssertEqual(heard.text(now: t0 + 5, zone: utc), "[08:00:00] I'll send Priya the lab report by Thursday")
+    heard.markSaved(upTo: heard.latest)
+    XCTAssertEqual(heard.text(now: t0 + 60, zone: utc), "", "already saved")
+    XCTAssertTrue(heard.nothingNewSinceSave(now: t0 + 60))
+    heard.take("and the slides on Monday", start: 61, end: 63, final: true, at: t0 + 61)
+    XCTAssertFalse(heard.nothingNewSinceSave(now: t0 + 65))
+    XCTAssertEqual(heard.text(now: t0 + 65, zone: utc), "[08:01:01] and the slides on Monday")
+    // Two minutes on, nothing is held at all: that is "nothing heard", not "nothing new".
+    XCTAssertFalse(heard.nothingNewSinceSave(now: t0 + 400))
+    // An older mark never moves the line back.
+    heard.markSaved(upTo: 1)
+    XCTAssertEqual(heard.savedUpTo, 63)
+  }
+
+  /// A save the PC never got marks nothing: "say save that again once your PC is back" still
+  /// has the words (the reviewer's catch: marking at send time lost them).
+  @MainActor
+  func testASaveThePCDidNotGetLeavesTheWordsForTheNextSave() {
+    let listener = Listener()
+    listener.inject("I'll send Priya the lab report by Thursday")
+    let first = listener.saveText()
+    XCTAssertNotNil(first.text)
+    XCTAssertEqual(first.words, 8)
+    SaveThat.finished(first, state: .failed, listener: listener)
+    SaveThat.finished(first, state: .queued, listener: listener)
+    XCTAssertEqual(listener.saveText().text, first.text, "not saved: the same words go again")
+    XCTAssertNil(SaveThat.nothingNewReply("Sidekick, save that", listener: listener))
+    SaveThat.finished(first, state: .done, listener: listener)
+    XCTAssertNil(listener.saveText().text)
+    XCTAssertEqual(SaveThat.nothingNewReply("Sidekick, save that", listener: listener)?.speech, SaveThat.nothingNew)
+    XCTAssertNil(SaveThat.nothingNewReply("what time is it", listener: listener))
+    XCTAssertNil(SaveThat.take("what time is it", listener: listener))
+  }
+
   func testAGuessIsReplacedByTheFinalText() {
     var heard = Heard()
     heard.take("lunch is at", start: 0, end: 1, final: false, at: t0)

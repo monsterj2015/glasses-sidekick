@@ -160,12 +160,31 @@ final class RoundBTests: XCTestCase {
     ]
     let trimmed = MemoryTrim.trimmed(items)
     XCTAssertEqual(trimmed.dropped, 2, "The old done reply and the failed one")
+    XCTAssertEqual(trimmed.held, 3, "queued, unsent and working")
     XCTAssertEqual(trimmed.items.map { $0.photo != nil }, [true, false, true, true, true, false, false])
     XCTAssertEqual(trimmed.items.map(\.id), items.map(\.id), "Nothing else changes")
     // Nothing to drop: the same list back.
     items = trimmed.items
     XCTAssertEqual(MemoryTrim.trimmed(items).dropped, 0)
     XCTAssertEqual(MemoryTrim.trimmed([]).dropped, 0)
+  }
+
+  /// Dec 19 phone test: "remember the spare key is in the blue bowl" with the PC off was held
+  /// with its photo, and going to the background logged photos_dropped 1. A command's photo is
+  /// let go only once the PC has it or its copy is on disk.
+  func testAPhotoThePCHasNotGotIsNeverDropped() {
+    let bytes = Data(repeating: 1, count: 16)
+    let items = [
+      HistoryItem(id: "newest", transcript: "what time is it", state: .done),
+      HistoryItem(id: "held", transcript: "remember the spare key is in the blue bowl", state: .queued, photo: bytes),
+      HistoryItem(id: "notsent", transcript: "what's this worth", state: .unsent, photo: bytes),
+      HistoryItem(id: "sending", transcript: "what's this", state: .working, photo: bytes),
+      HistoryItem(id: "old", transcript: "what is this", state: .done, photo: bytes),
+    ]
+    let trimmed = MemoryTrim.trimmed(items)
+    XCTAssertEqual(trimmed.dropped, 1, "only the old answered one")
+    XCTAssertEqual(trimmed.held, 3, "the background log says how many were kept for this reason")
+    XCTAssertEqual(trimmed.items.map { $0.photo != nil }, [false, true, true, true, false])
   }
 
   func testTheFootprintIsReadInMegabytes() {

@@ -488,14 +488,11 @@ final class AppModel: ObservableObject {
     backgroundedAt = Date()
     appActive = false
     Task { await listenUpkeep() }
-    let before = MemoryUse.logData()
-    let freed = trimMemory()
-    Log.info(
-      "app", "background", "",
-      [
-        "session": glasses.sessionText, "stream": glasses.streamText, "busy": "\(busy)",
-        "mic_paused": "\(micPaused)", "before_mb": before["footprint_mb"] ?? "?", "photos_dropped": "\(freed)",
-      ].merging(MemoryUse.logData()) { first, _ in first })
+    var data: [String: String] = [
+      "session": glasses.sessionText, "stream": glasses.streamText, "busy": "\(busy)", "mic_paused": "\(micPaused)",
+    ]
+    data.merge(trimAndMeasure()) { first, _ in first }
+    Log.info("app", "background", "", data)
     let run = BackgroundTime.begin()
     Task {
       await RemoteLogger.shared.flush()
@@ -642,6 +639,10 @@ final class AppModel: ObservableObject {
     // Things the phone does by itself, with no model and no backend: a phone action, or
     // reading a QR code or barcode. Each only when its switch is on.
     if await answeredOnPhone(transcript, taken: taken, earcon: timer == nil) { return }
+    if let reply = SaveThat.nothingNewReply(transcript, listener: listener) {
+      showLocal(reply, for: transcript)
+      return
+    }
     let plan: PhotoRules.Plan =
       taken != nil ? .photo(maxSide: nil) : photoPlan(transcript, asked: asked, decided: photo != nil)
     let attachPhoto = plan != .none
@@ -656,11 +657,12 @@ final class AppModel: ObservableObject {
       command.lon = spot.lon
     }
     if let timer, timer.kind != "typed" { command.heard = true }
-    // "Sidekick, save that": the text of the last two minutes goes with it, and nothing else
+    // "Sidekick, save that": the text heard since the last save goes with it, and nothing else
     // ever does. Without listening there is nothing, and the backend says so.
-    if ListeningRules.isSaveThat(transcript) {
-      command.buffer = listener.saved()
-      Log.info("listen", "save_that", "\(listener.words()) words", ["id": command.id])
+    let save = SaveThat.take(transcript, listener: listener)
+    if let save {
+      command.buffer = save.text
+      Log.info("listen", "save_that", "\(save.words) words", ["id": command.id])
     }
     // A tick says "heard you" at once. The spoken reply follows so closely that saying
     // "On it" first would only delay it. The talk button has already made its own sound.
@@ -720,6 +722,7 @@ final class AppModel: ObservableObject {
       return
     }
     await deliver(command, jpeg: jpeg, speak: true, timer: clock)
+    SaveThat.finished(save, state: history.first { $0.id == command.id }?.state, listener: listener)
   }
 
   /// One sentence of a reply has arrived, ahead of the rest. It is said straight away, or
