@@ -385,12 +385,23 @@ final class ScreenshotTour: XCTestCase {
     guard auditing else { return }
     // A box, not a captured var: the handler may be treated as concurrent code.
     let clipped = NSMutableArray()
+    // What the screen shows: the window above the tab bar. Text that runs past it is where the
+    // list was scrolled to, not cut by its layout (Round C: two runs failed on rows half under
+    // the tab bar while the screenshot showed nothing cut), so it is printed, not counted.
+    let window = app.windows.firstMatch.frame
+    let tabBar = app.tabBars.firstMatch
+    let bottom = tabBar.exists ? min(window.maxY, tabBar.frame.minY) : window.maxY
+    let shown = CGRect(x: window.minX, y: window.minY, width: window.width, height: bottom - window.minY)
     do {
       try app.performAccessibilityAudit(for: [.sufficientElementDescription, .textClipped]) { issue in
         let label = issue.element?.label ?? ""
         let id = issue.element?.identifier ?? ""
-        print("AUDIT \(screen) | \(issue.compactDescription) | \(label) | \(id)")
-        if issue.auditType == .textClipped { clipped.add("\(label) [\(id)]") }
+        // An item the audit names no element for can't be placed; it is printed, not counted
+        // (real cut text has its element and label). Reading a frame needs the element to exist.
+        let frame = issue.element.flatMap { $0.exists ? $0.frame : nil } ?? .null
+        let atEdge = frame.isNull || !shown.insetBy(dx: -1, dy: -1).contains(frame)
+        print("AUDIT \(screen) | \(issue.compactDescription) | \(label) | \(id)\(atEdge ? " | at the edge or unplaced, not counted" : "")")
+        if issue.auditType == .textClipped, !atEdge { clipped.add("\(label) [\(id)] at \(frame)") }
         return true
       }
     } catch {
