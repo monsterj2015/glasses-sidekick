@@ -1,6 +1,6 @@
 # Sidekick
 
-[SPEC.md](SPEC.md) is the source of truth. [PROGRESS.md](PROGRESS.md) has status and decisions. [docs/DAT_NOTES.md](docs/DAT_NOTES.md) has what Meta's glasses SDK allows.
+[SPEC.md](SPEC.md) is the source of truth. [NEXT.md](NEXT.md) is where to pick up. [PROGRESS.md](PROGRESS.md) has the current state, Next, open issues and the newest phone test; older rounds are in [docs/history](docs/history) and decisions in [docs/DECISIONS.md](docs/DECISIONS.md). [docs/DAT_NOTES.md](docs/DAT_NOTES.md) has what Meta's glasses SDK allows.
 
 ## Commands (PowerShell, from the repo root)
 
@@ -11,7 +11,7 @@ py -3.12 -m venv .venv
 git config core.hooksPath .githooks
 
 # Backend
-.venv\Scripts\python -m ruff check backend
+.venv\Scripts\python -m ruff check backend scripts
 .venv\Scripts\python -m pytest backend
 
 # Run one command as the phone would (calls Claude: about half a cent per receipt)
@@ -19,6 +19,9 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m sidekick say "where are my keys"   # a command with no photo; free if no model is needed
 .venv\Scripts\python -m sidekick serve            # API and dashboard on 127.0.0.1:8787 (also runs retention and the nightly review)
 .venv\Scripts\python -m sidekick logs --follow    # logs the app sent
+.venv\Scripts\python -m sidekick report --since 30m   # the digest of a window: commands, warnings, memory, health, what's new
+.venv\Scripts\python -m sidekick report --since 2h --test   # ...plus the phone-test answers (PHONE_TEST.md)
+.venv\Scripts\python -m sidekick report --since 2026-12-19 --cost   # model spend, served and evals
 .venv\Scripts\python -m sidekick eval receipts    # real-model accuracy check, about 5 cents; never in CI
 .venv\Scripts\python -m sidekick eval router      # routing check, under a cent (eval brain: about a cent)
 .venv\Scripts\python -m sidekick eval photos      # my own photos in data\eval_photos through the real model; a few cents
@@ -32,10 +35,15 @@ git config core.hooksPath .githooks
 # Secret scan over every tracked file (the pre-commit hook scans staged changes)
 sh scripts/secret-scan.sh --all
 
-# iOS: builds only on GitHub Actions (there is no Mac)
-gh workflow run ios.yml
-gh run watch
-gh run download --name Sidekick-unsigned-ipa --dir builds
+# Branches: commit and push to work, where CI runs. Main moves only to a green work commit.
+git push origin work
+py -3.12 scripts/promote.py            # fast-forwards main to work once both workflows are green
+py -3.12 scripts/tested.py <run id>    # Collan phone-tested it: tag tested-<run id>, .ipa to builds\known-good
+py -3.12 scripts/ci_minutes.py --since 2026-12-19   # runner minutes, for the round's cost line
+
+# iOS: builds only on GitHub Actions (there is no Mac). Poll; don't use `gh run watch`.
+gh run view <run id> --json status,conclusion,jobs
+gh run download <run id> --name Sidekick-unsigned-ipa --dir builds
 ```
 
 If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\GitHub CLI\gh.exe"`.
@@ -44,7 +52,13 @@ If `gh` isn't found, open a new PowerShell window or use `& "$env:ProgramFiles\G
 
 - No Mac: never ask the user to open Xcode. iOS builds and tests run in CI.
 - One phase at a time: plan, wait for OK, build, then tests pass, PROGRESS.md updated, commit, 5-step manual test, stop.
-- One question at a time, only for real decisions. Otherwise pick a default and log it under Decisions in PROGRESS.md.
+- One question at a time, only for real decisions. Otherwise pick a default and log it in docs/DECISIONS.md.
+- Commit to `work` and push there; never push to `main` by hand. `scripts/promote.py` moves main to a `work` commit only when its CI is green, so main and the build sideloaded from it are always green. Tag every phone-tested build with `scripts/tested.py`, which keeps its .ipa in `builds/known-good/` as the fallback.
+- Time box: if one failure survives two CI runs, stop and report what is known with 2-3 options and their cost, instead of a third attempt.
+- Check numbers before using them: when a prompt quotes counts, run IDs or line numbers, verify them first and say if they have changed.
+- Phone tests and reviews read `sidekick report`, not raw log rows. The round's phone-test steps go in `PHONE_TEST.md` (Status > Phone test shows them; `report --test` reads the answers).
+- Notes stay small: PROGRESS.md keeps the current state, Next, open issues and the newest round's phone test; a finished round moves to `docs/history/<round>.md`. NEXT.md holds the exact resume point and is updated at every stop.
+- Each round's PROGRESS entry ends with a cost line: real-model spend (`sidekick report --cost --since <round start>`) and CI runner minutes (`scripts/ci_minutes.py --since <round start>`).
 - DAT calls come from the mwdat-ios skills and `search_dat_docs`, never from memory. Link the doc page in a comment for any non-obvious DAT call.
 - Read PRIVATE.md, but never copy its contents into a tracked file.
 

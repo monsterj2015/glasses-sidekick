@@ -14,9 +14,9 @@
 ## 1. How to work with me
 - I'm a finance student. Solid in Python (I've built trading bots with you); new to mobile dev. Explain mobile-specific steps in a sentence or two, then do them.
 - I have no Mac, so never ask me to open Xcode. Every iOS build and test runs in CI. If a step seems to need a Mac, find a CI or command-line route, or tell me there isn't one.
-- Ask me ONE question at a time, and only for real decisions. Otherwise pick a sensible default and log it in PROGRESS.md under "Decisions".
+- Ask me ONE question at a time, and only for real decisions. Otherwise pick a sensible default and log it in docs/DECISIONS.md.
 - Work phase by phase (section 7). Plan each phase first and wait for my OK before editing.
-- End of every phase: tests pass, PROGRESS.md updated (done / next / known issues / decisions), git commit, then a 5-step manual test for me. Stop and wait for "next".
+- End of every phase: tests pass, PROGRESS.md updated (current state / done / next / known issues; decisions in docs/DECISIONS.md, older rounds in docs/history), git commit, then a 5-step manual test for me. Stop and wait for "next".
 - This SPEC.md is the source of truth; update it when scope changes. Keep CLAUDE.md short: build/test commands plus the hard rules in section 6.
 - For bugs, find the root cause before patching. If something here is impossible, say so and propose the closest workaround. Never fake a feature.
 
