@@ -42,6 +42,9 @@ from .test_receipt import receipt
 REPO = Path(__file__).resolve().parents[2]
 CONTRACT = REPO / "fixtures" / "contract"
 IOS_TESTS = REPO / "ios" / "SidekickTests" / "ContractTests.swift"
+from sidekick.modes import MODES as ALL_MODES  # noqa: E402
+from sidekick.router import photo_rules  # noqa: E402
+
 AUTH = {"Authorization": "Bearer test-token"}
 # The time on the phone when the command was given, as the app sends it.
 WHEN = "2026-12-18T15:00:00Z"
@@ -422,6 +425,9 @@ def test_the_photo_rules_with_one_kept_and_one_expiring_mode(api):
     # Two rules stand for the list (a mode that saves, and one that needs an answer now), so
     # the example changes when a field does and not with every new keyword.
     picked = [next(r for r in table["rules"] if r["mode"] == mode) for mode in ("receipt", "games")]
+    # The deep tier's rule too (its switch is off here, so it is taken from the full list): its
+    # `no_photo` is a lookahead, which the phone's regex engine must take as this one does.
+    picked += [r for r in photo_rules(ALL_MODES)["rules"] if r["mode"] == "deep"]
     check("router_rules.json", {**table, "rules": picked})
 
 

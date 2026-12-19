@@ -20,9 +20,15 @@ from sidekick.db import now_iso
 from sidekick.fake_claude import FakeBackend, demo_responder
 from sidekick.modes import MODES, active
 from sidekick.modes.ask import AskAnswer
-from sidekick.modes.deep import OPENING, DeepMode, question
+from sidekick.modes.deep import NO_PHOTO, OPENING, DeepMode, question
 from sidekick.pipeline import Deps, handle_command
-from sidekick.router import intent_schema, match_keywords, router_prompt
+from sidekick.router import (
+    intent_schema,
+    match_keywords,
+    needs_photo,
+    photo_rules,
+    router_prompt,
+)
 from sidekick.speech_stream import leftover
 
 AUTH = {"Authorization": "Bearer test-token"}
@@ -85,6 +91,52 @@ def test_the_question_is_the_words_after_the_phrase():
     assert question("Sidekick, think hard about whether to refinance") == "whether to refinance"
     assert question("think hard: is this fair") == "is this fair"
     assert question("Think hard") == "What am I looking at? Think it through carefully."
+    assert question("Thank hard about whether to refinance") == "whether to refinance"
+    assert question("think really hard about this") == "this"
+
+
+def test_what_the_recogniser_makes_of_the_phrase_still_reaches_it(on):
+    """The phone test of Dec 18: "Thank hard about whether..." went to the fast model."""
+    modes = active(on.settings)
+    for said in (
+        "Thank hard about whether I should take the job",
+        "Sidekick, thing hard about this contract",
+        "things hard about my budget",
+        "think harder about it",
+        "thinking hard about whether to refinance",
+        "think really hard about whether to refinance",
+    ):
+        assert match_keywords(said, modes) == "deep", said
+    # The near-misses count only at the start of a command: these are ordinary sentences.
+    for said in (
+        "I find these things hard to read",
+        "remind me that Jake thinks hard problems are fun",
+        "my thing hard drive is full",
+    ):
+        assert match_keywords(said, modes) != "deep", said
+
+
+def test_a_photo_goes_along_only_for_a_question_about_what_is_in_view(on):
+    """Dec 18: "think hard about whether..." took a 56 KB photo it never used."""
+    modes = active(on.settings)
+    for said, photo in (
+        ("think hard about whether I should refinance", False),
+        ("Thank hard about whether I should take the job", False),
+        ("think hard about my budget for December", False),
+        ("think hard about whether I should buy it", False),
+        ("think hard about what to say to my landlord", False),
+        ("think hard about that offer", False),
+        ("think hard about this contract", True),
+        ("think hard about what I'm looking at", True),
+        ("think hard: what does this label say", True),
+        ("think hard", True),
+        ("Sidekick, think hard.", True),
+    ):
+        assert match_keywords(said, modes) == "deep", said
+        assert needs_photo(said, modes) is photo, said
+    # The phone applies the same rule itself, from GET /v1/router.
+    rule = next(r for r in photo_rules(modes)["rules"] if r["mode"] == "deep")
+    assert rule["photo"] is True and rule["no_photo"] == [NO_PHOTO]
 
 
 # --- the answer ---------------------------------------------------------------------------------

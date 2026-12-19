@@ -22,9 +22,6 @@ private final class PlaybackEnds: NSObject, AVAudioPlayerDelegate, AVSpeechSynth
 /// Sound comes from the phone speaker for now; routing to the glasses comes in Phase 3.
 @MainActor
 final class Speaker {
-  /// Phrases the app says on its own. Their audio is fetched once per voice and kept.
-  static let stockPhrases = ["On it", Outbox.spoken(.keep), Outbox.spoken(.expire)]
-
   /// One piece of speech: the backend's audio, or just the words for the phone's own voice.
   struct Piece {
     var wav: Data?
@@ -236,16 +233,31 @@ final class Speaker {
     play(PhraseCache.load(text, voice: voice), text: text)
   }
 
+  /// Says `pieces` one after another from kept audio in the PC's voice (the time, in
+  /// `StockPhrases.timePieces`). False, and nothing said, when any piece is missing, so the
+  /// caller speaks the whole sentence another way. Anything being said is cut off.
+  @discardableResult
+  func sayKept(_ pieces: [String], remember: Bool = false) -> Bool {
+    let clips = pieces.map { PhraseCache.load($0, voice: voice) }
+    guard !pieces.isEmpty, clips.allSatisfy({ $0 != nil }) else { return false }
+    stop()
+    if remember { lastReply = zip(clips, pieces).map { Piece(wav: $0, text: $1) } }
+    for (clip, text) in zip(clips, pieces) { enqueue(clip, text: text) }
+    return true
+  }
+
   /// Says an answer the phone worked out itself (the time, a saved note) in the PC's voice when
   /// the PC answers within `pcVoiceWait`, else at once in the phone's chosen voice. `fetch`
   /// asks the PC for the audio (POST /v1/speak) and returns nil on any failure; it runs off
   /// the main actor and is abandoned, and cancelled, after the wait. Kept audio for the app's
-  /// own phrases is used without asking. Anything being said is cut off, as with `play`.
-  /// Returns roughly how long it will take, or 0 if it was dropped because something else was
-  /// said or stopped while waiting for the PC.
+  /// own phrases is used without asking; when the PC does not answer, `pieces` (the time's
+  /// kept clips) are said in its voice before the phone's voice is used. Anything being said is
+  /// cut off, as with `play`. Returns roughly how long it will take, or 0 if it was dropped
+  /// because something else was said or stopped while waiting for the PC.
   @discardableResult
   func speakLocal(
-    _ text: String, remember: Bool = false, fetch: @escaping @Sendable (String) async -> Data?
+    _ text: String, remember: Bool = false, pieces: [String]? = nil,
+    fetch: @escaping @Sendable (String) async -> Data?
   ) async -> TimeInterval {
     let mark = stops
     var wav = PhraseCache.load(text, voice: voice)
@@ -253,6 +265,7 @@ final class Speaker {
       wav = await Deadline.first(within: Self.pcVoiceWait) { await fetch(text) }
     }
     guard mark == stops else { return 0 }
+    if wav == nil, let pieces, sayKept(pieces, remember: remember) { return remaining }
     return play(wav, text: text, remember: remember)
   }
 
@@ -416,6 +429,16 @@ enum PhraseCache {
   static func load(_ text: String, voice: String) -> Data? {
     guard !voice.isEmpty else { return nil }
     return try? Data(contentsOf: folder.appendingPathComponent(fileName(text, voice: voice)))
+  }
+
+  /// Whether the clip is on disk, without reading it.
+  static func has(_ text: String, voice: String) -> Bool {
+    !voice.isEmpty && FileManager.default.fileExists(atPath: folder.appendingPathComponent(fileName(text, voice: voice)).path)
+  }
+
+  static func remove(_ text: String, voice: String) {
+    // Ignored error: a clip that is already gone is what was wanted.
+    try? FileManager.default.removeItem(at: folder.appendingPathComponent(fileName(text, voice: voice)))
   }
 
   static func store(_ wav: Data, text: String, voice: String) {

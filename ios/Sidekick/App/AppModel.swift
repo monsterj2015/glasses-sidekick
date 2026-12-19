@@ -529,13 +529,11 @@ final class AppModel: ObservableObject {
     await fetchPhrases()
   }
 
+  /// Keeps the app's fixed lines and the time's pieces as audio in the PC's voice.
   private func fetchPhrases() async {
     let voice = speaker.voice
-    guard let client, !voice.isEmpty else { return }
-    for phrase in Speaker.stockPhrases where PhraseCache.load(phrase, voice: voice) == nil {
-      guard let wav = try? await client.speak(phrase, voice: voice) else { return }
-      PhraseCache.store(wav, text: phrase, voice: voice)
-    }
+    guard let client else { return }
+    await StockPhrases.refresh(voice: voice) { phrase in try await client.speak(phrase, voice: voice) }
   }
 
   /// Plays a short sample of the chosen voice. Returns a message if it couldn't.
@@ -917,15 +915,19 @@ final class AppModel: ObservableObject {
     if silent {
       buzz(reply.ok ? 1 : 2)
     } else if reply.lang == nil, backendOK != false, let client {
-      // The PC's voice when it answers within 0.8 s; otherwise the chosen iOS voice.
+      // The PC's voice when it answers within 0.8 s; otherwise kept clips in its voice, if the
+      // reply has them; otherwise the chosen iOS voice.
       let voice = speaker.voice
       Task {
-        await speaker.speakLocal(reply.speech, remember: true) { text in
+        await speaker.speakLocal(reply.speech, remember: true, pieces: reply.pieces) { text in
           try? await client.speak(text, voice: voice)
         }
       }
+    } else if let pieces = reply.pieces, speaker.sayKept(pieces, remember: true) {
+      // The PC is off: the time from kept clips in its voice.
     } else {
-      speaker.play(nil, text: reply.speech, remember: true, lang: reply.lang)
+      // The PC is off: a fixed line (StockPhrases) from its kept clip, anything else in the phone voice.
+      speaker.play(reply.lang == nil ? PhraseCache.load(reply.speech, voice: speaker.voice) : nil, text: reply.speech, remember: true, lang: reply.lang)
     }
   }
 
@@ -965,7 +967,7 @@ final class AppModel: ObservableObject {
       dropWarmUp()
       if earcon, !silent { playEarcon("release") }
       let said = LiveRules.localTime()
-      var reply = LocalReply(speech: said, display: said)
+      var reply = LocalReply(speech: said, display: said, pieces: StockPhrases.timePieces())
       reply.route = "The phone's clock"
       showLocal(reply, for: transcript)
       return true

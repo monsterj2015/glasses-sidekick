@@ -3,6 +3,7 @@ import SwiftUI
 /// Settings > Brain 2.0: one section per feature, each with its switch and what it does.
 struct BrainSettingsView: View {
   @EnvironmentObject private var model: AppModel
+  @StateObject private var check = OfflineBrainCheck()
 
   var body: some View {
     Form {
@@ -10,9 +11,16 @@ struct BrainSettingsView: View {
         Toggle("Offline brain", isOn: $model.brain.offlineBrain).accessibilityIdentifier("brain_offline")
         LabeledContent("Apple\u{2019}s model", value: model.offlineBrainState)
           .accessibilityIdentifier("offline_brain_state")
+        Button("Try ten questions") { Task { await check.run(model.offlineBrain) } }
+          .disabled(check.running)
+          .accessibilityIdentifier("offline_brain_check")
+        if !check.result.isEmpty {
+          Text(check.result).font(.footnote).foregroundStyle(Theme.Palette.text3)
+            .accessibilityIdentifier("offline_brain_check_result")
+        }
       } footer: {
         Text(
-          "When the PC can't be reached, Apple's on-device model answers plain questions, on this phone only. Nothing leaves the phone and nothing is saved. It can't see a photo, so questions about what's in view, receipts and reminders still wait for the PC. Needs Apple Intelligence on iOS 26."
+          "When the PC can't be reached, Apple's on-device model answers plain questions, on this phone only. Nothing leaves the phone and nothing is saved. It can't see a photo, so questions about what's in view, receipts and reminders still wait for the PC. Needs Apple Intelligence on iOS 26. \u{201C}Try ten questions\u{201D} asks it ten general-knowledge questions and says how many it answered itself; the PC's log gets the counts, not the answers."
         )
       }
 

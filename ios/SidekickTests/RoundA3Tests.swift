@@ -144,8 +144,8 @@ final class RoundA3Tests: XCTestCase {
     XCTAssertEqual(Outbox.spoken(.keep), "Saved. I'll send it when the PC is back.")
     XCTAssertEqual(Outbox.spoken(.expire), "I can't reach your PC.")
     // Both are kept as audio in the PC's voice, so they can be said while the PC is off.
-    XCTAssertTrue(Speaker.stockPhrases.contains(Outbox.spoken(.keep)))
-    XCTAssertTrue(Speaker.stockPhrases.contains(Outbox.spoken(.expire)))
+    XCTAssertTrue(StockPhrases.lines.contains(Outbox.spoken(.keep)))
+    XCTAssertTrue(StockPhrases.lines.contains(Outbox.spoken(.expire)))
   }
 
   // MARK: - One send at a time per command

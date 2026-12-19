@@ -20,6 +20,26 @@
       "offline": "expire",
       "pattern": "\\btrivia\\b",
       "photo": true
+    },
+    {
+      "camera": "stream",
+      "mode": "deep",
+      "no_photo": [
+        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\bhard(?:er)?\\b\\W+\\w"
+      ],
+      "offline": "expire",
+      "pattern": "\\bthink(?:ing)?(?:\\s+(?:really|very))?\\s+hard(?:er)?\\b",
+      "photo": true
+    },
+    {
+      "camera": "stream",
+      "mode": "deep",
+      "no_photo": [
+        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\bhard(?:er)?\\b\\W+\\w"
+      ],
+      "offline": "expire",
+      "pattern": "^\\W*(?:sidekick[,.]?\\s+)?(?:thank|thing|things|thinks)(?:\\s+(?:really|very))?\\s+hard(?:er)?\\b",
+      "photo": true
     }
   ],
   "visual": "\\b(?:this|that|these|those|here|there|it|look(?:s|ing)?|see|seeing|read|sign|label|says?|picture|photo|in front of|holding|color|colour|wearing)\\b"

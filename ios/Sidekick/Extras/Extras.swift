@@ -59,4 +59,6 @@ struct LocalReply: Equatable {
   var lang: String?
   /// False for "couldn't do it", which gets two buzzes in silent mode.
   var ok = true
+  /// `speech` as kept clips in the PC's voice (the time), for when the PC can't make the audio.
+  var pieces: [String]? = nil
 }

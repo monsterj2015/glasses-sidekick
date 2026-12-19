@@ -10,6 +10,7 @@ from pydantic import BaseModel, create_model
 from .claude_client import Claude, ClaudeError
 from .modes import DEFAULT_MODE, Mode
 from .modes import STANDARD as MODES
+from .modes.base import VISUAL
 from .tuning import DEFAULTS
 
 
@@ -90,15 +91,6 @@ def simple_ask(transcript: str, max_words: int = SIMPLE_MAX_WORDS) -> bool:
         and not re.search(VISUAL, rest, re.IGNORECASE)
         and not re.search(NOT_SIMPLE, rest, re.IGNORECASE)
     )
-
-
-# Words that mean the question is about something in view. A command that matches no keyword
-# rule is only given a photo if it has one of these: "what is this?" does, "how many calories
-# are in a banana?" does not. Skipping the photo saves the slowest step of a command.
-VISUAL = (
-    r"\b(?:this|that|these|those|here|there|it|look(?:s|ing)?|see|seeing|read|sign|label|"
-    r"says?|picture|photo|in front of|holding|color|colour|wearing)\b"
-)
 
 
 def photo_rules(modes: dict[str, Mode] = MODES) -> dict:

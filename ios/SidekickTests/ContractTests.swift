@@ -410,8 +410,26 @@ final class ContractTests: XCTestCase {
     assertSameFields(
       app: try Self.tree(JSONEncoder().encode(rules)), wire: try Self.tree(json),
       unread: Self.unread["router_rules.json"] ?? [], in: "router_rules.json")
-    XCTAssertEqual(rules.rules.map(\.mode), ["receipt", "games"])
+    XCTAssertEqual(rules.rules.map(\.mode), ["receipt", "games", "deep", "deep"])
     XCTAssertFalse(rules.visual.isEmpty)
+  }
+
+  /// The deep tier's rule, exactly as the PC sends it: a photo only when the question is about
+  /// what is in view, or when the phrase stands alone. Its `no_photo` is a lookahead, which the
+  /// phone's regex engine must take as the PC's does (Dec 18: "think hard about whether..."
+  /// took a 56 KB photo it never used).
+  func testThinkHardTakesAPhotoOnlyForAQuestionAboutWhatIsInView() throws {
+    var rules = try JSONDecoder().decode(PhotoRules.self, from: try example("router_rules.json"))
+    rules.rules = rules.rules.filter { $0.mode == "deep" }
+    XCTAssertEqual(rules.rules.count, 2, "think hard anywhere, and the recogniser's versions at the start")
+    XCTAssertEqual(rules.plan(for: "think hard about whether I should refinance"), PhotoRules.Plan.none)
+    XCTAssertEqual(rules.plan(for: "Thank hard about whether I should take the job"), PhotoRules.Plan.none)
+    XCTAssertEqual(rules.plan(for: "Think hard about whether I should buy it"), PhotoRules.Plan.none)
+    XCTAssertEqual(rules.plan(for: "think hard about this contract"), .photo(maxSide: nil))
+    XCTAssertEqual(rules.plan(for: "think hard about what I'm looking at"), .photo(maxSide: nil))
+    XCTAssertEqual(rules.plan(for: "think hard"), .photo(maxSide: nil))
+    XCTAssertEqual(rules.plan(for: "Sidekick, think hard."), .photo(maxSide: nil))
+    XCTAssertNil(rules.mode(for: "I find these things hard to read"))
   }
 
   // MARK: - Phone to PC: the log upload (POST /v1/logs)

@@ -23,8 +23,33 @@ from .live import cents
 
 OPENING = "Thinking hard, this takes a bit."
 
+# "think hard", "think harder", "think really hard", "thinking hard"; and what the phone's
+# recogniser makes of the phrase at the start of a command: "thank hard", "thing hard",
+# "things hard", "thinks hard" (the phone test of Dec 18 heard "Thank hard about whether").
+# Only "think" is taken anywhere in the command; the near-misses must open it, so "I find
+# these things hard" stays an ordinary sentence.
+_HARD = r"(?:\s+(?:really|very))?\s+hard(?:er)?\b"
+TRIGGERS = [
+    rf"\bthink(?:ing)?{_HARD}",
+    rf"^\W*(?:sidekick[,.]?\s+)?(?:thank|thing|things|thinks){_HARD}",
+]
 # "Sidekick, think hard about whether ..." -> "whether ..."; "think hard: is it ..." -> "is it ..."
-PHRASE = re.compile(r"^\s*(?:sidekick[,.]?\s+)?think hard(?:\s+about)?[,:.]?\s*", re.IGNORECASE)
+PHRASE = re.compile(
+    rf"^\s*(?:sidekick[,.]?\s+)?(?:think|thinking|thank|thing|things|thinks){_HARD}"
+    r"(?:\s+about)?[,:.]?\s*",
+    re.IGNORECASE,
+)
+# A photo goes along only when the question is about what is in view (one of IN_VIEW's words),
+# or when the phrase stands alone ("think hard" is about the photo). "Think hard about whether
+# to refinance" took a 56 KB photo for nothing on Dec 18.
+# VISUAL's everyday words ("it", "that", "there", "says") are left out here: for an unmatched
+# command an extra photo is the cheaper mistake, but "think hard about whether to buy it" is
+# not about what is in view.
+IN_VIEW = (
+    r"\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|"
+    r"picture|photo|in front of|holding|color|colour|wearing)\b"
+)
+NO_PHOTO = rf"^(?!.*{IN_VIEW}).*\bhard(?:er)?\b\W+\w"
 
 SYSTEM_PROMPT = (
     ASK_PROMPT
@@ -46,10 +71,11 @@ def question(transcript: str) -> str:
 class DeepMode(Mode):
     name = "deep"
     examples = ["think hard about whether I should refinance", "think hard about this contract"]
-    keywords = [r"\bthink hard\b"]
+    keywords = TRIGGERS
     system_prompt = SYSTEM_PROMPT
     output_schema = AskAnswer
     camera = "stream"
+    no_photo = [NO_PHOTO]
     tier = "deep"
     # Reached by its phrase only, never by the router model.
     routable = False

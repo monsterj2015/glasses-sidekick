@@ -622,6 +622,75 @@ final class ExtrasTests: XCTestCase {
       LiveRules.localTime(noon, zone: TimeZone(secondsFromGMT: 0)!), "It's 3:05 PM on Wednesday, December 16.")
   }
 
+  /// The phone test of Dec 18: offline replies in the iPhone's voice sounded like another
+  /// assistant. The time is said from kept clips in the PC's voice, the same words as above.
+  func testTheTimeIsSaidFromKeptPiecesInThePCsVoice() {
+    let utc = TimeZone(secondsFromGMT: 0)!
+    let afternoon = Date(timeIntervalSince1970: 1_797_433_500)  // 2026-12-16 15:05 UTC
+    XCTAssertEqual(
+      StockPhrases.timePieces(afternoon, zone: utc),
+      ["It's three", "oh five", "PM.", "On Wednesday,", "December", "the sixteenth."])
+    // On the hour there is no minute piece; midnight is twelve AM; the twenties take a hyphen.
+    let midnight = Date(timeIntervalSince1970: 1_797_724_800)  // 2026-12-20 00:00 UTC
+    XCTAssertEqual(StockPhrases.timePieces(midnight, zone: utc), ["It's twelve", "AM.", "On Sunday,", "December", "the twentieth."])
+    let late = Date(timeIntervalSince1970: 1_797_724_800 + 23 * 3600 + 45 * 60 + 86400)  // Dec 21 23:45
+    XCTAssertEqual(StockPhrases.timePieces(late, zone: utc), ["It's eleven", "forty-five", "PM.", "On Monday,", "December", "the twenty-first."])
+    XCTAssertEqual(StockPhrases.minuteWords(10), "ten")
+    XCTAssertEqual(StockPhrases.minuteWords(30), "thirty")
+    XCTAssertEqual(StockPhrases.dayWords(30), "the thirtieth")
+    XCTAssertEqual(StockPhrases.dayWords(31), "the thirty-first")
+    // Every piece the time can need is in the list that is kept, once, and nothing else is.
+    XCTAssertEqual(StockPhrases.timeParts.count, 12 + 59 + 2 + 7 + 12 + 31)
+    XCTAssertEqual(Set(StockPhrases.timeParts).count, StockPhrases.timeParts.count)
+    for date in [afternoon, midnight, late] {
+      for piece in StockPhrases.timePieces(date, zone: utc) {
+        XCTAssertTrue(StockPhrases.timeParts.contains(piece), piece)
+      }
+    }
+    // The app's own lines are kept too, and the time's clips come after them.
+    XCTAssertTrue(StockPhrases.all.starts(with: StockPhrases.lines))
+    XCTAssertTrue(StockPhrases.lines.contains("Paused."))
+    XCTAssertTrue(StockPhrases.lines.contains(LiveRules.pcNeeded))
+    XCTAssertTrue(StockPhrases.lines.allSatisfy { !$0.isEmpty })
+  }
+
+  /// The fetch stops at the first failure (the PC went away) and picks up at the next refresh;
+  /// a voice that is complete costs nothing to check again.
+  @MainActor
+  func testKeptClipsAreFetchedUntilThePCStopsAnswering() async {
+    let voice = "test-\(UUID().uuidString)"
+    addTeardownBlock { for phrase in StockPhrases.all { PhraseCache.remove(phrase, voice: voice) } }
+    var asked: [String] = []
+    var fail = 3
+    let fetched = await StockPhrases.refresh(voice: voice) { phrase in
+      asked.append(phrase)
+      fail -= 1
+      if fail < 0 { throw URLError(.notConnectedToInternet) }
+      return Data([1, 2, 3])
+    }
+    XCTAssertEqual(fetched, 3)
+    XCTAssertEqual(asked, Array(StockPhrases.all.prefix(4)), "lines first, then it stopped")
+    XCTAssertNotNil(PhraseCache.load(StockPhrases.all[0], voice: voice))
+    XCTAssertNil(PhraseCache.load(StockPhrases.all[3], voice: voice))
+    // The next refresh carries on from where it stopped.
+    let rest = await StockPhrases.refresh(voice: voice) { _ in Data([1]) }
+    XCTAssertEqual(rest, StockPhrases.all.count - 3)
+    var again = 0
+    _ = await StockPhrases.refresh(voice: voice) { _ in
+      again += 1
+      return Data([1])
+    }
+    XCTAssertEqual(again, 0, "complete: nothing asked")
+    // A fixed line shown as a local reply with the PC off (the live-lookup line) is found by
+    // its words, which is how `showLocal` plays it in the PC's voice.
+    XCTAssertEqual(PhraseCache.load(LiveRules.pcNeeded, voice: voice), Data([1]))
+    XCTAssertTrue(PhraseCache.has(LiveRules.pcNeeded, voice: voice))
+    XCTAssertFalse(PhraseCache.has("not a kept line", voice: voice))
+    XCTAssertEqual(Set(StockPhrases.all.map { PhraseCache.fileName($0, voice: voice) }).count, StockPhrases.all.count)
+    let noVoice = await StockPhrases.refresh(voice: "") { _ in Data() }
+    XCTAssertEqual(noVoice, 0, "no PC voice, nothing kept")
+  }
+
   func testWeatherFromThePhoneNamesItsSourceWhenThePCIsOff() throws {
     let json = """
       {"utc_offset_seconds": -18000,

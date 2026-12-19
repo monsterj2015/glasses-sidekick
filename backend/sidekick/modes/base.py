@@ -14,6 +14,15 @@ from ..claude_client import Claude
 from ..config import Settings
 from ..timing import Spans
 
+# Words that mean the question is about something in view. A command that matches no keyword
+# rule is only given a photo if it has one of these: "what is this?" does, "how many calories
+# are in a banana?" does not. Skipping the photo saves the slowest step of a command. Here,
+# not in router.py, so a mode (deep) can use it in its own `no_photo` without a cycle.
+VISUAL = (
+    r"\b(?:this|that|these|those|here|there|it|look(?:s|ing)?|see|seeing|read|sign|label|"
+    r"says?|picture|photo|in front of|holding|color|colour|wearing)\b"
+)
+
 
 @dataclass
 class CommandContext:

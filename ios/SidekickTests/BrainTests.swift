@@ -91,6 +91,65 @@ final class BrainTests: XCTestCase {
     }
   }
 
+  /// The phone test of Dec 18: "what's the capital of Australia" got "that will have to wait
+  /// until the computer is back", logged as an answer. A deferral is now told apart from an
+  /// answer and handed on, and the instructions make general knowledge the model's own job.
+  func testTheInstructionsMakeGeneralKnowledgeTheModelsOwnJob() {
+    let words = OfflineBrain.instructions
+    XCTAssertTrue(words.contains("Answer general-knowledge questions yourself"))
+    XCTAssertTrue(words.contains("facts, places, history"))
+    XCTAssertFalse(words.contains("cannot save, remind, search or look anything up"), "the old blanket ban")
+    XCTAssertTrue(words.contains("only for those say it will have to wait"))
+    XCTAssertTrue(OfflineBrain.isDeferral("That will have to wait until the computer is back."))
+    XCTAssertTrue(OfflineBrain.isDeferral("I can't answer that right now; it needs the computer."))
+    XCTAssertTrue(OfflineBrain.isDeferral("I have no access to your notes."))
+    XCTAssertFalse(OfflineBrain.isDeferral("Canberra is the capital of Australia."))
+    XCTAssertFalse(OfflineBrain.isDeferral("The computer is a machine that follows instructions."))
+    // Only the model speaking of itself counts: these are answers.
+    XCTAssertFalse(OfflineBrain.isDeferral("Scientists cannot answer that yet."))
+    XCTAssertFalse(OfflineBrain.isDeferral("Prisoners had no access to books."))
+  }
+
+  @MainActor
+  func testADeferralIsHandedOnNotSpokenAsAnAnswer() async {
+    let brain = OfflineBrain(model: FakeModel(result: .success("That will have to wait until the computer is back.")))
+    let deferred = await brain.ask("what's the capital of Australia", id: "t4")
+    XCTAssertEqual(deferred, .deferred)
+    let reply = await brain.reply(to: "what's the capital of Australia", id: "t4")
+    XCTAssertNil(reply)
+    let answered = await OfflineBrain(model: FakeModel(result: .success("Canberra."))).ask("the capital of Australia", id: "t5")
+    XCTAssertEqual(answered, .answered("Canberra."))
+  }
+
+  /// Answers by question, so the ten-question check can be tried without Apple's model.
+  private struct ScriptedModel: OnDeviceModel {
+    var availability: OnDeviceAvailability = .available
+    var answers: [String: String]
+    func answer(_ question: String, instructions: String) async throws -> String {
+      guard let said = answers[question] else { throw OnDeviceModelError.failed("no script") }
+      return said
+    }
+  }
+
+  @MainActor
+  func testTheTenQuestionCheckCountsAnswersDeferralsAndFailures() async {
+    XCTAssertEqual(OfflineBrainCheck.questions.count, 10)
+    XCTAssertEqual(Set(OfflineBrainCheck.questions).count, 10)
+    var answers = Dictionary(uniqueKeysWithValues: OfflineBrainCheck.questions.map { ($0, "An answer.") })
+    answers["what's the capital of Australia"] = "That will have to wait until the computer is back."
+    answers["who wrote Pride and Prejudice"] = "I can't answer that one here."
+    answers["what's 15 percent of 80"] = nil
+    let outcome = await OfflineBrainCheck.outcome(of: OfflineBrain(model: ScriptedModel(answers: answers)))
+    XCTAssertEqual(outcome.answered.count, 7)
+    XCTAssertEqual(outcome.deferred, ["what's the capital of Australia", "who wrote Pride and Prejudice"])
+    XCTAssertEqual(outcome.failed, ["what's 15 percent of 80"])
+    XCTAssertEqual(
+      outcome.summary,
+      "7 of 10 answered. Put off: what's the capital of Australia; who wrote Pride and Prejudice. No answer: what's 15 percent of 80.")
+    let all = await OfflineBrainCheck.outcome(of: OfflineBrain(model: FakeModel(result: .success("Yes."))))
+    XCTAssertEqual(all.summary, "10 of 10 answered.")
+  }
+
   func testEveryAvailabilityHasItsOwnWords() {
     let states: [OnDeviceAvailability] = [
       .available, .appleIntelligenceOff, .deviceNotEligible, .modelNotReady, .needsIOS26, .other("x"),

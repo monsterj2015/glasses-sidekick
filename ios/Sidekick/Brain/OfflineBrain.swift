@@ -50,13 +50,27 @@ struct OfflineBrain {
   /// Spoken replies stay short: the model's words are cut at a sentence end past this.
   static let mostWords = 60
 
+  /// The phone test of Dec 18: "what's the capital of Australia" got "that will have to wait
+  /// until the computer is back", because the old instructions said the model "cannot look
+  /// anything up" and it took a fact for a lookup. Now general knowledge is its job, and only
+  /// the wearer's own data, the camera, the internet and actions wait for the PC.
   static let instructions = """
     You are Sidekick, a voice assistant in a pair of smart glasses, answering on the wearer's \
-    phone while their home computer is unreachable. Reply in one or two short spoken sentences \
-    of plain text, with no lists, headings, markdown or symbols. You cannot see anything, and \
-    you cannot save, remind, search or look anything up; if asked to, say it will have to wait \
-    until the computer is back. Never say or guess who a person is.
+    phone while their home computer is unreachable. Answer general-knowledge questions yourself, \
+    from what you know: facts, places, history, words and their meanings, science, arithmetic, \
+    unit conversions, recipes and how-to advice. Reply in one or two short spoken sentences of \
+    plain text, with no lists, headings, markdown or symbols. You cannot see anything, and you \
+    have no access to the wearer's saved notes, receipts or reminders, nor to the internet, \
+    today's news, prices or the weather; only for those say it will have to wait until the \
+    computer is back. Never say or guess who a person is.
     """
+
+  /// True when the model put a question off to the computer instead of answering it.
+  static func isDeferral(_ text: String) -> Bool {
+    text.range(
+      of: #"\b(?:wait (?:until|till|for) (?:the|your) computer|computer is back|I (?:can['’]?t|cannot) (?:answer|help with)|I (?:have no|don['’]?t have) access to)\b"#,
+      options: [.regularExpression, .caseInsensitive]) != nil
+  }
 
   var model: any OnDeviceModel
 
@@ -93,33 +107,55 @@ struct OfflineBrain {
     return kept.joined(separator: " ")
   }
 
+  /// What came of one question.
+  enum Outcome: Equatable {
+    case answered(String)
+    /// The model put the question off to the computer instead of answering it.
+    case deferred
+    /// No model, a decline, a failure or an empty answer.
+    case nothing
+  }
+
   /// Asks the model. The reply to show, or nil when the command should go on to direct mode or
-  /// the queue (no model, a decline, a failure, an empty answer); what happened is logged.
+  /// the queue (no model, a decline, a deferral, a failure, an empty answer); what happened is
+  /// logged.
   @MainActor
   func reply(to question: String, id: String) async -> LocalReply? {
+    guard case .answered(let words) = await ask(question, id: id) else { return nil }
+    return LocalReply(speech: words, display: words, route: Self.route)
+  }
+
+  @MainActor
+  func ask(_ question: String, id: String) async -> Outcome {
     let state = model.availability
     guard state.ready else {
       Log.info("brain", "offline_unavailable", state.words, ["id": id])
-      return nil
+      return .nothing
     }
     do {
       let words = Self.tidy(try await model.answer(question, instructions: Self.instructions))
       guard !words.isEmpty else {
         Log.warn("brain", "offline_failed", "The model answered with nothing", ["id": id])
-        return nil
+        return .nothing
+      }
+      // Put off to the PC: handed on like a decline, so direct mode or the queue can have it,
+      // and logged apart from an answer (Dec 18: a deferral was logged as 39 answered characters).
+      guard !Self.isDeferral(words) else {
+        Log.info("brain", "offline_deferred", "\(words.count) characters", ["id": id])
+        return .deferred
       }
       Log.info("brain", "offline_answered", "\(words.count) characters", ["id": id])
-      return LocalReply(speech: words, display: words, route: Self.route)
+      return .answered(words)
     } catch OnDeviceModelError.declined(let why) {
       // Apple's guardrails decline benign questions at times; handed on, so Claude can answer.
       Log.info("brain", "offline_declined", why, ["id": id])
-      return nil
+      return .nothing
     } catch OnDeviceModelError.failed(let why) {
       Log.warn("brain", "offline_failed", why, ["id": id])
-      return nil
+      return .nothing
     } catch {
       Log.warn("brain", "offline_failed", error.localizedDescription, ["id": id])
-      return nil
+      return .nothing
     }
   }
 }

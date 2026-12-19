@@ -370,7 +370,7 @@ extension PhoneWeather {
     case .time:
       guard let name = LiveRules.place(in: text) else {
         let said = LiveRules.localTime()
-        return LocalReply(speech: said, display: said)
+        return LocalReply(speech: said, display: said, pieces: StockPhrases.timePieces())
       }
       guard let spot = try? await PhoneWeather.find(name),
         let forecast = try? await PhoneWeather.forecast(lat: spot.lat, lon: spot.lon),
