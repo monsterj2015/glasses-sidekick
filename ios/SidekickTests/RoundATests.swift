@@ -71,6 +71,7 @@ final class RoundATests: XCTestCase {
     // Two minutes on, nothing is held at all: that is "nothing heard", not "nothing new".
     XCTAssertFalse(heard.nothingNewSinceSave(now: t0 + 400))
     // An older mark never moves the line back.
+    heard.markSaved(upTo: 63)
     heard.markSaved(upTo: 1)
     XCTAssertEqual(heard.savedUpTo, 63)
   }
