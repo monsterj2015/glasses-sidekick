@@ -387,8 +387,9 @@ jobs:
     needs: build-for-testing
     runs-on: macos-26
     # Failed tests are run once more at the end, so a few real failures in one shard take a while.
-    # A repeat run started by hand (iterations) takes that many times longer.
-    timeout-minutes: ${{ (inputs.iterations || '1') != '1' && 240 || 45 }}
+    # A repeat run started by hand (iterations) takes that many times longer. 55, not 45, since
+    # ui-1 also runs the screenshot tour (about 25 minutes; run 50523782053 ran out at 45).
+    timeout-minutes: ${{ (inputs.iterations || '1') != '1' && 240 || 55 }}
     strategy:
       fail-fast: false
       matrix:
