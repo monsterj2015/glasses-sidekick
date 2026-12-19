@@ -25,6 +25,9 @@ from .images import EncodedImage
 # Haiku has no such option.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-fable-5-2")
+# Every model call's cost in this process, wherever its usage row went. Some evals keep their
+# rows in a throwaway database; `sidekick eval` notes the part that did not reach the real one.
+spent_in_process = 0.0
 
 
 # Added to every system prompt, in one place, so no mode and no future mode can leave it out.
@@ -504,6 +507,8 @@ class Claude:
         # counting nothing would switch the guard off.
         price = price_for(reply.model, self.settings.prices) or dearest(self.settings.prices)
         cost = cost_of(reply.usage, price, discount)
+        global spent_in_process
+        spent_in_process += cost
         self.conn.execute(
             "INSERT INTO usage (ts, capture_id, purpose, model, input_tokens, output_tokens,"
             " cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?,?,?,?,?,?,?,?,?)",

@@ -203,6 +203,25 @@ def log_line(r, count: int = 1) -> str:
     )
 
 
+def cmd_report(args: argparse.Namespace) -> int:
+    from . import report
+
+    conn = connect(load_settings().db_path)
+    since = report.parse_since(args.since)
+    if args.cost:
+        until = report.datetime.now(report.UTC)
+        print("Served (usage table):")
+        print("\n".join(report.cost(conn, since, until)))
+        print("\nEvals (data/eval_spend.jsonl):")
+        print("\n".join(report.eval_spend(load_settings().data_dir, since, until)))
+        return 0
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    print(report.render(conn, since, test=args.test), end="")
+    if args.mark:
+        report.remember(conn, report.datetime.now(report.UTC))
+    return 0
+
+
 def cmd_logs(args: argparse.Namespace) -> int:
     conn = connect(load_settings().db_path)
     if args.check:
@@ -362,6 +381,23 @@ def _eval_latency(args: argparse.Namespace) -> int:
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
+    from . import claude_client, report
+
+    settings = load_settings()
+    before = claude_client.spent_in_process
+    served_before = report.served_total(settings.db_path)
+    try:
+        return _run_eval(args)
+    finally:
+        # Evals that use the real database have their rows there already (report --cost counts
+        # them as served); only the rest, from throwaway databases, goes to the ledger.
+        spent = claude_client.spent_in_process - before
+        elsewhere = spent - (report.served_total(settings.db_path) - served_before)
+        if elsewhere > 1e-9:
+            report.note_eval_spend(settings.data_dir, args.what, elsewhere)
+
+
+def _run_eval(args: argparse.Namespace) -> int:
     from .evals import PASS_MARK, RECEIPT_FIXTURES, run_receipt_eval
     from .modes.receipt import money
 
@@ -451,6 +487,17 @@ def main(argv: list[str] | None = None) -> int:
         "--check", action="store_true", help="the latest glasses check from the phone, as a table"
     )
     p.set_defaults(func=cmd_logs)
+
+    p = sub.add_parser("report", help="one readable digest of the phone's logs for a window")
+    p.add_argument("--since", default="30m", help='"30m", "2h", "1d" or an ISO time (default 30m)')
+    p.add_argument("--test", action="store_true", help="add the phone-test answers (PHONE_TEST.md)")
+    p.add_argument("--cost", action="store_true", help="only the model spend for the window")
+    p.add_argument(
+        "--mark",
+        action="store_true",
+        help='remember this point: the next "New since the last report" starts here',
+    )
+    p.set_defaults(func=cmd_report)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
     p.add_argument(

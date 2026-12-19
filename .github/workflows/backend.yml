@@ -2,7 +2,8 @@ name: backend
 
 on:
   push:
-    branches: [main]
+    # Commits go to work; main only moves to a green work commit (scripts/promote.py).
+    branches: [work]
   pull_request:
   workflow_dispatch:
 
@@ -28,7 +29,7 @@ jobs:
         run: pip install -e "backend[dev]"
 
       - name: Lint
-        run: ruff check backend
+        run: ruff check backend scripts
 
       - name: Test
         run: pytest backend

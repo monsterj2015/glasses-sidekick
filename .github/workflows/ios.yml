@@ -20,7 +20,9 @@ name: ios
 
 on:
   push:
-    branches: [main]
+    # Commits go to work; main only moves to a green work commit (scripts/promote.py), so
+    # it never needs a run of its own.
+    branches: [work]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
@@ -45,6 +47,9 @@ on:
       - "backend/sidekick/timing.py"
       - "backend/sidekick/fake_claude.py"
       - "backend/sidekick/tuning.py"
+      # Status > Phone test's steps, which serve --fake hands the UI test.
+      - "backend/sidekick/phone_test.py"
+      - "PHONE_TEST.md"
   workflow_dispatch:
     inputs:
       release_channel:
