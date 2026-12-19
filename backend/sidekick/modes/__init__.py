@@ -20,6 +20,7 @@ from .live import LiveMode
 from .note import NoteMode
 from .pet import PetMode
 from .plant import PlantMode
+from .promise import PromiseMode
 from .receipt import ReceiptMode
 from .rules import RulesMode
 from .spend import SpendMode
@@ -47,6 +48,8 @@ MODES: dict[str, Mode] = {
         CompareMode(),
         PetMode(),
         FindMode(),
+        # "I sent Priya the report": after every saving mode, so a tie goes to them.
+        PromiseMode(),
         # After every narrower mode, so "what did I spend today" and "price check this" stay
         # where they were; before ask, so a question about today is not answered from memory.
         LiveMode(),
@@ -55,7 +58,7 @@ MODES: dict[str, Mode] = {
 }
 
 # Modes that are off until their setting is switched on.
-FLAGGED = {"translate": "translator", "deep": "deep"}
+FLAGGED = {"translate": "translator", "deep": "deep", "promise": "promises"}
 
 
 def active(settings) -> dict[str, Mode]:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from . import brain_job, budget, forget
+from . import brain_job, budget, forget, promises
 from .claude_client import ClaudeError
 from .pipeline import Deps, session
 
@@ -20,6 +20,9 @@ def run_once(deps: Deps) -> dict:
     # network calls, and nothing else should wait on them.
     with session(deps) as own:
         done["photos_deleted"] = forget.run_retention(own.conn, own.settings)
+        if own.settings.promises and promises.weekly_due(own.conn):
+            # Sunday evening: the week's kept and missed promises, from the database alone.
+            done["promises_week"] = promises.weekly_review(own.conn) or "(none)"
         try:
             done["findings"] = brain_job.collect(own.conn, own.claude)
             over = budget.status(own.conn, own.settings).blocked

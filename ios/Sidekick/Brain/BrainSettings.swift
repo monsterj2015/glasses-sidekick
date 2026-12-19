@@ -39,6 +39,15 @@ struct BrainSettingsView: View {
           "\u{201C}Sidekick, think hard about \u{2026}\u{201D} sends that one question to Claude Fable, the deep model. It says \u{201C}Thinking hard, this takes a bit\u{201D} first, and the answer's cost is on its card. Only that phrase reaches it, and it stops for the day at its own limit (75 cents by default). The PC's switch is SIDEKICK_DEEP=1; with it on, the nightly review runs on the deep model too, at the batch price."
         )
       }
+
+      Section {
+        LabeledContent("Promises, on the PC", value: onOff(model.backendStatus?.features?.promises))
+          .accessibilityIdentifier("promises_pc")
+      } footer: {
+        Text(
+          "When a note is saved (\u{201C}Sidekick, save that\u{201D}, \u{201C}remember that \u{2026}\u{201D}), the PC reads its words once for promises: who, what and by when. Each becomes a reminder on the Brain tab marked as a promise. \u{201C}I sent Priya the report\u{201D} or \u{201C}mark \u{2026} done\u{201D} closes one; \u{201C}what did I promise\u{201D} lists them. Sunday evening the PC counts the week's kept and missed promises and says so at the next command. Only the saved words are read; no audio exists on the PC. The PC's switch is SIDEKICK_PROMISES=1."
+        )
+      }
     }
     .navigationTitle("Brain 2.0")
     .onAppear { model.refreshOfflineBrainState() }

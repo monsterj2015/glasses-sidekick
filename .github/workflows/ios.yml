@@ -444,6 +444,8 @@ jobs:
           export SIDEKICK_MORNING_BRIEF=1
           # The deep tier too: --fake answers "think hard" with a canned line, no model.
           export SIDEKICK_DEEP=1
+          # The commitment catcher: --fake finds a canned promise only in a note with "I'll".
+          export SIDEKICK_PROMISES=1
           nohup sh -c 'python -m pip install -q uv && python -m uv pip install --system -q -e backend && exec python -m sidekick serve --fake' \
             > "$RUNNER_TEMP/backend.log" 2>&1 &
 

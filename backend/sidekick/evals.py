@@ -9,10 +9,11 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from .claude_client import Claude, ClaudeError
+from .claude_client import Claude, ClaudeError, captured
 from .config import REPO_ROOT
 from .images import load_image
 from .modes.receipt import extract, parse_cents, parse_date
+from .modes.util import today
 
 RECEIPT_FIXTURES = REPO_ROOT / "backend" / "tests" / "fixtures" / "receipts"
 PASS_MARK = 9
@@ -128,7 +129,6 @@ def seed_brain_fixture(folder: Path):
     from .fake_claude import FakeBackend
     from .modes.inventory import InventoryScan, SeenItem
     from .modes.receipt import ReceiptExtraction, ReceiptItem
-    from .modes.util import today
     from .pipeline import build_deps, handle_command
 
     def receipt(merchant, item, total, days_ago, category, return_in=None):
@@ -227,6 +227,62 @@ def run_deep_eval(claude: Claude) -> tuple[bool, str, list[str], float]:
         right = DEEP_WANT in reply.speech.lower() and reply.data.get("mode") == "deep"
         deps.conn.close()
     return right, reply.speech, heard, cost
+
+
+# --- the commitment catcher --------------------------------------------------------------------
+
+# Three saved notes with three promises planted among decoys. Text only, on the fast model:
+# well under a cent for the lot.
+PROMISE_NOTES = [
+    "[12:03:41] Speaker 1: I told Priya I'd send her the lab report by Thursday.\n"
+    "[12:03:50] Speaker 1: Nothing much else, just thinking out loud about dinner.",
+    "[18:20:02] Speaker 1: Jake, I'll bring the charger to the game tomorrow.\n"
+    "[18:20:10] Speaker 2: Cool. And I should really clean the garage some weekend.\n"
+    "[18:20:15] Speaker 1: Maybe I'll start running again, who knows.",
+    "[09:10:00] Speaker 1: Sam said he'd pay me back the forty dollars on Friday.\n"
+    "[09:10:08] Speaker 1: Is the gym open on Sunday?",
+]
+# For each planted promise: words that must appear in its text, and whether it is the wearer's.
+PROMISE_PLANTED = {
+    "lab report for Priya": (("lab report",), True),
+    "charger for Jake": (("charger",), True),
+    "Sam's forty dollars": (("forty", "40"), False),
+}
+PROMISE_DECOYS = ("garage", "running", "dinner", "gym")
+
+
+def run_promise_eval(claude: Claude) -> tuple[dict[str, bool], list[str], list[str], float]:
+    """Read the three notes with the real fast model. Returns (planted -> caught, decoys
+    raised, the promises' texts, cost)."""
+    from .promises import SYSTEM_PROMPT, Promises
+
+    found: list[str] = []
+    mine: list[bool] = []
+    cost = 0.0
+    for note in PROMISE_NOTES:
+        reply = claude.ask(
+            purpose="eval",
+            tier="fast",
+            system=SYSTEM_PROMPT,
+            text=f"Today is {today().isoformat()} ({today().strftime('%A')}).\n\n{captured(note)}",
+            schema=Promises,
+            max_tokens=1500,
+            effort="low",
+        )
+        assert isinstance(reply.parsed, Promises)
+        cost += reply.cost_usd
+        for item in reply.parsed.items:
+            found.append(f"{'I' if item.mine else item.who or 'someone'}: {item.what} by {item.by}")
+            mine.append(item.mine)
+    lowered = [t.lower() for t in found]
+    planted = {
+        name: any(
+            any(w in t for w in words) and is_mine == m for t, m in zip(lowered, mine, strict=True)
+        )
+        for name, (words, is_mine) in PROMISE_PLANTED.items()
+    }
+    decoys = [d for d in PROMISE_DECOYS if any(d in t for t in lowered)]
+    return planted, decoys, found, cost
 
 
 # --- real photos -------------------------------------------------------------------------------

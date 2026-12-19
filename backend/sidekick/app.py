@@ -405,6 +405,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 "translator": deps.settings.translator,
                 "morning_brief": deps.settings.morning_brief,
                 "deep": deps.settings.deep,
+                "promises": deps.settings.promises,
             },
         }
 

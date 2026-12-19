@@ -64,6 +64,9 @@ class Settings:
     deep_model: str = "claude-fable-5-2"
     # Thinking hard stops for the day at this many dollars, inside the monthly guard. 0: off.
     deep_daily_cap_usd: float = 0.75
+    # Brain 2.0: the commitment catcher. A saved note is read once by the fast model for
+    # promises (who, what, by when), which become reminders. Off by default.
+    promises: bool = False
     # Live answers (weather, news, prices...). Web searches for them stop for the day at this
     # many dollars; weather and the time are free and carry on. 0 turns the cap off.
     live_daily_cap_usd: float = 0.25
@@ -116,6 +119,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         translator=flag("SIDEKICK_TRANSLATOR"),
         morning_brief=flag("SIDEKICK_MORNING_BRIEF"),
         deep=flag("SIDEKICK_DEEP"),
+        promises=flag("SIDEKICK_PROMISES"),
         deep_model=os.environ.get("SIDEKICK_DEEP_MODEL", defaults.deep_model),
         deep_daily_cap_usd=float(
             os.environ.get("SIDEKICK_DEEP_DAILY_CAP_USD", defaults.deep_daily_cap_usd)

@@ -63,6 +63,7 @@ MADE_HERE = (
     "controls.json",
     "router_rules.json",
     "brief_morning.json",
+    "brain_reminders.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json",)
 
@@ -380,6 +381,39 @@ def test_the_morning_brief_with_something_due_and_something_next(deps, monkeypat
         "Good morning. It's Friday, December 18. Today: water the fern."
     )
     check("brief_morning.json", body)
+
+
+def test_the_reminders_list_with_a_promise_and_a_reminder_of_my_own(deps):
+    """GET /v1/brain/reminders with a promise the commitment catcher caught (Brain 2.0) next to
+    an ordinary reminder. Neither has a due date, so the example does not change with the
+    day it is made on."""
+    from sidekick import promises
+    from sidekick.promises import Promise, Promises
+
+    deps.settings = replace(deps.settings, promises=True)
+    on = Deps(
+        settings=deps.settings,
+        conn=deps.conn,
+        claude=Claude(deps.claude.backend, deps.settings, deps.conn),
+    )
+    api = TestClient(create_app(on, ShortVoice()))
+    send(api, "remind me about the dentist form", "contract-reminder-0001")
+    on.claude.backend.answers = [
+        Promises(
+            items=[Promise(mine=True, who="Priya", what="Send the lab report", by=None, done=False)]
+        )
+    ]
+    send(
+        api,
+        "save that",
+        "contract-promise-0001",
+        buffer="[10:00:00] Speaker 1: I told Priya I'd send her the lab report.",
+    )
+    assert promises.open_promises(deps.conn)
+    body = api.get("/v1/brain/reminders", headers=AUTH).json()
+    assert [r["promise"] for r in body["open"]] == [False, True]
+    assert body["open"][1]["who"] == "Priya"
+    check("brain_reminders.json", body)
 
 
 def test_the_photo_rules_with_one_kept_and_one_expiring_mode(api):

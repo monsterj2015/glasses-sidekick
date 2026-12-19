@@ -220,6 +220,22 @@ def demo_responder(call: FakeCall) -> Answer:
                 full="Canned deep answer from --fake. Reasoning: none, it is canned.",
             )
         return call.schema(speech="This is a canned answer.", full="Canned answer from --fake.")
+    if name == "Promises":
+        # The commitment catcher (SIDEKICK_PROMISES=1): a note with "I'll" in it holds one
+        # canned promise, any other note holds none, so the UI tests' notes stay "Saved."
+        if "i'll" in call.text.lower():
+            return call.schema(
+                items=[
+                    {
+                        "mine": True,
+                        "who": "Priya",
+                        "what": "Send the lab report",
+                        "by": None,
+                        "done": False,
+                    }
+                ]
+            )
+        return call.schema(items=[])
     canned = DEMO_ANSWERS.get(name)
     if canned is not None:
         return call.schema(**canned)

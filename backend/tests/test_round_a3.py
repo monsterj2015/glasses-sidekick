@@ -8,7 +8,20 @@ from sidekick.modes import MODES
 from sidekick.router import photo_rules
 
 # Modes that save something: the phone holds these until the PC is back.
-KEEP = {"note", "receipt", "find", "brain", "spend", "inventory", "pet", "plant", "rules", "forget"}
+KEEP = {
+    "note",
+    "receipt",
+    "find",
+    "brain",
+    "spend",
+    "inventory",
+    "pet",
+    "plant",
+    "rules",
+    "forget",
+    # "I sent Priya the report" closes a promise on the PC; it waits like a reminder does.
+    "promise",
+}
 
 
 def test_every_mode_says_keep_or_expire_and_only_the_saving_ones_are_kept():

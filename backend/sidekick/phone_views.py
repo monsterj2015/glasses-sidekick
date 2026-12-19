@@ -352,6 +352,9 @@ def _reminder(row: sqlite3.Row, now: datetime) -> dict:
         # Found by the nightly review, as opposed to asked for.
         "found": row["source"] == "brain",
         "done": row["done_at"] is not None,
+        # Caught in a saved note by the commitment catcher (Brain 2.0), and to whom.
+        "promise": row["source"] == "promise",
+        "who": row["who"],
     }
 
 

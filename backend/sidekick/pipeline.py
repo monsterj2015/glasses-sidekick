@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import sqlite3
 import threading
@@ -13,7 +14,7 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
-from . import brain_job, budget, forget, live, routes
+from . import brain_job, budget, forget, live, promises, routes
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
@@ -26,6 +27,7 @@ from .router import match_keywords, quick_ask, route
 from .timing import Spans
 from .tuning import Tuning, load_tuning
 
+log = logging.getLogger("sidekick")
 ID_PATTERN = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
@@ -207,6 +209,8 @@ def ignored(transcript: str, spans: Spans) -> Reply:
 
 # Modes whose replies should not have a nightly-review heads-up put in front of them.
 NO_HEADS_UP = {"games", "brain", "forget", "note"}
+# Modes whose saved words ("save that", "remember that ...") are read for promises.
+PROMISE_MODES = {"note", "find"}
 
 
 def _handle(
@@ -363,6 +367,26 @@ def _handle(
         except ClaudeError as e:
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
         else:
+            if settings.promises and mode_name in PROMISE_MODES and reply.data.get("note"):
+                # The commitment catcher: a saved note is read once for promises (Brain 2.0).
+                # When the reply is streamed, "Saved." goes out before the model is asked, and
+                # what was caught follows it as the rest of the speech.
+                if on_speech is not None and reply.speech:
+                    on_speech(reply.speech)
+                try:
+                    added, kept = promises.catch(
+                        conn, deps.claude, capture_id, str(reply.data["note"]), when
+                    )
+                except Exception:
+                    # The note is saved whatever happens to the catch; a failure here is logged
+                    # and the reply stays "Saved." rather than failing a command that worked.
+                    log.exception("promise catch failed for %s", capture_id)
+                    added, kept = [], []
+                if added or kept:
+                    said = promises.spoken(added, kept)
+                    reply.speech = f"{reply.speech} {said}".strip()
+                    reply.display = f"{reply.display}\n\n{said}"
+                    reply.data = {**reply.data, "promises": added, "kept": kept}
             if mode_name not in NO_HEADS_UP:
                 # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
                 if on_speech is None:

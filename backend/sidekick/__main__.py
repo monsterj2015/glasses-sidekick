@@ -240,9 +240,22 @@ def cmd_logs(args: argparse.Namespace) -> int:
 
 def _eval_text(what: str, deps) -> int:
     from . import budget
-    from .evals import run_brain_eval, run_deep_eval, run_router_eval
+    from .evals import run_brain_eval, run_deep_eval, run_promise_eval, run_router_eval
 
     before = budget.month_spend(deps.conn)
+    if what == "promises":
+        planted, decoys, found, cost = run_promise_eval(deps.claude)
+        for text in found:
+            print(f"  - {text}")
+        for name, hit in planted.items():
+            print(f"{'PASS' if hit else 'FAIL'}  caught the {name}")
+        print(
+            f"{'PASS' if not decoys else 'FAIL'}  left the decoys alone"
+            + (f" (raised: {decoys})" if decoys else "")
+        )
+        passed, total = sum(planted.values()), len(planted)
+        print(f"\n{passed}/{total}. Cost: ${cost:.4f}")
+        return 0 if passed == total and not decoys else 1
     if what == "deep":
         right, speech, heard, cost = run_deep_eval(deps.claude)
         opened = bool(heard) and heard[0].startswith("Thinking hard")
@@ -348,7 +361,7 @@ def cmd_eval(args: argparse.Namespace) -> int:
         # The deep model is checked and priced whether or not SIDEKICK_DEEP is on in .env.
         settings = replace(settings, deep=True)
     deps = _real_deps(settings, check_models=True)
-    if args.what in ("router", "brain", "deep"):
+    if args.what in ("router", "brain", "deep", "promises"):
         return _eval_text(args.what, deps)
     folder = Path(args.dir) if args.dir else RECEIPT_FIXTURES
     results = run_receipt_eval(deps.claude, folder)
@@ -421,7 +434,9 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
-    p.add_argument("what", choices=["receipts", "router", "brain", "deep", "photos", "latency"])
+    p.add_argument(
+        "what", choices=["receipts", "router", "brain", "deep", "promises", "photos", "latency"]
+    )
     p.add_argument("--dir", help="folder with receipt images or photos; for latency, one photo")
     p.add_argument("--runs", type=int, default=5, help="latency: how many times to ask")
     p.add_argument(

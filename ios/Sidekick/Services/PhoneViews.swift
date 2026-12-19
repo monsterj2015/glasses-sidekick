@@ -84,8 +84,8 @@ struct BrainTimeline: Decodable, Equatable {
 }
 
 /// GET /v1/brain/reminders.
-struct BrainReminders: Decodable, Equatable {
-  struct Reminder: Decodable, Equatable, Identifiable {
+struct BrainReminders: Codable, Equatable {
+  struct Reminder: Codable, Equatable, Identifiable {
     var id: Int
     var text: String
     var due: String?
@@ -94,6 +94,17 @@ struct BrainReminders: Decodable, Equatable {
     /// Found by the nightly review, as opposed to asked for.
     var found: Bool
     var done: Bool
+    /// Caught in a saved note by the commitment catcher (Brain 2.0), and the person it was
+    /// made to, as the wearer said the name. Older PCs send neither.
+    var promise: Bool?
+    var who: String?
+
+    /// "Promise to Priya", "Promise", or nothing for an ordinary reminder.
+    var promiseLabel: String? {
+      guard promise == true else { return nil }
+      if let who, !who.isEmpty { return "Promise to \(who)" }
+      return "Promise"
+    }
   }
   var open: [Reminder]
   var done: [Reminder]

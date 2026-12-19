@@ -716,6 +716,17 @@ final class ExtrasTests: XCTestCase {
     XCTAssertEqual(reminders.open(in: .soon).map(\.id), [1])
     XCTAssertEqual(reminders.open(in: .later).map(\.id), [2])
     XCTAssertEqual(reminders.open(in: .undated).map(\.id), [3])
+    // An older PC sends no promise fields; the rows are ordinary reminders.
+    XCTAssertNil(reminders.open[0].promiseLabel)
+    let promise = BrainReminders.Reminder(
+      id: 4, text: "Send the lab report (Priya)", due: nil, due_words: nil, days_left: nil, found: false,
+      done: false, promise: true, who: "Priya")
+    XCTAssertEqual(promise.promiseLabel, "Promise to Priya")
+    XCTAssertEqual(
+      BrainReminders.Reminder(
+        id: 5, text: "Call back", due: nil, due_words: nil, days_left: nil, found: false, done: false, promise: true,
+        who: nil
+      ).promiseLabel, "Promise")
   }
 
   func testTheSpendChartDrawsRealValuesOnly() throws {

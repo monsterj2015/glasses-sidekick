@@ -271,6 +271,8 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
         ("shopping_list", "capture_id", "TEXT"),
         # Every capture a nightly-review finding was based on, so forgetting any one removes it.
         ("reminders", "sources_json", "TEXT"),
+        # The other person in a promise (the commitment catcher), as the wearer said the name.
+        ("reminders", "who", "TEXT"),
     ]
     for table, column, kind in added:
         have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}

@@ -66,6 +66,7 @@ final class ContractTests: XCTestCase {
     "controls.json": ["contexts", "defaults", "mapping.version"],
     "router_rules.json": [],
     "brief_morning.json": [],
+    "brain_reminders.json": [],
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
   ]
@@ -368,6 +369,22 @@ final class ContractTests: XCTestCase {
     XCTAssertNotNil(controls.input("point")?.note)
     XCTAssertFalse(controls.conflicts.isEmpty)
     XCTAssertNotNil(controls.tuning, "The tuning comes with the controls")
+  }
+
+  /// Brain 2.0, the commitment catcher: a promise caught in a saved note sits in the reminders
+  /// list marked as one, with the person it was made to, next to an ordinary reminder.
+  func testTheRemindersListMarksAPromise() throws {
+    let json = try example("brain_reminders.json")
+    let list = try JSONDecoder().decode(BrainReminders.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(list)), wire: try Self.tree(json),
+      unread: Self.unread["brain_reminders.json"] ?? [], in: "brain_reminders.json")
+    XCTAssertEqual(list.open.count, 2)
+    XCTAssertEqual(list.open[0].promise, false)
+    XCTAssertNil(list.open[0].promiseLabel)
+    XCTAssertEqual(list.open[1].promiseLabel, "Promise to Priya")
+    XCTAssertEqual(list.open[1].text, "Send the lab report (Priya)")
+    XCTAssertTrue(list.headsUp.isEmpty, "a promise is not something the nightly review found")
   }
 
   func testTheMorningBrief() throws {

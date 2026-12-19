@@ -415,39 +415,14 @@ struct BrainView: View {
   }
 
   private func reminderRow(_ reminder: BrainReminders.Reminder) -> some View {
-    Button {
+    ReminderRow(reminder: reminder, disabled: store.stale) {
       // Ticking is a change on the PC, so it waits until the PC can be reached.
       guard !store.stale else { return }
       Task {
         let changed = await store.setDone(model.backend, reminder, !reminder.done)
         justDone = changed && !reminder.done ? reminder : nil
       }
-    } label: {
-      HStack(alignment: .top, spacing: 10) {
-        Image(systemName: reminder.done ? "checkmark.square.fill" : "square")
-          .font(.system(size: 20))
-          .foregroundStyle(reminder.done ? Theme.Palette.accent : Theme.Palette.outline)
-        VStack(alignment: .leading, spacing: 2) {
-          Text(reminder.text)
-            .font(.callout.weight(.medium))
-            .foregroundStyle(reminder.done ? Theme.Palette.text3 : Theme.Palette.text)
-            .strikethrough(reminder.done)
-            .multilineTextAlignment(.leading)
-          if let due = reminder.due_words, !reminder.done {
-            let soon = (reminder.days_left ?? 99) <= 3
-            Text("Due \(due)").font(.footnote).foregroundStyle(soon ? Theme.Palette.warn : Theme.Palette.text3)
-          }
-        }
-        Spacer(minLength: 0)
-      }
-      .frame(minHeight: 44)
-      .contentShape(Rectangle())
     }
-    .buttonStyle(.plain)
-    .disabled(store.stale)
-    .accessibilityLabel("\(reminder.text)\(reminder.due_words.map { ", due \($0)" } ?? "")")
-    .accessibilityValue(reminder.done ? "done" : "open")
-    .accessibilityHint(reminder.done ? "Double tap to put it back" : "Double tap to mark it done")
   }
 
   private func addReminder() {
