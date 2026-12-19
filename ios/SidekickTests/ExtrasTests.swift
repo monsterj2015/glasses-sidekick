@@ -720,12 +720,12 @@ final class ExtrasTests: XCTestCase {
     XCTAssertNil(reminders.open[0].promiseLabel)
     let promise = BrainReminders.Reminder(
       id: 4, text: "Send the lab report (Priya)", due: nil, due_words: nil, days_left: nil, found: false,
-      done: false, promise: true, who: "Priya")
+      done: false, promise: true, who: "Priya", story: "You said that today at 10:00 AM, to Priya.")
     XCTAssertEqual(promise.promiseLabel, "Promise to Priya")
     XCTAssertEqual(
       BrainReminders.Reminder(
         id: 5, text: "Call back", due: nil, due_words: nil, days_left: nil, found: false, done: false, promise: true,
-        who: nil
+        who: nil, story: nil
       ).promiseLabel, "Promise")
   }
 

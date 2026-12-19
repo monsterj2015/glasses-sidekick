@@ -357,7 +357,7 @@ def _handle(
         if on_speech is not None and mode_name not in NO_HEADS_UP:
             # When the reply is spoken sentence by sentence, the nightly review's heads-up has
             # to be said first, so it is fetched before the mode runs.
-            news = brain_job.heads_up(conn) or ""
+            news = brain_job.heads_up(conn, settings.stories) or ""
             if news:
                 on_speech(news)
         try:
@@ -390,7 +390,7 @@ def _handle(
             if mode_name not in NO_HEADS_UP:
                 # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
                 if on_speech is None:
-                    news = brain_job.heads_up(conn) or ""
+                    news = brain_job.heads_up(conn, settings.stories) or ""
                 if news:
                     reply.speech = f"{news} {reply.speech}"
                     reply.display = f"{news}\n\n{reply.display}"

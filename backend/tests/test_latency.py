@@ -104,7 +104,9 @@ def test_other_modes_still_answer_in_one_piece(deps, fake):
 
 
 def test_the_heads_up_is_said_first_when_streaming(deps, fake, photo, monkeypatch):
-    monkeypatch.setattr(brain_job, "heads_up", lambda conn: "Heads up: return the shoes by Friday.")
+    monkeypatch.setattr(
+        brain_job, "heads_up", lambda conn, stories=False: "Heads up: return the shoes by Friday."
+    )
     fake.answers = [ANSWER]
     heard: list[str] = []
     reply = handle_command(deps, "what is this?", [photo], on_speech=heard.append)

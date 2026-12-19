@@ -406,6 +406,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 "morning_brief": deps.settings.morning_brief,
                 "deep": deps.settings.deep,
                 "promises": deps.settings.promises,
+                "stories": deps.settings.stories,
             },
         }
 
@@ -418,14 +419,14 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     @app.get("/v1/brain/reminders", dependencies=auth)
     def brain_reminders() -> dict:
         with deps.lock:
-            return phone_views.reminders(deps.conn)
+            return phone_views.reminders(deps.conn, stories=deps.settings.stories)
 
     @app.post("/v1/brain/reminders/{reminder_id}", dependencies=auth)
     def brain_reminder_done(reminder_id: int, done: Annotated[bool, Form()] = True) -> dict:
         with deps.lock:
             if not phone_views.set_done(deps.conn, reminder_id, done):
                 raise HTTPException(404, "No such reminder")
-            return phone_views.reminders(deps.conn)
+            return phone_views.reminders(deps.conn, stories=deps.settings.stories)
 
     @app.get("/v1/stats/days", dependencies=auth)
     def stats_days(days: int = 14) -> dict:

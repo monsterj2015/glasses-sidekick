@@ -446,6 +446,8 @@ jobs:
           export SIDEKICK_DEEP=1
           # The commitment catcher: --fake finds a canned promise only in a note with "I'll".
           export SIDEKICK_PROMISES=1
+          # Story reminders: each reminder says when it was made; no model either.
+          export SIDEKICK_STORIES=1
           nohup sh -c 'python -m pip install -q uv && python -m uv pip install --system -q -e backend && exec python -m sidekick serve --fake' \
             > "$RUNNER_TEMP/backend.log" 2>&1 &
 

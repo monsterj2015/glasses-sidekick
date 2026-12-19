@@ -384,6 +384,11 @@ final class ContractTests: XCTestCase {
     XCTAssertNil(list.open[0].promiseLabel)
     XCTAssertEqual(list.open[1].promiseLabel, "Promise to Priya")
     XCTAssertEqual(list.open[1].text, "Send the lab report (Priya)")
+    // Story reminders: when, and in what words, each was made.
+    XCTAssertEqual(list.open[0].story, "You asked today at 10:00 AM: \u{201C}remind me about the dentist form\u{201D}.")
+    XCTAssertEqual(
+      list.open[1].story,
+      "You said that today at 10:00 AM, to Priya: \u{201C}I told Priya I'd send her the lab report\u{201D}.")
     XCTAssertTrue(list.headsUp.isEmpty, "a promise is not something the nightly review found")
   }
 

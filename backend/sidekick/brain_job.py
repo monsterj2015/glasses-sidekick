@@ -233,8 +233,9 @@ def due_tonight(conn: sqlite3.Connection, hour: int = 3) -> bool:
     return last is None or local(last).date() < now.date()
 
 
-def heads_up(conn: sqlite3.Connection) -> str | None:
-    """A short spoken heads-up for findings not yet mentioned, which are then marked as told."""
+def heads_up(conn: sqlite3.Connection, stories: bool = False) -> str | None:
+    """A short spoken heads-up for findings not yet mentioned, which are then marked as told.
+    With story reminders on, the first one also says when and in what words it was made."""
     rows = conn.execute(
         "SELECT * FROM reminders WHERE source = 'brain' AND delivered_at IS NULL"
         " AND done_at IS NULL ORDER BY due IS NULL, due, id"
@@ -247,6 +248,12 @@ def heads_up(conn: sqlite3.Connection) -> str | None:
     )
     conn.commit()
     first = rows[0]["text"].rstrip(".")
+    if stories:
+        # Here, not at the top: story imports modes.note, whose package imports modes.brain,
+        # which imports this module, so a top-level import would be a cycle.
+        from .story import with_story
+
+        first = with_story(conn, rows[0], first).rstrip(".")
     if len(rows) == 1:
         return f"Heads up: {first}."
     count = plural(len(rows), "thing")

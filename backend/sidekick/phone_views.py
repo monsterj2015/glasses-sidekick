@@ -14,7 +14,7 @@ import re
 import sqlite3
 from datetime import UTC, date, datetime, time, timedelta
 
-from . import budget
+from . import budget, story
 from .config import Settings
 from .db import now_iso
 from .modes.note import MAX_NOTE_CHARS, note_title
@@ -340,10 +340,14 @@ def _due(value: str | None) -> str | None:
         return None
 
 
-def _reminder(row: sqlite3.Row, now: datetime) -> dict:
+def _reminder(
+    row: sqlite3.Row, now: datetime, conn: sqlite3.Connection | None = None, stories: bool = False
+) -> dict:
     due = _due(row["due"])
     left = (date.fromisoformat(due) - now.date()).days if due else None
     return {
+        # When, and in what words, it was made (Brain 2.0 story reminders); None when off.
+        "story": story.story(conn, row, now) if stories and conn is not None else None,
         "id": row["id"],
         "text": row["text"],
         "due": due,
@@ -358,7 +362,7 @@ def _reminder(row: sqlite3.Row, now: datetime) -> dict:
     }
 
 
-def reminders(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
+def reminders(conn: sqlite3.Connection, now: datetime | None = None, stories: bool = False) -> dict:
     now = now or datetime.now().astimezone()
     open_rows = conn.execute(
         "SELECT * FROM reminders WHERE done_at IS NULL ORDER BY due IS NULL, due, created_at, id"
@@ -371,8 +375,8 @@ def reminders(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
         " ORDER BY finished_at DESC LIMIT 1"
     ).fetchone()
     return {
-        "open": [_reminder(r, now) for r in open_rows],
-        "done": [_reminder(r, now) for r in done_rows],
+        "open": [_reminder(r, now, conn, stories) for r in open_rows],
+        "done": [_reminder(r, now, conn, stories) for r in done_rows],
         # When the nightly review last finished, so an empty heads-up card can say so.
         "reviewed": when_words(last["finished_at"], now) if last is not None else None,
     }

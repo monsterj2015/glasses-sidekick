@@ -385,12 +385,12 @@ def test_the_morning_brief_with_something_due_and_something_next(deps, monkeypat
 
 def test_the_reminders_list_with_a_promise_and_a_reminder_of_my_own(deps):
     """GET /v1/brain/reminders with a promise the commitment catcher caught (Brain 2.0) next to
-    an ordinary reminder. Neither has a due date, so the example does not change with the
-    day it is made on."""
+    an ordinary reminder, each with its story. Neither has a due date, so the example does not
+    change with the day it is made on."""
     from sidekick import promises
     from sidekick.promises import Promise, Promises
 
-    deps.settings = replace(deps.settings, promises=True)
+    deps.settings = replace(deps.settings, promises=True, stories=True)
     on = Deps(
         settings=deps.settings,
         conn=deps.conn,
@@ -413,6 +413,7 @@ def test_the_reminders_list_with_a_promise_and_a_reminder_of_my_own(deps):
     body = api.get("/v1/brain/reminders", headers=AUTH).json()
     assert [r["promise"] for r in body["open"]] == [False, True]
     assert body["open"][1]["who"] == "Priya"
+    assert body["open"][1]["story"].startswith("You said that ")
     check("brain_reminders.json", body)
 
 

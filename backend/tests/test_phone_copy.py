@@ -54,4 +54,5 @@ def test_status_says_which_optional_features_are_on(deps):
         "morning_brief": False,
         "deep": False,
         "promises": False,
+        "stories": False,
     }

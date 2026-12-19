@@ -101,6 +101,7 @@ struct BackendStatus: Codable, Equatable {
     var morning_brief: Bool?
     var deep: Bool?
     var promises: Bool?
+    var stories: Bool?
   }
   var features: Features?
 }
