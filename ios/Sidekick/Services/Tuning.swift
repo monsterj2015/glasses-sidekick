@@ -124,6 +124,6 @@ enum TuningStore {
   /// "From the PC (Dec 18, 10:02 AM)" or "Built in", for Status.
   static var source: String {
     guard let at = receivedAt else { return "Built in (never received from the PC)" }
-    return "From the PC (\(at.formatted(date: .abbreviated, time: .shortened)))"
+    return "From the PC (\(Clock.dated(at)))"
   }
 }

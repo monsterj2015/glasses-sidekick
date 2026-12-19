@@ -6,10 +6,17 @@ enum DisplayNames {
   // MARK: Voices
 
   /// "Lee (Premium)" -> "Lee": iOS writes the quality into an enhanced or premium voice's name.
+  /// Every quality mark comes off, in any case: the offline voice row showed "Lee (Premium)
+  /// (Premium)" (Dec 19), iOS's mark and the app's own.
   static func voice(_ name: String) -> String {
-    let trimmed = name.trimmingCharacters(in: .whitespaces)
-    for quality in [" (Premium)", " (Enhanced)", " (Standard)"] where trimmed.hasSuffix(quality) {
-      return String(trimmed.dropLast(quality.count))
+    var trimmed = name.trimmingCharacters(in: .whitespaces)
+    var cut = true
+    while cut {
+      cut = false
+      for quality in [" (premium)", " (enhanced)", " (standard)"] where trimmed.lowercased().hasSuffix(quality) {
+        trimmed = String(trimmed.dropLast(quality.count)).trimmingCharacters(in: .whitespaces)
+        cut = true
+      }
     }
     return trimmed
   }

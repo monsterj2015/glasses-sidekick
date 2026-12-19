@@ -7,6 +7,9 @@ final class DisplayNamesTests: XCTestCase {
   func testVoicesAreNamedOnce() {
     XCTAssertEqual(DisplayNames.voice("Lee (Premium)"), "Lee")
     XCTAssertEqual(DisplayNames.voice("Samantha"), "Samantha")
+    // Dec 19: the offline voice row read "Lee (Premium) (Premium)".
+    XCTAssertEqual(DisplayNames.voice("Lee (Premium) (Premium)"), "Lee")
+    XCTAssertEqual(DisplayNames.voice("Fred (standard)"), "Fred")
     let lee = LocalVoice(id: "lee", name: "Lee (Premium)", language: "en-US", quality: 2)
     XCTAssertEqual(DisplayNames.automaticVoice(lee), "Automatic: Lee")
     XCTAssertEqual(DisplayNames.automaticVoice(nil), "Automatic")

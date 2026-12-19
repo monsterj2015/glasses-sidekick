@@ -73,6 +73,7 @@ MADE_HERE = (
     "review_asked.json",
     "phone_test.json",
     "think_hard.json",
+    "command_reply_note_already.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json", "phone_test_result.json")
 
@@ -512,6 +513,28 @@ def test_the_reminders_list_with_a_promise_and_a_reminder_of_my_own(deps):
     check("brain_reminders.json", body)
 
 
+def test_a_save_that_whose_promise_is_already_listed(deps):
+    """Dec 19 phone test: saving words that hold a promise already on the list said only
+    "Saved."; now it says "Already noted: …" with the list's words, and adds nothing."""
+    from sidekick.promises import Promise, Promises
+
+    deps.settings = replace(deps.settings, promises=True)
+    on = Deps(
+        settings=deps.settings,
+        conn=deps.conn,
+        claude=Claude(deps.claude.backend, deps.settings, deps.conn),
+    )
+    api = TestClient(create_app(on, ShortVoice()))
+    lab = Promise(mine=True, who="Priya", what="Send the lab report", by=None, done=False)
+    heard = "[10:00:00] Speaker 1: I'll send Priya the lab report."
+    on.claude.backend.answers = [Promises(items=[lab]), Promises(items=[lab])]
+    send(api, "save that", "contract-already-0001", buffer=heard)
+    reply = send(api, "save that", "contract-already-0002", buffer=heard)
+    assert reply["speech"] == "Saved. Already noted: Send the lab report (Priya)."
+    assert reply["data"]["already"] == ["Send the lab report (Priya)"]
+    check("command_reply_note_already.json", reply)
+
+
 def test_the_photo_rules_with_one_kept_and_one_expiring_mode(api):
     table = api.get("/v1/router", headers=AUTH).json()
     # Two rules stand for the list (a mode that saves, and one that needs an answer now), so
@@ -616,6 +639,12 @@ def test_the_think_hard_phrases_the_phone_must_read_as_the_pc_does():
         "I find these things hard",
         "what do you think about this",
         "things hard to say",
+        # The Dec 19 phone test heard "think hard" as "thank card".
+        "Thank card about whether to refinance",
+        "think card",
+        "Sidekick, think card: is this a fair price",
+        "thank card for grandma",
+        "I think card games are fun",
     ]
     check(
         "think_hard.json",

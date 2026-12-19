@@ -151,7 +151,8 @@ struct BrainView: View {
   private var searchField: some View {
     HStack(spacing: 8) {
       Image(systemName: "magnifyingglass").foregroundStyle(Theme.Palette.text3)
-      TextField("Search what you saved", text: $search)
+      TextField("Search", text: $search)
+        .fieldTextSize()
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
         .foregroundStyle(Theme.Palette.text)
@@ -174,7 +175,7 @@ struct BrainView: View {
   }
 
   private var staleStrip: some View {
-    let at = store.loadedAt.map { $0.formatted(date: .omitted, time: .shortened) } ?? "earlier"
+    let at = store.loadedAt.map(Clock.short) ?? "earlier"
     return Label("Offline. Showing what was loaded at \(at).", systemImage: "icloud.slash")
       .font(.footnote)
       .foregroundStyle(Theme.Palette.warn)
@@ -184,7 +185,7 @@ struct BrainView: View {
 
   private func undoRow(_ reminder: BrainReminders.Reminder) -> some View {
     HStack {
-      Text("Done: \(reminder.text)").lineLimit(1).foregroundStyle(Theme.Palette.text2)
+      Text("Done: \(reminder.text)").oneLineUnlessLarge().foregroundStyle(Theme.Palette.text2)
       Spacer()
       Button("Undo") {
         justDone = nil
@@ -371,6 +372,7 @@ struct BrainView: View {
     HStack(spacing: 8) {
       Image(systemName: "plus").foregroundStyle(Theme.Palette.accent)
       TextField("Remind me about\u{2026}", text: $newReminder)
+        .fieldTextSize()
         .submitLabel(.done)
         .foregroundStyle(Theme.Palette.text)
         .onSubmit(addReminder)
@@ -559,7 +561,8 @@ struct BrainDetail: View {
         guard item.has_image, photo == nil else { return }
         switch await ThumbCache.fetch(item.id, with: model.backend) {
         case .photo(let data):
-          if let image = UIImage(data: data) { photo = image } else { photoGone = true }
+          // At about screen size, not the whole photo (about 17 MB for a glasses photo).
+          if let image = ThumbCache.downsample(data, side: PhotoSize.screen) { photo = image } else { photoGone = true }
         case .gone: photoGone = true
         case .failed: photoFailed = true
         }

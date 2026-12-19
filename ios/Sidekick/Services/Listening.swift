@@ -761,6 +761,8 @@ final class Listener {
     kind = nil
     engine.inputNode.removeTap(onBus: 0)
     engine.stop()
+    // Lets the engine's nodes drop their buffers while it sits stopped in the background.
+    engine.reset()
     AudioRoute.listening = false
     heard.clear()
     open = false

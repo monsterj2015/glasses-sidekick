@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -96,12 +96,13 @@ def test_days_give_spend_and_saved_counts_oldest_first(client, deps, fake, photo
 
 def test_the_now_card_is_built_from_saved_data_without_a_model(client, deps, fake):
     remind(deps, "Return the desk lamp", due="2026-12-18")
-    now = datetime(2026, 12, 16, 14, 16).astimezone()
+    # 20:16 UTC: the card shows Central time, 2:16 PM, whatever the PC's own zone is.
+    now = datetime(2026, 12, 16, 20, 16, tzinfo=UTC)
     out = phone_views.now_card(deps.conn, deps.settings, now)
     (card,) = out["cards"]
     assert (card["type"], card["time"], card["ampm"], card["hour"]) == ("now", "2:16", "PM", 14)
     assert card["date"] == "Wed, Dec 16" and card["reminder"] == "Return the desk lamp"
-    assert out["speech"] == "It's 2:16. Return the desk lamp is due on Friday."
+    assert out["speech"] == "It's 2:16 PM. Return the desk lamp is due on Friday."
     assert client.get("/v1/glance/now", headers=AUTH).json()["cards"][0]["type"] == "now"
     assert fake.calls == []
 

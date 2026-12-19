@@ -68,7 +68,8 @@ final class ThumbCache {
   /// photos are gone is kept, so no row asks the PC again for one.
   func clear() { cache.removeAllObjects() }
 
-  /// Decodes straight to a small bitmap instead of holding the full photo in memory.
+  /// Decodes straight to a small bitmap instead of holding the full photo in memory. Also used
+  /// for the full-width photos on Glance and in a Brain item, at `PhotoSize.screen`.
   nonisolated static func downsample(_ data: Data, side: CGFloat) -> UIImage? {
     let options: [CFString: Any] = [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -80,6 +81,12 @@ final class ThumbCache {
     else { return nil }
     return UIImage(cgImage: image)
   }
+}
+
+/// How large a full-width photo is decoded: a little over the widest iPhone screen in pixels
+/// (1,320), so it stays sharp while a 2,400-pixel glasses photo is not held whole.
+enum PhotoSize {
+  static let screen: CGFloat = 1400
 }
 
 /// A photo the phone holds as JPEG bytes, drawn small: decoded to about the size it is shown

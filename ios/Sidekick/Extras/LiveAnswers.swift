@@ -96,8 +96,8 @@ enum LiveRules {
   /// A coordinate to a tenth of a degree: about 11 km, the size of a city.
   static func rounded(_ value: Double) -> Double { (value * 10).rounded() / 10 }
 
-  /// The time and date here, from the phone's own clock.
-  static func localTime(_ now: Date = Date(), zone: TimeZone = .current, locale: Locale = Locale(identifier: "en_US"))
+  /// The time and date here, in Central time like every time shown (Clock).
+  static func localTime(_ now: Date = Date(), zone: TimeZone = Clock.zone, locale: Locale = Locale(identifier: "en_US"))
     -> String
   {
     let format = DateFormatter()

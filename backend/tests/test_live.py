@@ -182,7 +182,8 @@ def test_the_time_here_needs_no_network_and_no_model(deps, fake, web):
     reply = say(deps, "what time is it")
     assert reply.speech.startswith("It's ")
     assert web == [] and fake.calls == []
-    said, _ = live.local_time(datetime(2026, 12, 16, 15, 5, tzinfo=UTC))
+    # Central time whatever the PC's zone: 21:05 UTC is 3:05 PM in Chicago in December.
+    said, _ = live.local_time(datetime(2026, 12, 16, 21, 5, tzinfo=UTC))
     assert said == "It's 3:05 PM on Wednesday, December 16."
 
 

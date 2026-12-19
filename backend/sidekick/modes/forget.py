@@ -7,8 +7,9 @@ import re
 from pydantic import BaseModel
 
 from .. import forget
+from ..clock import short
 from .base import CommandContext, Mode, Reply
-from .util import local, plural
+from .util import plural
 
 TODAY = re.compile(r"\bforget\s+(?:everything\s+(?:from\s+)?)?today\b", re.IGNORECASE)
 EVERYTHING = re.compile(r"\b(?:forget|delete)\s+everything\b", re.IGNORECASE)
@@ -41,7 +42,7 @@ def describe(row) -> str:
     """What was deleted, by kind and time, without repeating what it said: the words of a
     forgotten capture must not live on in the forget command's own record."""
     kind = KINDS.get(row["mode"], "capture")
-    clock = local(row["created_at"]).strftime("%I:%M %p").lstrip("0")
+    clock = short(row["created_at"])
     tail = " and its photo" if row["image_path"] else ""
     return f"the {kind} from {clock}{tail}"
 

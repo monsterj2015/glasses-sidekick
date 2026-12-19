@@ -99,10 +99,13 @@ final class Speaker {
 
   static var builtInVoiceName: String {
     guard let voice = bestBuiltInVoice() else { return "none" }
+    // For the logs and the voice hint. iOS already writes the quality into a better voice's
+    // name ("Lee (Premium)"), so it is taken off before the mark is added once.
+    let name = DisplayNames.voice(voice.name)
     switch voice.quality {
-    case .premium: return "\(voice.name) (Premium)"
-    case .enhanced: return "\(voice.name) (Enhanced)"
-    default: return "\(voice.name) (standard)"
+    case .premium: return "\(name) (Premium)"
+    case .enhanced: return "\(name) (Enhanced)"
+    default: return "\(name) (standard)"
     }
   }
 

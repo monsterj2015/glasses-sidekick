@@ -1,20 +1,13 @@
-# Phone test: Round B.3
+# Phone test: Round C, Part 0
 
-1. Status > Phone test shows these steps. Answer each one here, with a short note when something is off.
-2. Listening on: say "I'll send Priya the lab report by Thursday", then "Sidekick, save that". A minute later say "Sidekick, save that" again: you hear "Nothing new since you last saved." Brain shows the promise once.
-3. With the PC off, ask "what's the capital of Australia" three times: it is answered every time (in the phone voice: only the fixed lines are in the PC's voice).
-4. With the PC off, ask "where are my keys": it waits for the PC, every time you ask.
-5. Settings > Brain 2.0 > Try the offline questions: twelve questions, and no "Different the second time".
-6. With the PC off, say "remember the spare key is in the blue bowl" (it takes a photo), send the app to the background, then start the PC: the note arrives with its photo.
-7. Make sure no "next time I see …" reminder is waiting, swipe the app away and open it again (the classifier stays loaded once used), then leave it in the background for a minute: `sidekick report` shows the footprint under 60 MB and image_classifier=no.
-8. Home: the chips under the title are whole, and every quick chip has an icon. Hold to talk and say "log this receipt": one light tap when you're heard, a success buzz when it's saved, and the cost on the card has two decimals. Scroll: the text blurs under the title and the tab bar instead of showing through.
-9. Brain: each kind of thing has its own coloured icon. Reminders: anything past due is under "Overdue" in amber ("Overdue · Dec 16"), each title is short, and the reason is the line under it. Say "Sidekick, save that" after a sentence or two: the note's title is a few words that say what it's about, not the first words heard.
-10. Glance: the Try chips have their own icons and fade at both edges when you swipe them; "Next up" below shows your soonest reminder.
-11. Status: the glasses' facts appear once (on the Glasses card), "Today" has two decimals, Speed is one bar per command (tap one to see the PC's split), and with AirPods in, Microphone says "AirPods (hands-free)", not glasses. Tap the Bundle ID: it is copied.
-12. Settings: every page has the same dark cards (Sounds, Phone voice, Silent controls, Brain 2.0, New features). Silent controls: an "Untested" chip on each swipe and one explanation at the top; the pickers say "When idle" / "While talking" on one line; switching an input off hides its pickers. The `.env` lines are under a folded "PC setup" row.
-13. The lens on Home: Ready breathes slowly; hold to talk and the ring thickens as you speak up; while the PC thinks a thin arc turns; when the reply lands one mint ring goes out (with the PC off, an amber one); "think hard about …" turns slower with a deeper glow. With Low Power Mode on, Ready is still.
-14. iPhone Settings > Accessibility > Display & Text Size: Larger Text at the largest size and Bold Text on. Walk the five tabs: nothing is cut off. Then put both back.
+1. Status > Phone test shows these steps. Answer each one here; when something is off, type a note first, then tap Pass or Fail.
+2. Make sure no "next time I see …" reminder is waiting. Swipe the app away, open it, then leave it in the background for a minute: `sidekick report` shows the background line with settled_mb under 60. Then use it for a few minutes (a few questions, "save that", one receipt), and leave it in the background for a minute again: settled_mb under 60. If not, the line's graphics_mb, media_mb and neural_mb say what holds it.
+3. iPhone Settings > Accessibility > Display & Text Size: Larger Text at the largest size and Bold Text on. Home: "Sidekick" is on one line; on the newest Recent card "You said" is above your words and the cost is whole. Settings: the offline voice is just a name ("Lee"), and the PC voice opens as a list. Glance: Next up wraps instead of cutting off, and no Try chip runs off the screen. Status > Phone test: the top bar is the same dark blur as the tabs. Then put both settings back.
+4. Every time in the app is Central and 12-hour ("3:13 PM"): a Recent card, Brain, Glance's clock, Status. On the PC, `sidekick report` and the dashboard show the same.
+5. Listening on: say "I'll send Priya the lab report by Thursday", then "Sidekick, save that". Say the same sentence and "Sidekick, save that" again: you hear "Saved. Already noted: Send the lab report (Priya)." and Brain shows the promise once.
+6. With the deep tier on, say "Thank card about whether to refinance" (or say "think hard" and see what you're heard as): it is answered as a think-hard question.
+7. Settings > Brain 2.0 > Try the offline questions: the result names anything put off, and the capital of Australia is answered both ways.
 
 ## Notes for me
 
-Steps 8 to 14 are Part C (design polish). The PC serves the steps above the first "##" heading.
+Round C Part 0 (fixes from the Round B.3 phone test of build 81). The PC serves the steps above the first "##" heading.

@@ -10,6 +10,7 @@ struct GlanceView: View {
   /// The soonest open reminder, for "Next up".
   @State private var next: BrainReminders.Reminder?
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.dynamicTypeSize) private var textSize
 
   static let lens = Color.black
   /// A "Try" chip: what it asks to see, and its own symbol.
@@ -28,7 +29,18 @@ struct GlanceView: View {
       if let deck = model.deck {
         deckView(deck)
       } else {
-        idleView
+        // At the accessibility sizes it scrolls: the clock card, the Try chips and Next up were
+        // squeezed into one screen and cut off (Dec 19 phone test). At ordinary sizes the
+        // card still shrinks to fit the screen, as before.
+        if textSize.isAccessibilitySize {
+          ScrollView { idleView }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollIndicators(.hidden)
+            // The Try row reaches past the page margin to fade at the screen edge.
+            .scrollClipDisabled()
+        } else {
+          idleView
+        }
       }
     }
     .padding(.horizontal, 16)
@@ -149,6 +161,16 @@ struct GlanceView: View {
     return parts?.url
   }
 
+  private func tryChip(_ example: Example) -> some View {
+    Button {
+      Task { await model.send("show me \(example.words)", photo: false) }
+    } label: {
+      Chip(title: example.words, symbol: example.symbol, tint: Theme.Palette.accent)
+    }
+    .disabled(model.busy)
+    .accessibilityIdentifier("glance_example_\(example.words)")
+  }
+
   // MARK: Nothing asked for yet
 
   private var idleView: some View {
@@ -184,7 +206,7 @@ struct GlanceView: View {
           model.reopenDeck()
         } label: {
           Label("Show \u{201C}\(last.asked)\u{201D} again", systemImage: "arrow.counterclockwise")
-            .font(.subheadline.weight(.semibold)).lineLimit(1)
+            .font(.subheadline.weight(.semibold)).oneLineUnlessLarge()
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         }
         .buttonStyle(.borderless)
@@ -192,25 +214,27 @@ struct GlanceView: View {
       }
       Text("Try").font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
         .frame(maxWidth: .infinity, alignment: .leading)
-      ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: Theme.Space.s) {
-          ForEach(Self.examples, id: \.words) { example in
-            Button {
-              Task { await model.send("show me \(example.words)", photo: false) }
-            } label: {
-              Chip(title: example.words, symbol: example.symbol, tint: Theme.Palette.accent)
-            }
-            .disabled(model.busy)
-            .accessibilityIdentifier("glance_example_\(example.words)")
-          }
+      if textSize.isAccessibilitySize {
+        // At the accessibility sizes one chip was wider than the screen and ran off its edge
+        // (Dec 19 phone test): the chips go one under another, each wrapping its words.
+        VStack(alignment: .leading, spacing: Theme.Space.s) {
+          ForEach(Self.examples, id: \.words) { tryChip($0) }
         }
-        // The first chip starts clear of the fade; both edges fade once the row is moved.
-        .padding(.horizontal, Theme.Space.l)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .buttonStyle(.plain)
+      } else {
+        ScrollView(.horizontal, showsIndicators: false) {
+          HStack(spacing: Theme.Space.s) {
+            ForEach(Self.examples, id: \.words) { tryChip($0) }
+          }
+          // The first chip starts clear of the fade; both edges fade once the row is moved.
+          .padding(.horizontal, Theme.Space.l)
+        }
+        .defaultScrollAnchor(.leading)
+        .fadedEdges(Theme.Space.l)
+        .padding(.horizontal, -Theme.Space.l)
+        .buttonStyle(.plain)
       }
-      .defaultScrollAnchor(.leading)
-      .fadedEdges(Theme.Space.l)
-      .padding(.horizontal, -Theme.Space.l)
-      .buttonStyle(.plain)
       if model.busy { Spinner().tint(Theme.Palette.text3) }
       NextUpCard(reminder: next, brief: model.brain.morningBrief && model.backendStatus?.features?.morning_brief == true)
       Spacer(minLength: 0)
@@ -306,7 +330,7 @@ struct GlanceCardView: View {
     let total = Double(max(1, card.seconds ?? 60))
     let end = started.addingTimeInterval(total)
     return VStack(spacing: 16) {
-      kicker("timer", "ends \(end.formatted(date: .omitted, time: .shortened))")
+      kicker("timer", "ends \(Clock.short(end))")
       TimelineView(.periodic(from: .now, by: 1)) { timeline in
         let left = max(0, end.timeIntervalSince(timeline.date))
         ZStack {
@@ -368,7 +392,7 @@ struct GlanceCardView: View {
           ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
             Label(line, systemImage: index == 0 ? "bell.fill" : "bell")
               .foregroundStyle(index == 0 ? Color.white : Theme.Palette.text2)
-              .lineLimit(1)
+              .oneLineUnlessLarge()
           }
         }
         .font(.system(size: 30))
@@ -426,7 +450,7 @@ enum NowClock {
     var hour: Int
   }
 
-  static func parts(_ date: Date, zone: TimeZone = .current) -> Parts {
+  static func parts(_ date: Date, zone: TimeZone = Clock.zone) -> Parts {
     let format = DateFormatter()
     format.locale = Locale(identifier: "en_US_POSIX")
     format.timeZone = zone
@@ -484,7 +508,9 @@ private struct GlanceImageCard: View {
       }
       switch await ThumbCache.fetch(id, with: model.backend) {
       case .photo(let data):
-        if let image = UIImage(data: data) { photo = image } else { gone = true }
+        // Decoded at about screen size: a 2,400-pixel glasses photo is about 17 MB whole, and
+        // the Glance tab stays alive once opened (Dec 19 memory test).
+        if let image = ThumbCache.downsample(data, side: PhotoSize.screen) { photo = image } else { gone = true }
       case .gone: gone = true
       case .failed: break  // The grey block stays; the card's words are still there.
       }
@@ -508,12 +534,17 @@ struct NextUpCard: View {
               HStack(alignment: .top, spacing: Theme.Space.m) {
                 KindTile(kind: .reminder)
                 VStack(alignment: .leading, spacing: 2) {
+                  // Each line wraps to its full height: the due line was cut to "Overdue · D…"
+                  // at the largest text (Dec 19 phone test).
                   Text(reminder.text).font(.callout.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                    .fixedSize(horizontal: false, vertical: true)
                   if let why = reminder.why, !why.isEmpty {
                     Text(why).font(.footnote).foregroundStyle(Theme.Palette.text2)
+                      .fixedSize(horizontal: false, vertical: true)
                   }
                   if let due = BrainReminders.dueLine(reminder) {
                     Text(due.text).font(.footnote).foregroundStyle(due.warn ? Theme.Palette.warn : Theme.Palette.text3)
+                      .fixedSize(horizontal: false, vertical: true)
                   }
                 }
                 Spacer(minLength: 0)

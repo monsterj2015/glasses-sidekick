@@ -154,7 +154,11 @@ def test_the_same_promise_saved_twice_is_one_item(on, fake):
     say(on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report.")
     reply = say(on, "save that", buffer="[12:05:00] Speaker 1: I'll send Priya the lab report.")
     assert len(promises.open_promises(on.conn)) == 1
-    assert reply.speech == "Saved." and "promises" not in reply.data
+    # Dec 19 phone test: a match got only "Saved.", as if nothing was caught. It names the
+    # promise as the list words it, and adds nothing.
+    assert reply.speech == "Saved. Already noted: Send the lab report (Priya)."
+    assert reply.data["already"] == ["Send the lab report (Priya)"]
+    assert reply.data["promises"] == [] and reply.data["kept"] == []
 
 
 def test_a_second_save_that_rereads_a_promise_with_its_date_is_one_item(on, fake):
@@ -165,8 +169,16 @@ def test_a_second_save_that_rereads_a_promise_with_its_date_is_one_item(on, fake
         Promises(items=[promise("Send the lab report by Thursday", who="Priya")]),
     ]
     say(on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report by Thursday.")
-    say(on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report by Thursday.")
+    again = say(
+        on, "save that", buffer="[12:00:00] Speaker 1: I'll send Priya the lab report by Thursday."
+    )
     assert [r["text"] for r in promises.open_promises(on.conn)] == ["Send the lab report (Priya)"]
+    assert again.speech.endswith("Already noted: Send the lab report (Priya).")
+
+
+def test_a_new_promise_and_one_already_listed_are_both_said():
+    said = promises.spoken(["Call Mom"], [], ["Send the lab report (Priya)"])
+    assert said == "1 promise noted: Call Mom. Already noted: Send the lab report (Priya)."
 
 
 def test_a_promise_kept_today_is_not_caught_again_but_a_new_one_for_the_same_person_is(on, fake):

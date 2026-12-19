@@ -42,7 +42,8 @@ struct BackendFields: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
       ThemedField(label: "Backend address", focused: focus == .url) {
-        TextField("https://your-pc.your-tailnet.ts.net", text: $url)
+        TextField("Your PC's address", text: $url)
+          .fieldTextSize()
           .textInputAutocapitalization(.never)
           .autocorrectionDisabled()
           .keyboardType(.URL)
@@ -383,6 +384,15 @@ struct StatusView: View {
 struct SettingsView: View {
   @EnvironmentObject private var model: AppModel
   @EnvironmentObject private var effects: EffectsMonitor
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  private var pcVoicePicker: some View {
+    Picker("Voice", selection: $model.voiceID) {
+      // The PC picks it (its .env, else its first voice): plain words, as for the phone voice.
+      Text("Automatic").tag("")
+      ForEach(model.voices) { Text($0.label).tag($0.id) }
+    }
+  }
   @ObservedObject var mock: MockGlassesSource
   @State private var voiceMessage: String?
 
@@ -408,17 +418,18 @@ struct SettingsView: View {
           if model.voices.isEmpty {
             LabeledContent("Voice", value: "Phone voice only")
           } else {
-            Picker("Voice", selection: $model.voiceID) {
-              // The PC picks it (its .env, else its first voice): plain words, as for the phone voice.
-              Text("Automatic").tag("")
-              ForEach(model.voices) { Text($0.label).tag($0.id) }
+            // A menu cuts a long name at the accessibility sizes ("Fabl…male)", Dec 19); there the
+            // choice opens as a list, where each name wraps in full.
+            if textSize.isAccessibilitySize {
+              pcVoicePicker.pickerStyle(.navigationLink).accessibilityIdentifier("voice_picker")
+            } else {
+              pcVoicePicker.accessibilityIdentifier("voice_picker")
             }
-            .accessibilityIdentifier("voice_picker")
             Button("Play a sample") {
               Task { voiceMessage = await model.playVoiceSample() }
             }
           }
-          LabeledContent("Offline voice", value: model.builtInVoiceName)
+          LabeledContent("Offline voice", value: DisplayNames.voice(model.builtInVoiceName))
           if let hint = StatusWords.voiceHint(for: model.builtInVoiceName) {
             Text(hint).font(.footnote).foregroundStyle(Theme.Palette.text2)
               .accessibilityIdentifier("voice_hint")

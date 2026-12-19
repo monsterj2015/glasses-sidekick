@@ -414,7 +414,8 @@ private struct CustomCommandField: View {
   @State private var words = ""
 
   var body: some View {
-    TextField("Command to send, then Return", text: $words)
+    TextField("Command to send", text: $words)
+      .fieldTextSize()
       .textInputAutocapitalization(.never)
       .onAppear { words = binding.text }
       .onSubmit {

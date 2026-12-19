@@ -102,16 +102,16 @@ final class AppModel: ObservableObject {
   private var listenWatch: Task<Void, Never>?
   private var listenStarting = false
   private var listenWhy = ""
-  private var micRetry = MicRetry()
-  private var micAskedForTime = false
+  var micRetry = MicRetry()
+  var micAskedForTime = false
   private var micObservers: [NSObjectProtocol] = []
   /// The words of a command as they are said, for the lens.
   @Published private(set) var liveWords = ""
   /// The wake word was heard and Sidekick is taking down the command.
   @Published private(set) var hearing = false
-  private var appActive = true
+  var appActive = true
   /// The app has been on screen since launch (see MicWant).
-  private var everActive = false
+  var everActive = false
   private let pocketStatus = PocketStatus()
   let invocations = PocketInvocations()
   private var pocketWatch: Task<Void, Never>?
@@ -179,9 +179,9 @@ final class AppModel: ObservableObject {
     didSet { if !busy { notBusy.resolve(true) } }
   }
   /// Resolved when a command finishes, for the background's wait on the one in hand.
-  private let notBusy = Pending<Bool>()
+  let notBusy = Pending<Bool>()
   /// When the app last left the screen; nil while it is in front.
-  private var backgroundedAt: Date?
+  var backgroundedAt: Date?
   /// iOS's memory warning, answered in `AppModel+Memory.swift`.
   private var memoryWarning: MemoryWarning?
   @Published private(set) var backendOK: Bool?
@@ -477,49 +477,6 @@ final class AppModel: ObservableObject {
     }
     await armControls()
     await RemoteLogger.shared.flush()
-  }
-
-  // MARK: Background
-
-  /// The app left the screen: the phone was locked or another app was opened. Sidekick is
-  /// meant to keep working like that, so nothing is stopped here. What is done: say so in the
-  /// log, and ask iOS for its half minute of extra time so a command that is being sent and
-  /// the log itself are finished, not cut off.
-  func wentToBackground() {
-    backgroundedAt = Date()
-    appActive = false
-    Task { await listenUpkeep() }
-    var data: [String: String] = [
-      "session": glasses.sessionText, "stream": glasses.streamText, "busy": "\(busy)", "mic_paused": "\(micPaused)",
-    ]
-    data.merge(trimAndMeasure()) { first, _ in first }
-    Log.info("app", "background", "", data)
-    let run = BackgroundTime.begin()
-    Task {
-      await RemoteLogger.shared.flush()
-      // The command in hand gets the background time iOS gave; its end is waited for, not
-      // looked for every half second.
-      if busy { _ = await notBusy.wait(upTo: BackgroundTime.budget, for: "the command in hand before the background time ends") }
-      await RemoteLogger.shared.flush()
-      BackgroundTime.end(run: run)
-    }
-  }
-
-  func cameToFront() {
-    if let since = backgroundedAt {
-      backgroundedAt = nil
-      Log.info(
-        "app", "foreground", "\(Int(Date().timeIntervalSince(since))) s away",
-        ["session": glasses.sessionText, "stream": glasses.streamText].merging(MemoryUse.logData()) { first, _ in first })
-    }
-    BackgroundTime.end()
-    appActive = true
-    everActive = true
-    micAskedForTime = false
-    // On screen again: the microphone is tried now, not at the next step of its schedule.
-    micRetry.retryNow()
-    Task { await listenUpkeep() }
-    Task { await refresh() }
   }
 
   /// Once per launch: the rules for deciding here whether a command needs a photo.
@@ -1054,7 +1011,7 @@ final class AppModel: ObservableObject {
       let copy = try await client.phoneCopy()
       try phoneCopyStore.save(copy)
       phoneCopyNote =
-        "\(copy.spots.count) spots, \(copy.reminders.count) reminders, \(copy.shopping.count) shopping items. Updated \(Date().formatted(date: .omitted, time: .shortened))."
+        "\(copy.spots.count) spots, \(copy.reminders.count) reminders, \(copy.shopping.count) shopping items. Updated \(Clock.short(Date()))."
     } catch {
       if phoneCopyNote.isEmpty { phoneCopyNote = "Not updated yet: \(error.localizedDescription)" }
     }
@@ -1889,7 +1846,7 @@ final class AppModel: ObservableObject {
 
   /// The microphone is on while listening is switched on (or pocket mode is), nothing is
   /// paused, and the app is on screen or pocket mode keeps it going. Safe to repeat.
-  private func listenUpkeep() async {
+  func listenUpkeep() async {
     quiet.tick(quietNow)
     func wanted() -> Bool {
       // The talk button's own recogniser has the microphone: wait until it lets go. A hold

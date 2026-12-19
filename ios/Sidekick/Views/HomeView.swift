@@ -364,6 +364,7 @@ struct HomeView: View {
       }
       HStack(spacing: 4) {
         TextField("Type a command", text: $text)
+          .fieldTextSize()
           .focused($typing)
           .submitLabel(.send)
           .onSubmit(sendTyped)

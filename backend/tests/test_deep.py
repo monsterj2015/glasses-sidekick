@@ -93,6 +93,8 @@ def test_the_question_is_the_words_after_the_phrase():
     assert question("Think hard") == "What am I looking at? Think it through carefully."
     assert question("Thank hard about whether to refinance") == "whether to refinance"
     assert question("think really hard about this") == "this"
+    assert question("Thank card about whether to refinance") == "whether to refinance"
+    assert question("think card") == "What am I looking at? Think it through carefully."
 
 
 def test_what_the_recogniser_makes_of_the_phrase_still_reaches_it(on):
@@ -105,6 +107,10 @@ def test_what_the_recogniser_makes_of_the_phrase_still_reaches_it(on):
         "think harder about it",
         "thinking hard about whether to refinance",
         "think really hard about whether to refinance",
+        # Dec 19: "think hard" heard as "thank card".
+        "Thank card about whether to refinance",
+        "Sidekick, think card: is this a fair price",
+        "think card",
     ):
         assert match_keywords(said, modes) == "deep", said
     # The near-misses count only at the start of a command: these are ordinary sentences.
@@ -112,6 +118,9 @@ def test_what_the_recogniser_makes_of_the_phrase_still_reaches_it(on):
         "I find these things hard to read",
         "remind me that Jake thinks hard problems are fun",
         "my thing hard drive is full",
+        "thank card for grandma",
+        "I think card games are fun",
+        "remind me to buy a thank you card",
     ):
         assert match_keywords(said, modes) != "deep", said
 
@@ -126,6 +135,7 @@ def test_a_photo_goes_along_only_for_a_question_about_what_is_in_view(on):
         ("think hard about whether I should buy it", False),
         ("think hard about what to say to my landlord", False),
         ("think hard about that offer", False),
+        ("Thank card about whether to refinance", False),
         ("think hard about this contract", True),
         ("think hard about what I'm looking at", True),
         ("think hard: what does this label say", True),

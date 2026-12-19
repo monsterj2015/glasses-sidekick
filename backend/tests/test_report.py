@@ -42,7 +42,17 @@ def test_since_reads_minutes_hours_days_and_times():
     assert report.parse_since("30m", T0) == T0 - timedelta(minutes=30)
     assert report.parse_since("2h", T0) == T0 - timedelta(hours=2)
     assert report.parse_since("1d", T0) == T0 - timedelta(days=1)
-    assert report.parse_since("2026-12-19T08:00:00", T0) == T0 - timedelta(hours=1)
+    # A time with no zone is Central time (CST is six hours behind UTC in December).
+    assert report.parse_since("2026-12-19T02:00:00", T0) == T0 - timedelta(hours=1)
+    assert report.parse_since("2026-12-19T08:00:00Z", T0) == T0 - timedelta(hours=1)
+
+
+def test_every_time_in_the_report_is_central_and_twelve_hour(deps):
+    """Dec 19 phone test: the report printed UTC, "21:05:07"."""
+    log(deps.conn, 13, "app", "launch", "")
+    text = report.render(deps.conn, T0, T0 + timedelta(minutes=30))
+    assert text.startswith("Report Dec 19, 3:00 AM to Dec 19, 3:30 AM (Central time)")
+    assert "21:" not in text and "09:13" not in text
 
 
 def test_a_command_shows_how_length_route_cost_and_timings_never_words(deps):
@@ -88,6 +98,22 @@ def test_memory_lines_show_the_holders(deps):
     )
     text = report.render(deps.conn, T0, T0 + timedelta(minutes=10))
     assert "background     before_mb=88 footprint_mb=41 image_classifier=no" in text
+
+
+def test_a_background_line_shows_the_footprint_once_settled(deps):
+    """Dec 19: 67 MB at the moment of going to the background, 30 MB a minute later. The
+    settled number is the last "alive" line before the app came back."""
+    conn = deps.conn
+    log(conn, 1, "app", "background", "", footprint_mb="67")
+    log(conn, 2, "app", "background_alive", "13 s", footprint_mb="36")
+    log(conn, 3, "app", "background_alive", "63 s", footprint_mb="30")
+    log(conn, 4, "app", "launch", "")
+    log(conn, 5, "app", "background_alive", "1 s", footprint_mb="99")
+    log(conn, 6, "app", "background", "", footprint_mb="80")
+    text = report.render(conn, T0, T0 + timedelta(minutes=10))
+    section = text.split("## Memory")[1].split("##")[0].strip().splitlines()
+    assert section[0].endswith("footprint_mb=67 settled_mb=30 (63 s)")
+    assert section[1].endswith("footprint_mb=80")
 
 
 def test_new_kinds_are_those_never_seen_before_the_last_report(deps):
@@ -158,7 +184,7 @@ def test_eval_spend_is_kept_outside_the_throwaway_database(tmp_path):
     report.note_eval_spend(tmp_path, "router", 0.0042, now=T0)
     report.note_eval_spend(tmp_path, "review", 0.003, now=T0 + timedelta(days=2))
     lines = report.eval_spend(tmp_path, T0 - timedelta(hours=1), T0 + timedelta(hours=1))
-    assert lines == ["2026-12-19T09:00  eval router     $0.0042", "Total $0.00"]
+    assert lines == ["Dec 19, 3:00 AM  eval router     $0.0042", "Total $0.00"]
 
 
 def test_an_eval_run_adds_its_model_spend_to_the_ledger(tmp_path, monkeypatch):

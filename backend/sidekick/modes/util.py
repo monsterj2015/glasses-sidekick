@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timedelta
 
+from ..clock import short
+
 _FILLER = {"my", "the", "our", "a", "an", "some", "this", "that", "these", "those"}
 
 
@@ -37,7 +39,7 @@ def when_words(iso: str, now: datetime | None = None) -> str:
     then = local(iso)
     now = now or datetime.now().astimezone()
     days = (now.date() - then.date()).days
-    clock = then.strftime("%I:%M %p").lstrip("0")
+    clock = short(then)
     if days <= 0:
         return f"today at {clock}"
     if days == 1:

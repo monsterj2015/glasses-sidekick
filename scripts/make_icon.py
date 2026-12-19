@@ -32,7 +32,9 @@ def background(side: int) -> Image.Image:
     for y in range(small):
         for x in range(small):
             t = min(1.0, math.hypot(x - small / 2, y - small * 0.08) / (small * 0.95))
-            pixels[x, y] = tuple(round(a + (b - a) * t) for a, b in zip(TOP, EDGE, strict=True))
+            pixels[x, y] = tuple(
+                round(a + (b - a) * t) for a, b in zip(TOP, EDGE, strict=True)
+            )
     return image.resize((side, side), Image.Resampling.BICUBIC)
 
 
@@ -47,7 +49,9 @@ def draw_icon(size: int = SIZE) -> Image.Image:
     pen = ImageDraw.Draw(glow)
     box = [centre - radius, centre - radius, centre + radius, centre + radius]
     pen.ellipse(box, fill=tuple(round(c * 0.16) for c in ACCENT))
-    pen.ellipse(box, outline=tuple(round(c * 0.55) for c in ACCENT), width=round(side * 0.03))
+    pen.ellipse(
+        box, outline=tuple(round(c * 0.55) for c in ACCENT), width=round(side * 0.03)
+    )
     glow = glow.filter(ImageFilter.GaussianBlur(side * 0.018))
     image = ImageChops.add(image, glow)
 
@@ -67,7 +71,9 @@ def draw_icon(size: int = SIZE) -> Image.Image:
             width=round(side * (0.012 if major else 0.008)),
         )
     dot = side * 0.034
-    pen.ellipse([centre - dot, centre - dot, centre + dot, centre + dot], fill=(255, 255, 255))
+    pen.ellipse(
+        [centre - dot, centre - dot, centre + dot, centre + dot], fill=(255, 255, 255)
+    )
     # No transparency: iOS wants an opaque square and rounds the corners itself.
     return image.resize((size, size), Image.Resampling.LANCZOS).convert("RGB")
 

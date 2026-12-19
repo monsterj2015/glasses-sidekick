@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
+from typing import NamedTuple
 
 from pydantic import BaseModel
 
@@ -132,11 +133,22 @@ def _words(text: str) -> set[str]:
     return {PAST.get(w, w) for w in key(text).split()}
 
 
+class Caught(NamedTuple):
+    """What one saved text did to the promise list."""
+
+    added: list[str]
+    closed: list[str]
+    # Promises the text holds that were already on the list, as the list words them (the Dec 19
+    # phone test: a matching promise got only "Saved.", so it sounded as if nothing was caught).
+    already: list[str]
+
+
 def catch(
     conn: sqlite3.Connection, claude: Claude, capture_id: str, text: str, when: str | None = None
-) -> tuple[list[str], list[str]]:
-    """Read one saved text for promises. Returns (texts of the new promises, texts of the open
-    promises it closed). A model failure is logged by the client and leaves nothing behind."""
+) -> Caught:
+    """Read one saved text for promises: the new ones are added, the ones it says are done are
+    closed and the ones already listed are named. A model failure is logged by the client and
+    leaves nothing behind."""
     heading = f"Today is {today().isoformat()} ({today().strftime('%A')})."
     if when:
         heading = f"Saved at {local(when).strftime('%Y-%m-%d %H:%M')}. " + heading
@@ -152,11 +164,12 @@ def catch(
             capture_id=capture_id,
         )
     except ClaudeError:
-        return [], []
+        return Caught([], [], [])
     found = reply.parsed
     assert isinstance(found, Promises)
     added: list[str] = []
     closed: list[str] = []
+    already: list[str] = []
     for item in found.items[:MOST_PER_NOTE]:
         words = text_for(item)
         k = key(words)
@@ -169,7 +182,10 @@ def catch(
                 close(conn, row["id"])
                 closed.append(row["text"])
             continue
-        if known(conn, words, _name(item.who), kind):
+        listed = known_as(conn, words, _name(item.who), kind)
+        if listed is not None:
+            if listed not in already:
+                already.append(listed)
             continue
         conn.execute(
             "INSERT INTO reminders (capture_id, source, kind, text, due, created_at, who)"
@@ -186,7 +202,7 @@ def catch(
         )
         added.append(words)
     conn.commit()
-    return added, closed
+    return Caught(added, closed, already)
 
 
 RECENTLY_KEPT = timedelta(hours=24)
@@ -211,9 +227,17 @@ def same_promise(a: str, b: str, who: str | None = None) -> bool:
 def known(
     conn: sqlite3.Connection, words: str, who: str | None, kind: str, now: datetime | None = None
 ) -> bool:
-    """True when this promise is already on the list: open, or kept in the last 24 hours, for
-    the same person. A second "save that" over words already saved finds the same promise
-    again (Dec 19 phone test: "I'll send Priya the lab report by Thursday" was listed twice)."""
+    """True when this promise is already on the list (see `known_as`)."""
+    return known_as(conn, words, who, kind, now) is not None
+
+
+def known_as(
+    conn: sqlite3.Connection, words: str, who: str | None, kind: str, now: datetime | None = None
+) -> str | None:
+    """The list's words for this promise when it is already there: open, or kept in the last
+    24 hours, for the same person; else None. A second "save that" over words already saved
+    finds the same promise again (Dec 19 phone test: "I'll send Priya the lab report by
+    Thursday" was listed twice)."""
     now = now or datetime.now(UTC)
     since = (now - RECENTLY_KEPT).astimezone(UTC).isoformat(timespec="seconds")
     rows = conn.execute(
@@ -222,10 +246,10 @@ def known(
         (SOURCE, kind, since),
     ).fetchall()
     person = (who or "").lower()
-    return any(
-        (row["who"] or "").lower() == person and same_promise(words, row["text"], who)
-        for row in rows
-    )
+    for row in rows:
+        if (row["who"] or "").lower() == person and same_promise(words, row["text"], who):
+            return str(row["text"])
+    return None
 
 
 def match_open(
@@ -255,11 +279,13 @@ def close(conn: sqlite3.Connection, reminder_id: int) -> None:
     conn.commit()
 
 
-def spoken(added: list[str], closed: list[str]) -> str:
+def spoken(added: list[str], closed: list[str], already: list[str] | None = None) -> str:
     """What to add to "Saved." when a note held promises."""
     parts = []
     if added:
         parts.append(f"{plural(len(added), 'promise')} noted: {join_words(added, 3)}.")
+    if already:
+        parts.append(f"Already noted: {join_words(already, 3)}.")
     if closed:
         parts.append(f"Kept: {join_words(closed, 3)}.")
     return " ".join(parts)

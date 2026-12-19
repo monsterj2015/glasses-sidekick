@@ -65,9 +65,16 @@ struct OfflineBrain {
     computer is back. Never say or guess who a person is.
     """
 
-  /// The second try, after the model put a plain question off: the same rules, said firmly.
-  static let retryInstructions =
-    instructions + " This question is general knowledge, so it is yours to answer: answer it from what you know."
+  /// The second try, after the model put a plain question off: said firmly, and without the
+  /// sentence about waiting for the computer. The Dec 19 phone test: "what's the capital of
+  /// Australia" was put off on both tries, the second in the instructions' own words ("wait
+  /// until the computer is back"), so the model was copying them.
+  static let retryInstructions = """
+    You are Sidekick, a voice assistant in a pair of smart glasses, answering on the wearer's \
+    phone. This question is general knowledge, so it is yours to answer: answer it from what \
+    you know, in one or two short spoken sentences of plain text, with no lists, headings, \
+    markdown or symbols. Never say or guess who a person is.
+    """
 
   /// How the model puts a question off, each with the code the log gives as the reason. Only the
   /// model speaking of itself counts ("I can't answer", not "scientists cannot answer").

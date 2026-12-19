@@ -1,0 +1,50 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "already": [
+      "Send the lab report (Priya)"
+    ],
+    "awaiting_reply": false,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-already-0002",
+    "cost_usd": 0.0042,
+    "kept": [],
+    "mode": "note",
+    "note": "[10:00:00] Speaker 1: I'll send Priya the lab report.",
+    "promises": [],
+    "route": {
+      "calls": 1,
+      "escalated": false,
+      "label": "Haiku 5.5",
+      "models": [
+        "claude-haiku-5-5"
+      ],
+      "step": "fast"
+    },
+    "saved": true,
+    "server_ms": 120,
+    "server_split": {
+      "model": 0,
+      "route": 10,
+      "voice": 20
+    },
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "received": 30,
+      "routed": 40,
+      "stored": 50,
+      "tts_done": 60,
+      "tts_first": 70
+    }
+  },
+  "display": "Note saved (6 words, 10:00):\n\n[10:00:00] Speaker 1: I'll send Priya the lab report.\n\nAlready noted: Send the lab report (Priya).",
+  "speech": "Saved. Already noted: Send the lab report (Priya)."
+}

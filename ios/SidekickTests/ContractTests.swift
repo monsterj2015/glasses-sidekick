@@ -38,6 +38,11 @@ final class ContractTests: XCTestCase {
       "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.item", "data.place",
     ],
     "command_reply_ignored.json": ["data.timings"],
+    // The words are in `speech` and `display`; the lists are for the dashboard and the logs.
+    "command_reply_note_already.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.note", "data.promises", "data.kept", "data.already",
+    ],
     "command_reply_forget.json": [
       "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.forgot",
     ],
@@ -80,7 +85,7 @@ final class ContractTests: XCTestCase {
   private static let replyExamples = [
     "command_reply_receipt.json", "command_reply_replayed.json", "command_reply_game.json",
     "command_reply_game_ended.json", "command_reply_ignored.json", "command_reply_forget.json",
-    "command_reply_glance.json", "command_reply_find.json",
+    "command_reply_glance.json", "command_reply_find.json", "command_reply_note_already.json",
   ]
   private static let streamExamples = [
     "command_stream.ndjson", "command_stream_translate.ndjson", "command_stream_error.ndjson",
@@ -280,6 +285,13 @@ final class ContractTests: XCTestCase {
     XCTAssertEqual(cards.first?.items?.count, 4)
     XCTAssertEqual(cards.dropFirst().first?.query, "chandlery near the harbour")
     XCTAssertEqual(cards.last?.seconds, 120)
+  }
+
+  /// Dec 19 phone test: a promise already on the list got only "Saved."
+  func testASaveThatWhosePromiseIsAlreadyListedSaysSo() throws {
+    let reply = try checkedReply("command_reply_note_already.json")
+    XCTAssertEqual(reply.speech, "Saved. Already noted: Send the lab report (Priya).")
+    XCTAssertEqual(reply.data.saved, true)
   }
 
   func testAWhereIsReplyThatPointsAtAPhoto() throws {

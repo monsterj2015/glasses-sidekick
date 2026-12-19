@@ -255,13 +255,8 @@ final class PhoneActionRunner {
     LocalReply(speech: text, display: text, ok: false)
   }
 
-  private func clock(_ date: Date) -> String {
-    let format = DateFormatter()
-    format.dateStyle = Calendar.current.isDateInToday(date) ? .none : .medium
-    format.timeStyle = .short
-    format.doesRelativeDateFormatting = true
-    return format.string(from: date)
-  }
+  /// "7:00 AM" today, "Dec 20, 7:00 AM" another day: Central time, like every time shown.
+  private func clock(_ date: Date) -> String { Clock.near(date) }
 
   /// Does the action. For a call or message it only prepares it: the second value is what
   /// the wearer must tap on the phone.

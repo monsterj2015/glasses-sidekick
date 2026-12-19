@@ -20,11 +20,11 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import brain_job, budget, controls, forget, routes
+from . import brain_job, budget, clock, controls, forget, routes
 from .db import now_iso
 from .modes.inventory import shopping_list
 from .modes.receipt import money
-from .modes.util import local, today
+from .modes.util import today
 from .pipeline import Deps
 
 COOKIE = "sidekick_session"
@@ -36,7 +36,7 @@ templates.env.filters["money"] = lambda cents: "" if cents is None else money(ce
 def _when(iso: str | None) -> str:
     # A row with an unreadable time (stored before times were checked) must not break a page.
     try:
-        return local(iso).strftime("%b %d, %I:%M %p") if iso else ""
+        return clock.dated(iso) if iso else ""
     except ValueError:
         return str(iso)
 

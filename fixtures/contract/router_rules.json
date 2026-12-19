@@ -25,7 +25,7 @@
       "camera": "stream",
       "mode": "deep",
       "no_photo": [
-        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\bhard(?:er)?\\b\\W+\\w"
+        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\b(?:hard(?:er)?|card)\\b\\W+\\w"
       ],
       "offline": "expire",
       "pattern": "\\bthink(?:ing)?(?:\\s+(?:really|very))?\\s+hard(?:er)?\\b",
@@ -35,10 +35,20 @@
       "camera": "stream",
       "mode": "deep",
       "no_photo": [
-        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\bhard(?:er)?\\b\\W+\\w"
+        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\b(?:hard(?:er)?|card)\\b\\W+\\w"
       ],
       "offline": "expire",
       "pattern": "^\\W*(?:sidekick[,.]?\\s+)?(?:thank|thing|things|thinks)(?:\\s+(?:really|very))?\\s+hard(?:er)?\\b",
+      "photo": true
+    },
+    {
+      "camera": "stream",
+      "mode": "deep",
+      "no_photo": [
+        "^(?!.*\\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|picture|photo|in front of|holding|color|colour|wearing)\\b).*\\b(?:hard(?:er)?|card)\\b\\W+\\w"
+      ],
+      "offline": "expire",
+      "pattern": "^\\W*(?:sidekick[,.]?\\s+)?(?:think|thinking|thank|thing|things|thinks)\\s+card\\b(?=\\s+about\\b|\\s*[,:.?!]|\\s*$)",
       "photo": true
     }
   ],

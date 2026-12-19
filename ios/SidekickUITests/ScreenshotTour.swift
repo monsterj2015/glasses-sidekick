@@ -95,6 +95,12 @@ final class ScreenshotTour: XCTestCase {
 
   func testTour5LargestTextAndBoldHomeAndBrain() async throws {
     guard await launchOnGlasses(large: true) else { return }
+    // A reply card of its own, so the Recent card is seen at this size whatever ran before.
+    send()
+    if !element("reply_said").waitForExistence(timeout: 90) {
+      XCTFail("No reply card at the largest text. On screen: \(onScreen())")
+    }
+    largeHomeChecks()
     pages("L01 Home", most: 3)
     backToTop()
     brain(prefix: "L1")
@@ -148,7 +154,36 @@ final class ScreenshotTour: XCTestCase {
   private func glance(prefix: String) {
     app.openTab("Glance")
     _ = element("glance_card_now").waitForExistence(timeout: 15)
-    keep("\(prefix)0 Glance")
+    if auditing {
+      // Dec 19: a Try chip ran off the screen's edge at the largest text.
+      let window = app.windows.firstMatch.frame
+      for chip in app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'glance_example_'")).allElementsBoundByIndex
+      where chip.exists {
+        XCTAssertLessThanOrEqual(chip.frame.maxX, window.maxX + 1, "A Try chip runs off the screen: \(chip.label)")
+      }
+      pages("\(prefix)0 Glance", most: 3)
+      backToTop()
+    } else {
+      keep("\(prefix)0 Glance")
+    }
+  }
+
+  /// The Dec 19 phone test's large-text faults on Home, each checked so the tour fails if it
+  /// comes back: the title broke as "Side-" over "kick", and "You said" sat beside the words
+  /// in two narrow columns.
+  private func largeHomeChecks() {
+    let title = app.staticTexts.matching(NSPredicate(format: "label == 'Sidekick'")).firstMatch
+    if title.waitForExistence(timeout: 5) {
+      XCTAssertGreaterThan(title.frame.width, title.frame.height * 2, "The title should be on one line")
+    } else {
+      XCTFail("The title should show")
+    }
+    let label = element("reply_you_said")
+    let said = element("reply_said")
+    if label.exists, said.exists {
+      XCTAssertGreaterThanOrEqual(
+        said.frame.minY, label.frame.maxY - 1, "\"You said\" should be above the words at this size")
+    }
   }
 
   private func status(prefix: String) {
@@ -341,21 +376,29 @@ final class ScreenshotTour: XCTestCase {
     }
   }
 
-  /// Apple's accessibility audit for what this round promises: every control has a label a
-  /// VoiceOver user can act on, and no text is cut off at the largest size. Each issue goes to
-  /// the log as an "AUDIT" line, for the next round to fix; it doesn't fail the tour, because
-  /// a picture missing is worse than a picture with a known flaw.
+  /// Apple's accessibility audit: every control has a label a VoiceOver user can act on, and
+  /// no text is cut off at the largest size. Text cut off fails the tour (the Dec 19 phone test
+  /// found cut text the old print-only audit had listed and nobody fixed); a weak label is
+  /// still an "AUDIT" line in the log. The picture is kept either way, so the failure shows
+  /// what was cut.
   private func audit(_ screen: String) {
     guard auditing else { return }
+    // A box, not a captured var: the handler may be treated as concurrent code.
+    let clipped = NSMutableArray()
     do {
       try app.performAccessibilityAudit(for: [.sufficientElementDescription, .textClipped]) { issue in
         let label = issue.element?.label ?? ""
         let id = issue.element?.identifier ?? ""
         print("AUDIT \(screen) | \(issue.compactDescription) | \(label) | \(id)")
+        if issue.auditType == .textClipped { clipped.add("\(label) [\(id)]") }
         return true
       }
     } catch {
       print("AUDIT \(screen) | the audit couldn't run: \(error)")
+    }
+    if clipped.count > 0 {
+      let names = clipped.compactMap { $0 as? String }
+      XCTFail("\(screen): text cut off at the largest size: \(names.joined(separator: "; "))")
     }
   }
 

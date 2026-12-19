@@ -28,14 +28,20 @@ OPENING = "Thinking hard, this takes a bit."
 # "things hard", "thinks hard" (the phone test of Dec 18 heard "Thank hard about whether").
 # Only "think" is taken anywhere in the command; the near-misses must open it, so "I find
 # these things hard" stays an ordinary sentence.
+# The Dec 19 phone test heard "Thank card about whether to refinance": "card" for "hard" counts
+# too, but only opening the command and followed by "about", punctuation or nothing, so "thank
+# card for grandma" stays a note.
 _HARD = r"(?:\s+(?:really|very))?\s+hard(?:er)?\b"
+_CARD = r"\s+card\b(?=\s+about\b|\s*[,:.?!]|\s*$)"
+_NEAR = r"(?:think|thinking|thank|thing|things|thinks)"
 TRIGGERS = [
     rf"\bthink(?:ing)?{_HARD}",
     rf"^\W*(?:sidekick[,.]?\s+)?(?:thank|thing|things|thinks){_HARD}",
+    rf"^\W*(?:sidekick[,.]?\s+)?{_NEAR}{_CARD}",
 ]
 # "Sidekick, think hard about whether ..." -> "whether ..."; "think hard: is it ..." -> "is it ..."
 PHRASE = re.compile(
-    rf"^\s*(?:sidekick[,.]?\s+)?(?:think|thinking|thank|thing|things|thinks){_HARD}"
+    rf"^\s*(?:sidekick[,.]?\s+)?{_NEAR}(?:{_HARD}|{_CARD})"
     r"(?:\s+about)?[,:.]?\s*",
     re.IGNORECASE,
 )
@@ -49,7 +55,7 @@ IN_VIEW = (
     r"\b(?:this|these|those|here|look(?:s|ing)?|see|seeing|read|sign|label|"
     r"picture|photo|in front of|holding|color|colour|wearing)\b"
 )
-NO_PHOTO = rf"^(?!.*{IN_VIEW}).*\bhard(?:er)?\b\W+\w"
+NO_PHOTO = rf"^(?!.*{IN_VIEW}).*\b(?:hard(?:er)?|card)\b\W+\w"
 
 SYSTEM_PROMPT = (
     ASK_PROMPT

@@ -12,6 +12,8 @@ struct PhoneTestView: View {
           Text(plan.round).font(.headline).foregroundStyle(Theme.Palette.text)
           Text(test.summary).font(.footnote).foregroundStyle(Theme.Palette.text3)
             .accessibilityIdentifier("phone_test_summary")
+          Text("When something is off, type a note first, then tap Pass or Fail.")
+            .font(.footnote).foregroundStyle(Theme.Palette.text3)
           if plan.steps.isEmpty {
             Text("No steps yet: the PC's PHONE_TEST.md has none.").foregroundStyle(Theme.Palette.text3)
           }
@@ -38,7 +40,9 @@ struct PhoneTestView: View {
       VStack(alignment: .leading, spacing: 8) {
         Text("\(step.n). \(step.text)").font(.subheadline).foregroundStyle(Theme.Palette.text)
           .fixedSize(horizontal: false, vertical: true)
-        TextField("Note first, then Pass or Fail (optional)", text: Binding(get: { test.notes[step.n] ?? "" }, set: { test.notes[step.n] = $0 }))
+        // The note goes with the Pass or Fail tapped after it; the line under the summary says so.
+        TextField("Note (optional)", text: Binding(get: { test.notes[step.n] ?? "" }, set: { test.notes[step.n] = $0 }))
+          .fieldTextSize()
           .textFieldStyle(.roundedBorder)
           .accessibilityIdentifier("phone_test_note_\(step.n)")
         HStack(spacing: 8) {

@@ -127,8 +127,14 @@ struct ModeTag: View {
 /// its own.
 struct ReplyCard: View {
   @EnvironmentObject private var model: AppModel
+  @Environment(\.dynamicTypeSize) private var textSize
   let item: HistoryItem
   let compact: Bool
+
+  /// At the accessibility text sizes the pieces of a row go one above the other: side by side,
+  /// "You said" and the words became two narrow columns that read as one garbled sentence, and
+  /// the footer cut the cost to "<" (Dec 19 phone test, largest text with Bold Text).
+  private var stacked: Bool { textSize.isAccessibilitySize }
 
   var body: some View {
     GlassCard(tint: item.state == .failed ? Theme.Palette.bad : nil, padding: compact ? 12 : 14) {
@@ -153,7 +159,7 @@ struct ReplyCard: View {
           case .done: EmptyView()
           }
           Spacer()
-          Text(item.date, style: .time).font(.footnote).foregroundStyle(Theme.Palette.text3)
+          Text(Clock.short(item.date)).font(.footnote).foregroundStyle(Theme.Palette.text3)
         }
         HStack(alignment: .top, spacing: 12) {
           if !compact, let photo = item.photo {
@@ -181,15 +187,25 @@ struct ReplyCard: View {
                 .tint(Theme.Palette.accent)
                 .accessibilityIdentifier("reply_display")
             }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
+            let saidRow =
+              stacked
+              ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+              : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 4))
+            saidRow {
               Text("You said").foregroundStyle(Theme.Palette.text3)
+                .accessibilityIdentifier("reply_you_said")
               Text(item.transcript.isEmpty ? "(photo only)" : item.transcript).foregroundStyle(Theme.Palette.text2)
+                .accessibilityIdentifier("reply_said")
             }
             .font(.footnote)
           }
         }
         if item.state == .done {
-          HStack(spacing: 12) {
+          let footer =
+            stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+          footer {
             if let cost = item.cost {
               Label(DisplayNames.money(cost), systemImage: "sparkle").font(Theme.Font.mono)
             }
@@ -200,7 +216,7 @@ struct ReplyCard: View {
               Text(route).accessibilityIdentifier("reply_route")
             }
             if !compact, item.mode != "glance", item.glanceDeck != nil {
-              Spacer()
+              if !stacked { Spacer() }
               Button {
                 model.showOnGlance(item)
               } label: {

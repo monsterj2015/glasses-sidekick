@@ -6,9 +6,12 @@ import Foundation
 /// show that the deep model is working; the PC still decides where the command goes.
 enum ThinkHard {
   private static let hard = #"(?:\s+(?:really|very))?\s+hard(?:er)?\b"#
+  /// "Thank card about ..." (Dec 19): "card" for "hard", only opening the command.
+  private static let card = #"\s+card\b(?=\s+about\b|\s*[,:.?!]|\s*$)"#
   private static let patterns = [
     #"\bthink(?:ing)?"# + hard,
     #"^\W*(?:sidekick[,.]?\s+)?(?:thank|thing|things|thinks)"# + hard,
+    #"^\W*(?:sidekick[,.]?\s+)?(?:think|thinking|thank|thing|things|thinks)"# + card,
   ]
 
   static func asked(_ text: String) -> Bool {

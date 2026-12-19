@@ -227,6 +227,24 @@ final class BrainTests: XCTestCase {
     }
   }
 
+  /// Dec 19: the capital of Australia was put off on the firm second try too, in the
+  /// instructions' own words. The second try's instructions hold no deferral wording to copy.
+  func testTheFirmSecondTryHoldsNoWordsToPutAQuestionOffWith() {
+    XCTAssertNil(OfflineBrain.deferralReason(OfflineBrain.retryInstructions))
+    XCTAssertFalse(OfflineBrain.retryInstructions.localizedCaseInsensitiveContains("computer"))
+    XCTAssertTrue(OfflineBrain.retryInstructions.contains("Never say or guess who a person is."))
+  }
+
+  /// The check's log line is its whole summary, so the PC names the questions put off.
+  func testTheCheckSummaryNamesEachQuestionPutOff() {
+    var outcome = OfflineBrainCheck.Outcome()
+    outcome.answered = ["how many ounces are in a pound"]
+    outcome.deferred = ["what's the capital of Australia", "what is the capital of Australia"]
+    XCTAssertEqual(
+      outcome.summary,
+      "1 of 3 answered. Put off: what's the capital of Australia; what is the capital of Australia.")
+  }
+
   func testEveryDeferralWordingHasItsOwnReason() {
     XCTAssertEqual(OfflineBrain.deferralReason("That will have to wait until the computer is back."), "wait_for_computer")
     XCTAssertEqual(OfflineBrain.deferralReason("I'm unable to provide that without the computer."), "unable")

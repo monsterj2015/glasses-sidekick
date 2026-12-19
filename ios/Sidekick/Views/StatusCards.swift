@@ -153,7 +153,7 @@ struct AppHealthRow: View {
       VStack(alignment: .leading, spacing: 0) {
         StatRow(label: "App health", value: counts.line, id: "app_health_row")
         if let latest = counts.latest {
-          Text("Last crash or hang: \(latest.formatted(date: .abbreviated, time: .shortened)). Its report is in your PC's log.")
+          Text("Last crash or hang: \(Clock.dated(latest)). Its report is in your PC's log.")
             .font(.footnote).foregroundStyle(Theme.Palette.text3)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("app_health_latest")

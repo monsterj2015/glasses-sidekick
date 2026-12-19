@@ -152,9 +152,17 @@ def summary(folder: Path, groups: list[str]) -> str:
         out.append(f"{group}: {tests} tests, {runs} runs.")
     measured = memory_rows(folder)
     if measured:
-        out += ["", "## Memory in the simulator (MemoryProbeTests)", "", "| Step | Change | Footprint |"]
+        out += [
+            "",
+            "## Memory in the simulator (MemoryProbeTests)",
+            "",
+            "| Step | Change | Footprint |",
+        ]
         out.append("|---|---|---|")
-        out += [f"| {name} | {delta:+d} MB | {total} MB |" for name, delta, total in measured]
+        out += [
+            f"| {name} | {delta:+d} MB | {total} MB |"
+            for name, delta, total in measured
+        ]
     return "\n".join(out) + "\n"
 
 
@@ -209,7 +217,9 @@ def main(argv: list[str]) -> int:
         return 0
     if len(plain) >= 2 and plain[0] == "memory":
         path = Path(plain[1])
-        text = path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        text = (
+            path.read_text(encoding="utf-8", errors="replace") if path.is_file() else ""
+        )
         emit("".join(line + "\n" for line in memory_lines(text)))
         return 0
     if len(plain) >= 2 and plain[0] == "summary":

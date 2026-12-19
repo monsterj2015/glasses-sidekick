@@ -4,12 +4,16 @@ import UIKit
 /// How much memory the app uses, as iOS counts it. The first MetricKit report (Dec 17) showed
 /// two background exits for memory pressure, and pocket mode logged a 475-second suspension
 /// the next morning, so the footprint is logged when the app leaves the screen, comes back,
-/// and in the pocket lines, to show what iOS saw. (iOS's remaining allowance,
-/// `os_proc_available_memory`, is a C function Swift cannot call without a bridging header.)
+/// and in the pocket lines, to show what iOS saw. iOS's remaining allowance comes from the same
+/// kernel call (`limit_bytes_remaining`).
 enum MemoryUse {
   /// The app's footprint in MB: the number iOS holds against its limit (`phys_footprint`, the
   /// same figure as Xcode's memory gauge).
   static func footprintMB() -> Int? {
+    vmInfo().map { Int($0.phys_footprint / 1_048_576) }
+  }
+
+  private static func vmInfo() -> task_vm_info_data_t? {
     var info = task_vm_info_data_t()
     var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
     let result = withUnsafeMutablePointer(to: &info) {
@@ -17,14 +21,25 @@ enum MemoryUse {
         task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
       }
     }
-    guard result == KERN_SUCCESS else { return nil }
-    return Int(info.phys_footprint / 1_048_576)
+    return result == KERN_SUCCESS ? info : nil
   }
 
-  /// The footprint for a log line; empty when the kernel did not answer.
+  /// The footprint for a log line, split by what the kernel tags memory as, so the holders
+  /// show without a profiler (Dec 19: 78-102 MB in the background after use, and nothing the
+  /// trim freed): `graphics_mb` (views, layers, the GPU), `media_mb` (camera and video
+  /// buffers), `neural_mb` (models on the Neural Engine), and `limit_left_mb`, how far the app
+  /// is from being ended. Empty when the kernel did not answer.
   static func logData() -> [String: String] {
-    guard let footprint = footprintMB() else { return [:] }
-    return ["footprint_mb": "\(footprint)"]
+    guard let info = vmInfo() else { return [:] }
+    // The ledger tags are signed (int64_t) and the footprint and limit unsigned in the SDK.
+    func mb<Bytes: BinaryInteger>(_ bytes: Bytes) -> String { "\(Int64(clamping: bytes) / 1_048_576)" }
+    return [
+      "footprint_mb": mb(info.phys_footprint),
+      "graphics_mb": mb(info.ledger_tag_graphics_footprint + info.ledger_tag_graphics_footprint_compressed),
+      "media_mb": mb(info.ledger_tag_media_footprint + info.ledger_tag_media_footprint_compressed),
+      "neural_mb": mb(info.ledger_tag_neural_footprint + info.ledger_tag_neural_footprint_compressed),
+      "limit_left_mb": mb(info.limit_bytes_remaining),
+    ]
   }
 }
 
@@ -68,6 +83,21 @@ enum MemoryTrim {
       dropped += 1
     }
     return (items, dropped, held)
+  }
+
+  /// Recent keeps its newest `most` cards (Home shows 21); older finished ones go. A card
+  /// whose command is not finished is never dropped. Before Dec 19 Recent only ever grew.
+  static let most = 25
+
+  static func capped(_ history: [HistoryItem], most: Int = MemoryTrim.most) -> (items: [HistoryItem], dropped: Int) {
+    guard history.count > most else { return (history, 0) }
+    var kept: [HistoryItem] = []
+    var dropped = 0
+    for (index, item) in history.enumerated() {
+      let finished = item.state == .done || item.state == .failed
+      if index < most || !finished { kept.append(item) } else { dropped += 1 }
+    }
+    return (kept, dropped)
   }
 
   /// What the app itself holds in Recent, for the log: how many cards, and the photo bytes

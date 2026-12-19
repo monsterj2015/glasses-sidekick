@@ -21,6 +21,8 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
+from . import clock as central
+
 TIME, WEATHER, WEB = "time", "weather", "web"
 
 GEOCODE_URL = "https://geocoding-api.open-meteo.com/v1/search"
@@ -302,13 +304,15 @@ def _where(name: str) -> str:
 
 
 def local_time(now: datetime | None = None) -> tuple[str, str]:
-    """The time and date on this PC's clock."""
-    now = now or datetime.now().astimezone()
+    """The time and date here: Central time, like every time shown."""
+    now = central.at(now or datetime.now(UTC))
     said = f"It's {clock(now)} on {now.strftime('%A, %B')} {now.day}."
     return said, said
 
 
 def clock(moment: datetime) -> str:
+    """ "3:13 PM" in `moment`'s own zone: "what time is it in Tokyo" is Tokyo's time, the one
+    exception to Central time everywhere (sidekick.clock)."""
     return moment.strftime("%I:%M %p").lstrip("0")
 
 

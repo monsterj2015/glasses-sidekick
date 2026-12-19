@@ -379,19 +379,24 @@ def _handle(
                 if on_speech is not None and reply.speech:
                     on_speech(reply.speech)
                 try:
-                    added, kept = promises.catch(
+                    caught = promises.catch(
                         conn, deps.claude, capture_id, str(reply.data["note"]), when
                     )
                 except Exception:
                     # The note is saved whatever happens to the catch; a failure here is logged
                     # and the reply stays "Saved." rather than failing a command that worked.
                     log.exception("promise catch failed for %s", capture_id)
-                    added, kept = [], []
-                if added or kept:
-                    said = promises.spoken(added, kept)
+                    caught = promises.Caught([], [], [])
+                if caught.added or caught.closed or caught.already:
+                    said = promises.spoken(caught.added, caught.closed, caught.already)
                     reply.speech = f"{reply.speech} {said}".strip()
                     reply.display = f"{reply.display}\n\n{said}"
-                    reply.data = {**reply.data, "promises": added, "kept": kept}
+                    reply.data = {
+                        **reply.data,
+                        "promises": caught.added,
+                        "kept": caught.closed,
+                        "already": caught.already,
+                    }
             if mode_name not in NO_HEADS_UP:
                 # The nightly review's findings are spoken at the next trigger (SPEC mode 9).
                 if on_speech is None:

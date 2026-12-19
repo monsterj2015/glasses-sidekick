@@ -14,7 +14,7 @@ import re
 import sqlite3
 from datetime import UTC, date, datetime, time, timedelta
 
-from . import budget, story, triggers
+from . import budget, clock, story, triggers
 from .config import Settings
 from .db import now_iso
 from .modes.note import MAX_NOTE_CHARS, note_title
@@ -218,7 +218,7 @@ def _items(
             "saved": saved,
             "headline": title,
             "detail": f"{kind} · “{said}”" if said else kind,
-            "time": when.strftime("%I:%M %p").lstrip("0"),
+            "time": clock.short(when),
             "display": display,
             "has_image": bool(row["image_path"]),
             "repeats": 1,
@@ -407,19 +407,20 @@ def now_card(conn: sqlite3.Connection, settings: Settings, now: datetime | None 
         " ORDER BY due IS NULL, due, created_at, id LIMIT 3"
     ).fetchall()
     nxt = upcoming[0] if upcoming else None
-    clock = now.strftime("%I:%M").lstrip("0")
+    face = clock.at(now)  # the clock face is Central time, like every time shown
+    hours = clock.hours(face)
     reminder = _reminder(nxt, now) if nxt is not None else None
-    speech = f"It's {clock}."
+    speech = f"It's {clock.short(face)}."
     if reminder is not None:
         when = f" is due {reminder['due_words']}" if reminder["due_words"] else " is still open"
         speech += f" {reminder['text'].rstrip('.')}{when}."
     card = {
         "type": "now",
         "title": "Now",
-        "time": clock,
-        "ampm": now.strftime("%p"),
-        "date": f"{now.strftime('%a, %b')} {now.day}",
-        "hour": now.hour,
+        "time": hours,
+        "ampm": clock.ampm(face),
+        "date": f"{face.strftime('%a, %b')} {face.day}",
+        "hour": face.hour,
         "reminder": reminder["text"] if reminder else None,
         "reminder_due": reminder["due_words"] if reminder else None,
         # The next three, so the card has no empty half.

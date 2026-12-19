@@ -75,7 +75,9 @@ final class OfflineBrainCheck: ObservableObject {
     result = outcome.summary
     running = false
     Log.info(
-      "brain", "offline_check", "\(outcome.answered.count) of \(Self.questions.count) answered",
+      // The whole summary, so the PC's log and `sidekick report` name what was put off (Dec 19:
+      // the log said only "10 of 12 answered").
+      "brain", "offline_check", outcome.summary,
       [
         "deferred": outcome.deferred.joined(separator: "; "), "failed": outcome.failed.joined(separator: "; "),
         "changed": outcome.changed.joined(separator: "; "),

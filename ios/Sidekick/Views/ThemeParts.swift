@@ -51,6 +51,7 @@ struct Chip: View {
     HStack(spacing: 6) {
       Image(systemName: symbol).foregroundStyle(tint)
       Text(title).fontWeight(.medium).foregroundStyle(Theme.Palette.text)
+        .multilineTextAlignment(.leading)
       if showsMenuCaret {
         Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Theme.Palette.text3)
       }
@@ -74,8 +75,11 @@ struct ScreenTitle: View {
     Text(text)
       .font(Theme.Font.title)
       .foregroundStyle(Theme.Palette.text)
-      .lineLimit(2)
-      .minimumScaleFactor(0.8)
+      // One line, shrinking rather than breaking: at the largest text with Bold Text the Dec 19
+      // phone test saw "Side-" over "kick". Every tab's title is one word.
+      .lineLimit(1)
+      .minimumScaleFactor(0.5)
+      .layoutPriority(1)
       .accessibilityAddTraits(.isHeader)
   }
 }
@@ -406,11 +410,24 @@ extension View {
     .toolbar(.hidden, for: .navigationBar)
   }
 
-  /// A pushed page's navigation bar: always a blur, so text scrolling under the title and
-  /// back button is blurred instead of showing through as ghost text.
+  /// A pushed page's navigation bar: the same night-tinted blur as the tabs' headers
+  /// (BarBackdrop), so text scrolling under the title and back button is blurred instead of
+  /// showing through. The system's own material alone read as a grey bar on Phone test at the
+  /// Dec 19 phone test; the system background is hidden and the backdrop drawn under the bar.
   func themedNavigationBar() -> some View {
-    toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-      .toolbarBackground(.visible, for: .navigationBar)
+    toolbarBackground(.hidden, for: .navigationBar)
+      .overlay(alignment: .top) {
+        GeometryReader { box in
+          VStack(spacing: 0) {
+            BarBackdrop(softEdge: .bottom)
+              .frame(height: box.safeAreaInsets.top + Theme.Bar.fade)
+            Spacer(minLength: 0)
+          }
+          .ignoresSafeArea(edges: .top)
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+      }
   }
 
   /// Blurs the content behind the floating tab bar: a backdrop where the bar is, fading out
@@ -429,6 +446,19 @@ extension View {
     }
   }
 
+  /// A one-line text field's type stops growing at the first accessibility size: its
+  /// placeholder and entry can't wrap, and at the largest sizes five of them were cut off
+  /// (Round B.3's large-text audit, then the Dec 19 phone test).
+  func fieldTextSize() -> some View {
+    dynamicTypeSize(...DynamicTypeSize.accessibility1)
+  }
+
+  /// One line at ordinary sizes, wrapping at the accessibility sizes rather than being cut off
+  /// (the tour fails on cut text at the largest size from Round C on).
+  func oneLineUnlessLarge() -> some View {
+    modifier(OneLineUnlessLarge())
+  }
+
   /// Fades a sideways-scrolling row out at both edges, so nothing looks cut off.
   func fadedEdges(_ width: CGFloat = 16) -> some View {
     mask {
@@ -445,5 +475,13 @@ extension View {
     scrollContentBackground(.hidden)
       .background(Theme.Palette.void)
       .listRowSeparatorTint(Theme.Palette.hairline)
+  }
+}
+
+private struct OneLineUnlessLarge: ViewModifier {
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  func body(content: Content) -> some View {
+    content.lineLimit(textSize.isAccessibilitySize ? nil : 1)
   }
 }

@@ -3,7 +3,7 @@
 Phone tests and reviews read this instead of raw log rows. It shows:
 - each command: how it started, its length (never its words), route, models, cost, timings;
 - every warning and error, grouped, with counts;
-- the background memory lines;
+- the background memory lines, each with the footprint once settled in the background;
 - App health and the glasses check;
 - kinds of log line never seen before the last report;
 - with --test, the phone-test results; with --cost, the model spend.
@@ -20,6 +20,8 @@ import sqlite3
 from collections import Counter
 from datetime import UTC, datetime, timedelta
 
+from . import clock
+
 LAST_KEY = "report_last_id"
 # The timing stages, in the order a command goes through them.
 STAGES = ["photo", "release", "upload", "first_byte", "first_audio", "playback_done"]
@@ -29,16 +31,23 @@ MEMORY_KEYS = [
     "freed",
     "photos_dropped",
     "photos_kept_queued",
+    "cards_dropped",
     "recent_cards",
     "recent_photos",
     "recent_photo_kb",
     "image_classifier",
     "image_classifier_mb",
+    # What the kernel tags the footprint as (Round C): views and GPU, camera and video, models.
+    "graphics_mb",
+    "media_mb",
+    "neural_mb",
+    "limit_left_mb",
 ]
 
 
 def parse_since(text: str, now: datetime | None = None) -> datetime:
-    """ "30m", "2h", "1d", or an ISO time."""
+    """ "30m", "2h", "1d", or an ISO time. A time with no zone is Central time, like every time
+    shown ("--since 2026-12-19" is from midnight in Central time)."""
     now = now or datetime.now(UTC)
     match = re.fullmatch(r"(\d+)\s*([mhd])", text.strip())
     if match:
@@ -46,7 +55,7 @@ def parse_since(text: str, now: datetime | None = None) -> datetime:
         unit = {"m": "minutes", "h": "hours", "d": "days"}[match.group(2)]
         return now - timedelta(**{unit: size})
     when = datetime.fromisoformat(text)
-    return when if when.tzinfo else when.replace(tzinfo=UTC)
+    return when if when.tzinfo else when.replace(tzinfo=clock.ZONE)
 
 
 def _iso(when: datetime) -> str:
@@ -62,8 +71,12 @@ def _data(row) -> dict:
 
 
 def _clock(row) -> str:
+    """The row's time as Central time, "3:13 PM"."""
     stamp = row["ts"] or row["received_at"] or ""
-    return stamp[11:19] if len(stamp) >= 19 else stamp
+    try:
+        return clock.short(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        return stamp
 
 
 def _rows(conn: sqlite3.Connection, since: datetime, until: datetime) -> list:
@@ -136,17 +149,26 @@ def problems(rows: list) -> list[str]:
 
 
 def memory(rows: list) -> list[str]:
-    picked = [
-        r for r in rows if r["source"] == "app" and r["event"] in {"background", "memory_warning"}
-    ]
-    if not picked:
-        return ["(none)"]
-    out = []
-    for r in picked:
-        data = _data(r)
-        parts = " ".join(f"{k}={data[k]}" for k in MEMORY_KEYS if k in data)
-        out.append(f"{_clock(r)}  {r['event']:<14} {parts}")
-    return out
+    """Each background and memory-warning line, with `settled_mb`: the footprint the last
+    "still alive in the background" line gave before the app came back. The Dec 19 phone test
+    read 67 MB at the moment of going to the background, before the microphone had stopped;
+    a minute later the same launch was at 30 MB. The settled number is the one to judge."""
+    out: list[list[str]] = []
+    for r in rows:
+        if r["source"] != "app":
+            continue
+        if r["event"] in {"background", "memory_warning"}:
+            data = _data(r)
+            parts = " ".join(f"{k}={data[k]}" for k in MEMORY_KEYS if k in data)
+            out.append([f"{_clock(r)}  {r['event']:<14} {parts}", ""])
+        elif r["event"] == "background_alive" and out:
+            settled = _data(r).get("footprint_mb")
+            if settled is not None:
+                out[-1][1] = f" settled_mb={settled} ({r['message'] or 'later'})"
+        elif r["event"] in {"launch", "foreground"} and out:
+            out.append(["", ""])  # the app came back: later alive lines are a new stay
+    lines = [head + tail for head, tail in out if head]
+    return lines or ["(none)"]
 
 
 def health(rows: list) -> list[str]:
@@ -245,7 +267,7 @@ def eval_spend(data_dir, since: datetime, until: datetime) -> list[str]:
             runs.append(run)
     if not runs:
         return ["(no eval runs)", "Total $0.00"]
-    out = [f"{r['ts'][:16]}  eval {r['what']:<10} ${r['cost_usd']:.4f}" for r in runs]
+    out = [f"{clock.dated(r['ts'])}  eval {r['what']:<10} ${r['cost_usd']:.4f}" for r in runs]
     out.append(f"Total ${sum(r['cost_usd'] for r in runs):.2f}")
     return out
 
@@ -272,7 +294,9 @@ def render(
         from . import phone_test
 
         sections.append(("Phone test", phone_test.results(conn, since, until)))
-    head = f"Report {_iso(since)} to {_iso(until)}: {len(rows)} log lines"
+    head = (
+        f"Report {clock.dated(since)} to {clock.dated(until)} (Central time): {len(rows)} log lines"
+    )
     body = [head]
     for title, lines in sections:
         body += ["", f"## {title}", *lines]
