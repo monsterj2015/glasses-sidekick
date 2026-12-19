@@ -91,6 +91,7 @@ struct RootView: View {
       }
     }
     .modifier(WiFiAwareHost(pairing: model.wifiAware))
+    .modifier(UITestAppearance())
   }
 
   @ViewBuilder private var screens: some View {
@@ -118,6 +119,18 @@ struct RootView: View {
       // The chosen tab is aqua. Outline symbols for all five, chosen or not, so the two new
       // icons are drawn in the same line weight as the others.
       .tint(Theme.Palette.accent)
+    }
+  }
+}
+
+/// Bold Text when the screenshot tour asks for it; otherwise the phone's own setting is left alone.
+/// Here, not in UITestMode.swift, which imports the mock glasses SDK beside UIKit only.
+struct UITestAppearance: ViewModifier {
+  @ViewBuilder func body(content: Content) -> some View {
+    if UITestMode.boldText {
+      content.environment(\.legibilityWeight, .bold)
+    } else {
+      content
     }
   }
 }

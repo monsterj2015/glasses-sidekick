@@ -170,7 +170,8 @@ def test_review_is_queued_once_a_day_and_not_when_over_budget(seeded, fake):
 
 
 def test_eval_fixtures_are_sound_without_calling_a_model(tmp_path):
-    from sidekick.evals import BRAIN_PLANTED, ROUTER_PHRASES, seed_brain_fixture
+    from sidekick.demo_data import seed_brain_fixture
+    from sidekick.evals import BRAIN_PLANTED, ROUTER_PHRASES
     from sidekick.modes import MODES
     from sidekick.router import match_keywords
 

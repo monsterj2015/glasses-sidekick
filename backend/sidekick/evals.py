@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .claude_client import Claude, ClaudeError, captured
 from .config import REPO_ROOT
+from .demo_data import seed_brain_fixture
 from .images import load_image
 from .modes.receipt import extract, parse_cents, parse_date
 from .modes.util import today
@@ -116,66 +117,6 @@ BRAIN_PLANTED = {
     "gym sign-up deadline": ("gym", "sign up", "sign-up"),
 }
 BRAIN_DECOYS = ("dinner", "oat milk", "passport")
-
-
-def seed_brain_fixture(folder: Path):
-    """Ten synthetic captures with three follow-ups planted in them. Uses no real model."""
-    import io
-    from datetime import timedelta
-
-    from PIL import Image
-
-    from .config import Settings
-    from .fake_claude import FakeBackend
-    from .modes.inventory import InventoryScan, SeenItem
-    from .modes.receipt import ReceiptExtraction, ReceiptItem
-    from .pipeline import build_deps, handle_command
-
-    def receipt(merchant, item, total, days_ago, category, return_in=None):
-        day = today() - timedelta(days=days_ago)
-        return ReceiptExtraction(
-            is_receipt=True,
-            merchant=merchant,
-            date=day.isoformat(),
-            items=[ReceiptItem(name=item, qty=1, price=total)],
-            subtotal=total,
-            tax="0.00",
-            tip=None,
-            total=total,
-            payment_type="credit",
-            card_last4="0000",
-            category=category,
-            return_by=(today() + timedelta(days=return_in)).isoformat() if return_in else None,
-            unreadable_note=None,
-        )
-
-    def scan(*names):
-        return InventoryScan(items=[SeenItem(name=n, count=1) for n in names], note=None)
-
-    fake = FakeBackend()
-    deps = build_deps(Settings(bearer_token="eval", data_dir=folder), fake)
-    buf = io.BytesIO()
-    Image.new("RGB", (300, 400), "white").save(buf, format="JPEG")
-    photo = [buf.getvalue()]
-    fake.answers = [
-        receipt("Best Buy", "Wireless headphones", "129.99", 12, "electronics", return_in=2),
-        receipt("Corner Brew", "Latte", "5.25", 3, "dining"),
-        receipt("Corner Brew", "Latte", "6.10", 1, "dining"),
-        scan("eggs", "milk", "butter"),
-        scan("milk", "butter"),
-    ]
-    for _ in range(3):
-        handle_command(deps, "log this receipt", photo)
-    handle_command(deps, "inventory the fridge", photo)
-    handle_command(deps, "inventory the fridge", photo)
-    handle_command(
-        deps, "save that", buffer="I told Priya I'd send her the lab report by Thursday."
-    )
-    handle_command(deps, "remember my passport is in the top drawer")
-    handle_command(deps, "add oat milk to my shopping list")
-    handle_command(deps, "remember that the gym flyer says sign up before the 20th")
-    handle_command(deps, "save that", buffer="Nothing much, just thinking about dinner.")
-    return deps.conn
 
 
 def run_brain_eval(claude: Claude) -> tuple[dict[str, bool], list[str], list[str]]:

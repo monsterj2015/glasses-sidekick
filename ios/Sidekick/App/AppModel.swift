@@ -1645,7 +1645,8 @@ final class AppModel: ObservableObject {
   /// What Sidekick is doing right now, as one value. When several things are true at once the
   /// order is: listening, thinking, speaking, paused, error, offline, idle.
   var state: SidekickState {
-    SidekickState.resolve(
+    if let pinned = UITestMode.pinnedState { return pinned }
+    return SidekickState.resolve(
       listening: talk.isListening || holding || hearing, busy: busy, speaking: speaking, paused: micPaused,
       error: lastError != nil, offline: backendOK == false || queued > 0)
   }

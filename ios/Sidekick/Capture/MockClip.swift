@@ -10,8 +10,12 @@ enum MockClip {
   static let size = CGSize(width: 360, height: 640)
   static let seconds = 10
   static let frameRate: Int32 = 24
+  /// The whole clip, not one frame: a busy simulator's software encoder can stay full for
+  /// seconds at a time (the old 10 s per-frame poll ran out in run 50501701600).
+  static let timeLimit: TimeInterval = 90
 
   static func make(from image: UIImage, at url: URL) async throws {
+    // A clip left by an earlier run, or none: either way the writer needs the name free.
     try? FileManager.default.removeItem(at: url)
     guard let frame = pixelBuffer(showing: image) else {
       throw CaptureError.failed("Couldn't draw the mock video frame.")
@@ -33,19 +37,13 @@ enum MockClip {
       throw CaptureError.failed("Couldn't start the mock video. \(writer.error?.localizedDescription ?? "")")
     }
     writer.startSession(atSourceTime: .zero)
-    for index in 0..<(seconds * Int(frameRate)) {
-      var waited = 0
-      while !input.isReadyForMoreMediaData {
-        try await Task.sleep(nanoseconds: 5_000_000)
-        waited += 1
-        if waited > 2000 { throw CaptureError.failed("The mock video writer stalled.") }
-      }
-      let time = CMTime(value: CMTimeValue(index), timescale: frameRate)
-      guard adaptor.append(frame, withPresentationTime: time) else {
-        throw CaptureError.failed("Couldn't write the mock video. \(writer.error?.localizedDescription ?? "")")
-      }
+    let sink = WriterSink(input: input, adaptor: adaptor, frame: frame, frameRate: frameRate)
+    do {
+      try await FramePump.run(sink, frames: seconds * Int(frameRate), timeLimit: timeLimit)
+    } catch {
+      writer.cancelWriting()
+      throw CaptureError.failed("\(error.localizedDescription) \(writer.error?.localizedDescription ?? "")")
     }
-    input.markAsFinished()
     await writer.finishWriting()
     guard writer.status == .completed else {
       throw CaptureError.failed("Couldn't finish the mock video. \(writer.error?.localizedDescription ?? "")")
@@ -89,4 +87,96 @@ enum MockClip {
         width: drawn.width, height: drawn.height))
     return buffer
   }
+}
+
+/// Where the pump puts frames: an `AVAssetWriterInput` in the app, a fake in the tests.
+protocol FrameSink: AnyObject, Sendable {
+  var isReadyForMoreMediaData: Bool { get }
+  func requestMediaDataWhenReady(on queue: DispatchQueue, using block: @escaping @Sendable () -> Void)
+  func append(frame index: Int) -> Bool
+  func markAsFinished()
+}
+
+/// Writes frames as fast as the input takes them, woken by the input's own "ready" signal
+/// instead of a poll, with one time limit for the whole clip.
+/// https://developer.apple.com/documentation/avfoundation/avassetwriterinput/requestmediadatawhenready(on:using:)
+enum FramePump {
+  enum Failure: LocalizedError {
+    case stalled(written: Int, of: Int)
+    case appendFailed(at: Int)
+
+    var errorDescription: String? {
+      switch self {
+      case .stalled(let written, let total):
+        return "The mock video writer stalled after \(written) of \(total) frames."
+      case .appendFailed(let index): return "Couldn't write frame \(index) of the mock video."
+      }
+    }
+  }
+
+  static func run(_ sink: FrameSink, frames: Int, timeLimit: TimeInterval) async throws {
+    let queue = DispatchQueue(label: "sidekick.mockclip")
+    let state = PumpState()
+    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+      state.continuation = continuation
+      sink.requestMediaDataWhenReady(on: queue) {
+        guard !state.done else { return }
+        while sink.isReadyForMoreMediaData && state.next < frames {
+          guard sink.append(frame: state.next) else {
+            state.finish(.failure(Failure.appendFailed(at: state.next)))
+            return
+          }
+          state.next += 1
+        }
+        if state.next == frames {
+          sink.markAsFinished()
+          state.finish(.success(()))
+        }
+      }
+      queue.asyncAfter(deadline: .now() + timeLimit) {
+        state.finish(.failure(Failure.stalled(written: state.next, of: frames)))
+      }
+    }
+  }
+}
+
+/// The pump's progress. Unchecked: it is only read and written on the pump's serial queue.
+private final class PumpState: @unchecked Sendable {
+  var next = 0
+  var done = false
+  var continuation: CheckedContinuation<Void, Error>?
+
+  func finish(_ result: Result<Void, Error>) {
+    guard !done else { return }
+    done = true
+    continuation?.resume(with: result)
+    continuation = nil
+  }
+}
+
+/// The real sink. Unchecked: AVFoundation calls it on the pump's queue only.
+private final class WriterSink: FrameSink, @unchecked Sendable {
+  let input: AVAssetWriterInput
+  let adaptor: AVAssetWriterInputPixelBufferAdaptor
+  let frame: CVPixelBuffer
+  let frameRate: Int32
+
+  init(input: AVAssetWriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor, frame: CVPixelBuffer, frameRate: Int32) {
+    self.input = input
+    self.adaptor = adaptor
+    self.frame = frame
+    self.frameRate = frameRate
+  }
+
+  var isReadyForMoreMediaData: Bool { input.isReadyForMoreMediaData }
+
+  func requestMediaDataWhenReady(on queue: DispatchQueue, using block: @escaping @Sendable () -> Void) {
+    input.requestMediaDataWhenReady(on: queue) { block() }
+  }
+
+  func append(frame index: Int) -> Bool {
+    adaptor.append(frame, withPresentationTime: CMTime(value: CMTimeValue(index), timescale: frameRate))
+  }
+
+  func markAsFinished() { input.markAsFinished() }
 }

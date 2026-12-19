@@ -7,6 +7,21 @@ enum UITestMode {
   /// True in the UI tests, once `prepare` ran.
   @MainActor private(set) static var active = false
 
+  /// A state the screenshot tour shows without being able to cause it, such as "listening"
+  /// (a test can't hold the talk button and take a picture at once): SIDEKICK_PIN_STATE.
+  static let pinnedState: SidekickState? = testValue("SIDEKICK_PIN_STATE").flatMap(SidekickState.init(rawValue:))
+
+  /// Bold Text for the tour's large-text pass: SIDEKICK_BOLD=1. iOS has no launch argument
+  /// for it, unlike the text size.
+  static let boldText = testValue("SIDEKICK_BOLD") == "1"
+
+  /// An environment value, in the UI tests only.
+  private static func testValue(_ name: String) -> String? {
+    let info = ProcessInfo.processInfo
+    guard info.arguments.contains("--ui-testing") else { return nil }
+    return info.environment[name]
+  }
+
   /// The UI tests drive a simulated device from the test process over a loopback test server.
   /// https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios
   @MainActor static func startMockGlasses(portFile: String?) {

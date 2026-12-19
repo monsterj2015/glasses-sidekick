@@ -5,7 +5,7 @@
 - **Round B.3 is under way** (approved by Collan on Dec 19): Part A is done (green in run 50473084734); Part B (the workflow round) is done (green in run 50501701600, main promoted to it); Part C (design polish) follows, then the phone test in `PHONE_TEST.md`. Round C (model policy, Visual Coach) must be done by Dec 24 night; real glasses arrive Dec 25.
 - **Round B part 2 phone test, build 72, Dec 19:** story reminders, the commitment catcher, the deep tier (with and without a photo) and the offline lines in the PC's voice passed. Its four findings were Round B.3 Part A.
 - **The build to sideload** is the iOS run of the commit `main` points to (main has no runs of its own now). From Part B on, `main` only moves to a `work` commit whose CI is green (`scripts/promote.py`), and each phone-tested build is tagged `tested-<run id>`, its .ipa kept in `builds/known-good/` (`scripts/tested.py`).
-- **Background memory:** Vision's image classifier holds about 47 MB once it has run, and nothing lets it go; it runs only while a "next time I see …" reminder waits (Collan's decision of Dec 19). Collan asked for it to be released when the last such reminder ends: Vision cannot do that, so that part is not met (a question for Collan with the Part B report). Target: under 60 MB in the background when no such reminder has waited since the app was launched; checked in the Round B.3 phone test.
+- **Background memory:** Vision's image classifier holds about 47 MB once it has run, and nothing lets it go; it runs only while a "next time I see …" reminder waits (Collan's decision of Dec 19). Vision cannot release it, and Collan accepted that on Dec 19 (option b): the target is under 60 MB in the background when no such reminder has waited since the app was launched, checked in the Round B.3 phone test.
 - Older status lines: [docs/history/state-before-round-b3.md](docs/history/state-before-round-b3.md).
 
 ## Waiting on Collan
@@ -147,9 +147,9 @@ Cost line (Round B.3, Parts A and B): real-model spend by my checks $0.00 (no ev
 
 The exact resume point is in [NEXT.md](NEXT.md).
 
-1. Me: Round B.3 Part B (workflow round), then Part C (design polish), each with its own plan, commits and green run.
+1. Me: Round B.3 Part C (design polish, approved Dec 19): the screenshot tour first, then items 1-12 in their own commits, then motion (half a day at most).
 2. Collan: the Round B.3 phone test (`PHONE_TEST.md`, answered under Status > Phone test) after Part C.
-3. Me: Round C (model policy, Visual Coach), done by Dec 24 night.
+3. Me: Round C (model policy, Visual Coach), done by Dec 24 night. Only if Round C builds "when I see" watching between commands: our own small Core ML classifier, which can really be unloaded (Vision's built-in one keeps 47 MB).
 4. Collan, Dec 25: the glasses (see "Dec 25 with the glasses" below, and "Waiting on Collan").
 5. Not run yet: `sidekick eval review` (under a cent).
 6. The older manual tests (combined, latency, Live Activity trial) are in [docs/history](docs/history); their open items are under "Waiting on Collan".
