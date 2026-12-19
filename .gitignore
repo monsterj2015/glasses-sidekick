@@ -3,6 +3,8 @@
 .env.*
 !.env.example
 PRIVATE.md
+# Written by `claude mcp add --scope project`, with the token in it (docs/MCP.md)
+.mcp.json
 data/
 logs/
 builds/

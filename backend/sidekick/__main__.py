@@ -1,5 +1,5 @@
 """Command line: python -m sidekick <ingest | say | serve | logs | eval | voice | brain |
-retention | tuning>."""
+retention | tuning | mcp>."""
 
 from __future__ import annotations
 
@@ -400,6 +400,12 @@ def cmd_tuning(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from . import mcp_server
+
+    return mcp_server.main()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m sidekick")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -466,6 +472,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("tuning", help="the tunable numbers in use and where they came from")
     p.set_defaults(func=cmd_tuning)
+
+    p = sub.add_parser("mcp", help="the read-only Brain MCP server, on stdin and stdout only")
+    p.set_defaults(func=cmd_mcp)
 
     args = parser.parse_args(argv)
     return args.func(args)
