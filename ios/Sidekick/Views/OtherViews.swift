@@ -147,6 +147,17 @@ struct StatusView: View {
               .accessibilityIdentifier("resume_glasses")
           }
           signingCard
+          NavigationLink { PhoneTestView() } label: {
+            GlassCard {
+              HStack {
+                Label("Phone test", systemImage: "checklist").foregroundStyle(Theme.Palette.text)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.Palette.text3)
+              }
+            }
+          }
+          .buttonStyle(.plain)
+          .accessibilityIdentifier("phone_test_link")
           GlassesCheckCard(
             check: model.glassesCheck, mock: model.selectedSource == .mockGlasses,
             onMock: { model.checkMockInput($0) })

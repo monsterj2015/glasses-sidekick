@@ -21,6 +21,7 @@ from . import (
     forget,
     morning_brief,
     phone_copy,
+    phone_test,
     phone_views,
     review,
     triggers,
@@ -505,6 +506,11 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         and answer from when this PC is unreachable."""
         with deps.lock:
             return phone_copy.snapshot(deps.conn)
+
+    @app.get("/v1/phone-test", dependencies=auth)
+    def phone_test_steps() -> dict:
+        """The current round's phone-test steps (PHONE_TEST.md), for Status > Phone test."""
+        return phone_test.load()
 
     from .dashboard import create_dashboard
 

@@ -385,4 +385,21 @@ final class SidekickUITests: XCTestCase {
     XCTAssertTrue(health.waitForExistence(timeout: 10), "Status should have the App health row")
     XCTAssertTrue(health.label.contains("in the last 24 hours"), health.label)
   }
+
+  /// Round B.3: Status > Phone test lists the PC's steps (PHONE_TEST.md, served by
+  /// `serve --fake` from the repo) and takes a Pass.
+  func testThePhoneTestScreenListsTheStepsAndTakesAnAnswer() async throws {
+    await launch(source: "testImage")
+    app.openTab("Status")
+    let link = app.descendants(matching: .any).matching(identifier: "phone_test_link").firstMatch
+    for _ in 0..<4 where !(link.exists && link.isHittable) { app.swipeUp() }
+    XCTAssertTrue(link.waitForExistence(timeout: 20), "Status should have the Phone test row")
+    link.tap()
+    let pass = app.buttons["phone_test_pass_1"]
+    XCTAssertTrue(pass.waitForExistence(timeout: 20), "The first step should have a Pass button")
+    pass.tap()
+    let summary = app.staticTexts["phone_test_summary"]
+    let one = NSPredicate(format: "label BEGINSWITH %@", "1 of ")
+    await fulfillment(of: [expectation(for: one, evaluatedWith: summary)], timeout: 10)
+  }
 }

@@ -27,6 +27,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from sidekick import phone_test
 from sidekick.app import LogEntry, create_app
 from sidekick.claude_client import Claude
 from sidekick.modes.ask import AskAnswer
@@ -70,8 +71,9 @@ MADE_HERE = (
     "triggers.json",
     "review_due.json",
     "review_asked.json",
+    "phone_test.json",
 )
-WRITTEN_BY_HAND = ("logs_upload.json",)
+WRITTEN_BY_HAND = ("logs_upload.json", "phone_test_result.json")
 
 ISO_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?")
 CLOCK = re.compile(r"\d{1,2}:\d\d [AP]M")
@@ -533,3 +535,45 @@ def test_every_example_is_checked_here_and_decoded_by_the_ios_tests():
     swift = IOS_TESTS.read_text(encoding="utf-8")
     missing = sorted(name for name in names if f'"{name}"' not in swift)
     assert not missing, f"ContractTests.swift does not read {missing}"
+
+
+def test_the_phone_test_steps(deps, tmp_path, monkeypatch):
+    """GET /v1/phone-test (Round B.3): the current round's steps for Status > Phone test."""
+    steps = tmp_path / "PHONE_TEST.md"
+    steps.write_text(
+        '# Phone test: Round B.3\n\n1. Say "save that" twice.\n2. Ask with the PC off.\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(phone_test, "STEPS_FILE", steps)
+    api = TestClient(create_app(deps, ShortVoice()))
+    body = api.get("/v1/phone-test", headers=AUTH).json()
+    assert [s["n"] for s in body["steps"]] == [1, 2]
+    check("phone_test.json", body)
+
+
+def test_a_phone_test_answer_is_read_back_by_the_report(deps, tmp_path):
+    """The data of the app's "phone_test"/"result" log line (written by hand; the iOS test
+    checks PhoneTest.logData makes exactly this), as `report --test` reads it."""
+    from datetime import UTC, datetime, timedelta
+
+    data = json.loads((CONTRACT / "phone_test_result.json").read_text(encoding="utf-8"))
+    steps = tmp_path / "PHONE_TEST.md"
+    steps.write_text("# Phone test: Round B.3\n\n1. One.\n2. Two.\n", encoding="utf-8")
+    now = datetime.now(UTC)
+    deps.conn.execute(
+        "INSERT INTO logs (received_at, ts, level, source, event, message, data_json) "
+        "VALUES (?,?,?,?,?,?,?)",
+        (
+            now.isoformat(timespec="seconds"),
+            None,
+            "info",
+            "phone_test",
+            "result",
+            "",
+            json.dumps(data),
+        ),
+    )
+    lines = phone_test.results(
+        deps.conn, now - timedelta(minutes=1), now + timedelta(minutes=1), steps
+    )
+    assert lines[2].startswith(" 2. FAIL") and lines[2].endswith("(said it once)")

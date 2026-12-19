@@ -1,0 +1,13 @@
+{
+  "round": "Round B.3",
+  "steps": [
+    {
+      "n": 1,
+      "text": "Say \"save that\" twice."
+    },
+    {
+      "n": 2,
+      "text": "Ask with the PC off."
+    }
+  ]
+}

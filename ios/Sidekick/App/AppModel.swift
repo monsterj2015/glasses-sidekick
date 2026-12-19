@@ -55,6 +55,7 @@ final class AppModel: ObservableObject {
     }
   }
   let triggerWatcher = TriggerWatcher(finder: MapPlaceFinder(), regions: GeofenceWatch())
+  let thingSpotter = ThingSpotter()
   let quiet = QuietMoment()
   let review = SpacedReview()
   /// What Settings says about Apple's model on this phone (set in AppModel+Brain).

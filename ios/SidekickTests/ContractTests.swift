@@ -70,6 +70,9 @@ final class ContractTests: XCTestCase {
     "triggers.json": [],
     "review_due.json": [],
     "review_asked.json": [],
+    "phone_test.json": [],
+    // The app writes this one (a log line's data), so it must match the example exactly.
+    "phone_test_result.json": [],
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
   ]
@@ -417,6 +420,28 @@ final class ContractTests: XCTestCase {
       unread: Self.unread["review_asked.json"] ?? [], in: "review_asked.json")
     XCTAssertTrue(asked.ok)
     XCTAssertEqual(asked.next, "in 3 days")
+  }
+
+  /// Round B.3: Status > Phone test's steps.
+  func testThePhoneTestSteps() throws {
+    let json = try example("phone_test.json")
+    let plan = try JSONDecoder().decode(PhoneTestPlan.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(plan)), wire: try Self.tree(json),
+      unread: Self.unread["phone_test.json"] ?? [], in: "phone_test.json")
+    XCTAssertEqual(plan.round, "Round B.3")
+    XCTAssertEqual(plan.steps.map(\.n), [1, 2])
+  }
+
+  /// Round B.3: a phone-test answer, as the app logs it and `sidekick report --test` reads it.
+  @MainActor
+  func testAPhoneTestAnswerIsLoggedAsTheExampleSays() throws {
+    let json = try example("phone_test_result.json")
+    let made = PhoneTest.logData(round: "Round B.3", step: 2, answer: .fail, note: " said it once ")
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(made)), wire: try Self.tree(json),
+      unread: Self.unread["phone_test_result.json"] ?? [], in: "phone_test_result.json")
+    XCTAssertEqual(made, try JSONDecoder().decode([String: String].self, from: json))
   }
 
   /// Brain 2.0, "next time" triggers: what the phone watches for, with the words to say.

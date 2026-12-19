@@ -72,12 +72,12 @@ enum MemoryTrim {
 
   /// What the app itself holds in Recent, for the log: how many cards, and the photo bytes
   /// still on them. Sizes only.
-  @MainActor static func holders(_ history: [HistoryItem]) -> [String: String] {
+  static func holders(_ history: [HistoryItem]) -> [String: String] {
     let photos = history.compactMap(\.photo)
     let bytes = photos.reduce(0) { $0 + $1.count }
     return [
       "recent_cards": "\(history.count)", "recent_photos": "\(photos.count)",
-      "recent_photo_kb": "\(bytes / 1024)", "image_classifier": PhotoLabels.used ? "loaded" : "no",
+      "recent_photo_kb": "\(bytes / 1024)",
     ]
   }
 }

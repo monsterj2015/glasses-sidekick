@@ -34,6 +34,7 @@ extension AppModel {
     data["photos_kept_queued"] = "\(freed.held)"
     data["freed"] = freed.steps
     data.merge(MemoryTrim.holders(history)) { first, _ in first }
+    data.merge(thingSpotter.logData(waiting: thingsWaited)) { first, _ in first }
     return data
   }
 

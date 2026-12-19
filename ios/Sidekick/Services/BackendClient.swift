@@ -474,6 +474,11 @@ struct BackendClient {
     try await get("v1/brief/morning", as: MorningBriefReply.self)
   }
 
+  /// Status > Phone test: the current round's steps (Round B.3, Part B).
+  func phoneTest() async throws -> PhoneTestPlan {
+    try await get("v1/phone-test", as: PhoneTestPlan.self)
+  }
+
   /// Brain 2.0: the "next time" triggers the phone watches for. 404 while the PC's switch is off.
   func triggers() async throws -> TriggerList {
     try await get("v1/triggers", as: TriggerList.self)

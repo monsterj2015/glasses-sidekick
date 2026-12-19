@@ -112,10 +112,20 @@ extension AppModel {
   }
 
   /// A photo was taken for a command anyway: does it show a thing a reminder waits for? Only
-  /// when a thing trigger is waiting, and never in the way of the command.
+  /// when a thing trigger is waiting (the classifier is not even loaded otherwise), and never in
+  /// the way of the command.
   func lookForThings(in jpeg: Data) {
-    guard brain.triggers, triggerWatcher.list.contains(where: { $0.kind == "object" }) else { return }
-    Task { triggerWatcher.hold(labels: await PhotoLabels.labels(in: jpeg)) }
+    let waiting = thingsWaited
+    guard waiting else {
+      thingSpotter.update(waiting: false)
+      return
+    }
+    Task { triggerWatcher.hold(labels: await thingSpotter.things(in: jpeg, waiting: waiting)) }
+  }
+
+  /// A "when I see …" reminder is waiting.
+  var thingsWaited: Bool {
+    brain.triggers && triggerWatcher.list.contains { $0.kind == "object" }
   }
 
   /// A command's answer is being said: a thing its photo showed is brought up after it.

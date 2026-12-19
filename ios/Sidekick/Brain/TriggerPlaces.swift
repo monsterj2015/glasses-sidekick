@@ -2,7 +2,6 @@ import CoreLocation
 import MapKit
 import UIKit
 import UserNotifications
-import Vision
 
 /// The phone's side of place triggers: where it is, the named places near it, and the circles
 /// iOS watches. Everything here stays on the phone. The place search goes to Apple Maps (the
@@ -175,40 +174,6 @@ final class GeofenceWatch: RegionWatch {
     monitor = nil
     // Letting go of the session ends it.
     session = nil
-  }
-}
-
-/// The things Apple's on-device classifier sees in a photo ("dog", "bicycle"). It names kinds
-/// of things, never people, and runs on the copy whose faces are already blurred.
-enum PhotoLabels {
-  static let floor: Float = 0.3
-  /// Set once the classifier has run in this launch, for the background log: Vision keeps its
-  /// model loaded (about 47 MB in the simulator, MemoryProbeTests, Round B.3).
-  @MainActor static private(set) var used = false
-
-  static func labels(in jpeg: Data) async -> [String] {
-    await MainActor.run { used = true }
-    let found = await Task.detached(priority: .utility) { () -> Result<[String], Error> in
-      // Vision's objects are let go when the pool drains here, not whenever the thread's pool
-      // happens to; whether that also frees the model, MemoryProbeTests measures.
-      autoreleasepool {
-        let request = VNClassifyImageRequest()
-        request.preferBackgroundProcessing = true
-        do {
-          try VNImageRequestHandler(data: jpeg, options: [:]).perform([request])
-          return .success((request.results ?? []).filter { $0.confidence >= Self.floor }.map(\.identifier))
-        } catch {
-          return .failure(error)
-        }
-      }
-    }.value
-    switch found {
-    case .success(let labels): return labels
-    case .failure(let error):
-      let why = error.localizedDescription
-      await MainActor.run { Log.warn("brain", "photo_labels_failed", why) }
-      return []
-    }
   }
 }
 
