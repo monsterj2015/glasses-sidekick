@@ -416,12 +416,21 @@ struct SettingsView: View {
         .listRowBackground(Theme.Palette.surface)
         Section {
           if model.voices.isEmpty {
-            LabeledContent("Voice", value: "Phone voice only")
-          } else {
-            // A menu cuts a long name at the accessibility sizes ("Fabl…male)", Dec 19); there the
-            // choice opens as a list, where each name wraps in full.
             if textSize.isAccessibilitySize {
-              pcVoicePicker.pickerStyle(.navigationLink).accessibilityIdentifier("voice_picker")
+              // Label over value: side by side, the tour found "Voice" cut at the largest size.
+              VStack(alignment: .leading, spacing: 4) {
+                Text("Voice")
+                Text("Phone voice only").foregroundStyle(Theme.Palette.text2)
+              }
+            } else {
+              LabeledContent("Voice", value: "Phone voice only")
+            }
+          } else {
+            // A menu cuts a long name at the accessibility sizes ("Fabl…male)", Dec 19), and a
+            // navigation row cut its own "Voice" label (Round C's tour); there the voices are
+            // listed in the section itself, under its "Voice" header, each name wrapping in full.
+            if textSize.isAccessibilitySize {
+              pcVoicePicker.pickerStyle(.inline).labelsHidden().accessibilityIdentifier("voice_picker")
             } else {
               pcVoicePicker.accessibilityIdentifier("voice_picker")
             }
