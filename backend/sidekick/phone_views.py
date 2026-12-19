@@ -14,7 +14,7 @@ import re
 import sqlite3
 from datetime import UTC, date, datetime, time, timedelta
 
-from . import budget, story
+from . import budget, story, triggers
 from .config import Settings
 from .db import now_iso
 from .modes.note import MAX_NOTE_CHARS, note_title
@@ -359,6 +359,8 @@ def _reminder(
         # Caught in a saved note by the commitment catcher (Brain 2.0), and to whom.
         "promise": row["source"] == "promise",
         "who": row["who"],
+        # "Next time at Costco" while a trigger is still waiting (Brain 2.0); None otherwise.
+        "trigger": triggers.label(row) if row["trigger_fired_at"] is None else None,
     }
 
 
@@ -397,7 +399,9 @@ def now_card(conn: sqlite3.Connection, settings: Settings, now: datetime | None 
     now = now or datetime.now().astimezone()
     state = budget.status(conn, settings, now)
     upcoming = conn.execute(
+        # Not one that still waits for a place or a person: "is still open" would be wrong.
         "SELECT * FROM reminders WHERE done_at IS NULL"
+        " AND (trigger_kind IS NULL OR trigger_fired_at IS NOT NULL)"
         " ORDER BY due IS NULL, due, created_at, id LIMIT 3"
     ).fetchall()
     nxt = upcoming[0] if upcoming else None

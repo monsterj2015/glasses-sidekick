@@ -273,6 +273,11 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
         ("reminders", "sources_json", "TEXT"),
         # The other person in a promise (the commitment catcher), as the wearer said the name.
         ("reminders", "who", "TEXT"),
+        # A "next time" trigger: 'place', 'object' or 'person', what it waits for as it was
+        # said ("Costco"), and when it fired.
+        ("reminders", "trigger_kind", "TEXT"),
+        ("reminders", "trigger_value", "TEXT"),
+        ("reminders", "trigger_fired_at", "TEXT"),
     ]
     for table, column, kind in added:
         have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}

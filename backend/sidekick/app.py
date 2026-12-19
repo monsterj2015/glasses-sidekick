@@ -14,7 +14,16 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, budget, controls, forget, morning_brief, phone_copy, phone_views
+from . import (
+    __version__,
+    budget,
+    controls,
+    forget,
+    morning_brief,
+    phone_copy,
+    phone_views,
+    triggers,
+)
 from .db import now_iso, parse_time
 from .modes import active
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
@@ -407,6 +416,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 "deep": deps.settings.deep,
                 "promises": deps.settings.promises,
                 "stories": deps.settings.stories,
+                "triggers": deps.settings.triggers,
+                "mcp": deps.settings.mcp,
             },
         }
 
@@ -446,6 +457,25 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             raise HTTPException(404, "The morning brief is off (SIDEKICK_MORNING_BRIEF)")
         with deps.lock:
             return morning_brief.brief(deps.conn, deps.settings)
+
+    @app.get("/v1/triggers", dependencies=auth)
+    def triggers_list() -> dict:
+        """Brain 2.0: the "next time" triggers the phone watches for (places and things), each
+        with the words to say. 404 while the switch is off."""
+        if not deps.settings.triggers:
+            raise HTTPException(404, "Triggers are off (SIDEKICK_TRIGGERS)")
+        with deps.lock:
+            return triggers.for_phone(deps.conn, deps.settings.stories)
+
+    @app.post("/v1/triggers/{reminder_id}/fired", dependencies=auth)
+    def trigger_fired(reminder_id: int) -> dict:
+        """The phone saw trigger N. That is all it says: no place, no photo, no labels."""
+        if not deps.settings.triggers:
+            raise HTTPException(404, "Triggers are off (SIDEKICK_TRIGGERS)")
+        with deps.lock:
+            if not triggers.fire(deps.conn, reminder_id, triggers.WATCHED):
+                raise HTTPException(404, "No such trigger")
+        return {"ok": True}
 
     @app.get("/v1/phone-copy", dependencies=auth)
     def phone_copy_snapshot() -> dict:

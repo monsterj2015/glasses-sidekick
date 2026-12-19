@@ -21,6 +21,8 @@ KEEP = {
     "forget",
     # "I sent Priya the report" closes a promise on the PC; it waits like a reminder does.
     "promise",
+    # "Next time I'm at Costco, remind me ...": a reminder too.
+    "trigger",
 }
 
 

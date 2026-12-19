@@ -25,6 +25,7 @@ from .receipt import ReceiptMode
 from .rules import RulesMode
 from .spend import SpendMode
 from .translate import TranslateMode
+from .trigger import TriggerMode
 
 DEFAULT_MODE = "ask"
 
@@ -36,6 +37,8 @@ MODES: dict[str, Mode] = {
         # Its phrase comes first, so "think hard about what I spent" is a deep question, not
         # a spend rule.
         DeepMode(),
+        # "Next time I'm at Costco, remind me ...": before brain, which owns "remind me".
+        TriggerMode(),
         RulesMode(),
         SpendMode(),
         TranslateMode(),
@@ -58,7 +61,7 @@ MODES: dict[str, Mode] = {
 }
 
 # Modes that are off until their setting is switched on.
-FLAGGED = {"translate": "translator", "deep": "deep", "promise": "promises"}
+FLAGGED = {"translate": "translator", "deep": "deep", "promise": "promises", "trigger": "triggers"}
 
 
 def active(settings) -> dict[str, Mode]:

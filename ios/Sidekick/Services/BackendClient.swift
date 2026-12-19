@@ -102,6 +102,8 @@ struct BackendStatus: Codable, Equatable {
     var deep: Bool?
     var promises: Bool?
     var stories: Bool?
+    var triggers: Bool?
+    var mcp: Bool?
   }
   var features: Features?
 }
@@ -451,6 +453,16 @@ struct BackendClient {
   /// Brain 2.0: the morning brief. 404 (`BackendError.rejected`) while the PC's switch is off.
   func morningBrief() async throws -> MorningBriefReply {
     try await get("v1/brief/morning", as: MorningBriefReply.self)
+  }
+
+  /// Brain 2.0: the "next time" triggers the phone watches for. 404 while the PC's switch is off.
+  func triggers() async throws -> TriggerList {
+    try await get("v1/triggers", as: TriggerList.self)
+  }
+
+  /// Tells the PC a trigger fired. The request has no body: the PC learns which, not where.
+  func triggerFired(_ id: Int) async throws {
+    _ = try await send(request("v1/triggers/\(id)/fired", method: "POST", timeout: 10))
   }
 
   /// "Forget this": deletes one capture on the PC, with its photo and everything read from it.

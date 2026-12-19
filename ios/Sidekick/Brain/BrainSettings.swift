@@ -58,9 +58,31 @@ struct BrainSettingsView: View {
           "When a note is saved (\u{201C}Sidekick, save that\u{201D}, \u{201C}remember that \u{2026}\u{201D}), the PC reads its words once for promises: who, what and by when. Each becomes a reminder on the Brain tab marked as a promise. \u{201C}I sent Priya the report\u{201D} or \u{201C}mark \u{2026} done\u{201D} closes one; \u{201C}what did I promise\u{201D} lists them. Sunday evening the PC counts the week's kept and missed promises and says so at the next command. Only the saved words are read; no audio exists on the PC. The PC's switch is SIDEKICK_PROMISES=1. With SIDEKICK_STORIES=1 as well, each reminder also says when, and in what words, it was made (\u{201C}You said that today at 12:03 PM, to Priya: \u{2026}\u{201D}), on this tab and with the first finding of a heads-up."
         )
       }
+
+      Section {
+        Toggle("Next time, at a place or a thing", isOn: $model.brain.triggers).accessibilityIdentifier("brain_triggers")
+        LabeledContent("On the PC", value: onOff(model.backendStatus?.features?.triggers))
+          .accessibilityIdentifier("triggers_pc")
+        TriggerRows(watcher: model.triggerWatcher, location: model.triggerLocationWords)
+      } footer: {
+        Text(
+          "\u{201C}Next time I'm at Costco, remind me to buy batteries.\u{201D} The PC keeps the reminder; this phone finds the place nearby with Apple Maps and has iOS watch a circle around it, so it speaks up when you arrive, also with the phone in your pocket. That needs Location set to Always, which iOS asks for when this is switched on. The PC is told only that the reminder fired, never where you are. \u{201C}Next time I see a bicycle \u{2026}\u{201D} is checked against what Apple's on-device classifier names in photos Sidekick takes anyway (kinds of things, never people). \u{201C}Next time I'm with Jake \u{2026}\u{201D} waits until you say \u{201C}I'm with Jake\u{201D}; no face is ever recognised. The PC's switch is SIDEKICK_TRIGGERS=1."
+        )
+      }
     }
     .navigationTitle("Brain 2.0")
     .onAppear { model.refreshOfflineBrainState() }
+  }
+
+  /// The two rows that change by themselves: redrawn when the watcher's list does.
+  private struct TriggerRows: View {
+    @ObservedObject var watcher: TriggerWatcher
+    let location: String
+
+    var body: some View {
+      LabeledContent("Location", value: location).accessibilityIdentifier("triggers_location")
+      LabeledContent("Waiting", value: "\(watcher.list.count)").accessibilityIdentifier("triggers_waiting")
+    }
   }
 
   private func onOff(_ value: Bool?) -> String {

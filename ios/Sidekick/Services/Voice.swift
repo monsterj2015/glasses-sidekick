@@ -38,7 +38,7 @@ final class Speaker {
   /// The piece that is playing now.
   private var current: ObjectIdentifier?
   private var currentText = ""
-  private var whenQuiet: (() -> Void)?
+  private var whenQuiet = Waiters()
   /// Told whenever speech starts or stops, so the screen can offer "interrupt".
   var onSpeaking: ((Bool) -> Void)?
 
@@ -113,7 +113,7 @@ final class Speaker {
   func stop() {
     stops += 1
     waiting.removeAll()
-    whenQuiet = nil
+    whenQuiet.drop()
     current = nil
     player?.stop()
     player = nil
@@ -199,10 +199,9 @@ final class Speaker {
 
   private func next() {
     if waiting.isEmpty {
-      let done = whenQuiet
-      whenQuiet = nil
+      let done = whenQuiet.take()
       onSpeaking?(false)
-      done?()
+      for each in done { each() }
       return
     }
     let piece = waiting.removeFirst()
@@ -212,7 +211,7 @@ final class Speaker {
   /// Runs `done` once everything queued has been said, or now if nothing is being said.
   /// It is dropped, not run, if the speech is cut off first.
   func afterSpeech(_ done: @escaping () -> Void) {
-    if isQuiet { done() } else { whenQuiet = done }
+    if isQuiet { done() } else { whenQuiet.add(done) }
   }
 
   /// Keeps a reply for "repeat" without saying it now.
@@ -564,4 +563,21 @@ final class PushToTalk: ObservableObject {
     LevelMeter.shared.mic = 0
     return latest.trimmingCharacters(in: .whitespacesAndNewlines)
   }
+}
+
+/// Everyone waiting for the end of speech. More than one may wait at a time: the reply's
+/// timing and a "next time" reminder held until the answer is over both do.
+struct Waiters {
+  private var waiting: [() -> Void] = []
+
+  mutating func add(_ done: @escaping () -> Void) { waiting.append(done) }
+
+  /// Everyone waiting, in the order they asked; nobody waits afterwards.
+  mutating func take() -> [() -> Void] {
+    defer { waiting = [] }
+    return waiting
+  }
+
+  /// The speech was cut off: nobody is called.
+  mutating func drop() { waiting = [] }
 }

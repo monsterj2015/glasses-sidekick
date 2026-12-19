@@ -101,6 +101,8 @@ struct BrainReminders: Codable, Equatable {
     /// When, and in what words, it was made ("You said that today at 12:03 PM, to Priya:
     /// “…”."); story reminders (Brain 2.0), nil when the PC's switch is off or on an older PC.
     var story: String?
+    /// "Next time at Costco" while a trigger is still waiting (Brain 2.0); nil otherwise.
+    var trigger: String?
 
     /// "Promise to Priya", "Promise", or nothing for an ordinary reminder.
     var promiseLabel: String? {

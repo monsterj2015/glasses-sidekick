@@ -67,6 +67,7 @@ final class ContractTests: XCTestCase {
     "router_rules.json": [],
     "brief_morning.json": [],
     "brain_reminders.json": [],
+    "triggers.json": [],
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
   ]
@@ -389,7 +390,22 @@ final class ContractTests: XCTestCase {
     XCTAssertEqual(
       list.open[1].story,
       "You said that today at 10:00 AM, to Priya: \u{201C}I told Priya I'd send her the lab report\u{201D}.")
+    XCTAssertNil(list.open[0].trigger, "an ordinary reminder waits for nothing")
     XCTAssertTrue(list.headsUp.isEmpty, "a promise is not something the nightly review found")
+  }
+
+  /// Brain 2.0, "next time" triggers: what the phone watches for, with the words to say.
+  func testTheTriggersThePhoneWatchesFor() throws {
+    let json = try example("triggers.json")
+    let list = try JSONDecoder().decode(TriggerList.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(list)), wire: try Self.tree(json),
+      unread: Self.unread["triggers.json"] ?? [], in: "triggers.json")
+    XCTAssertEqual(list.triggers.map(\.kind), ["place", "object"])
+    XCTAssertEqual(list.triggers[0].value, "Costco")
+    XCTAssertEqual(list.triggers[0].say, "You're at Costco: Buy batteries.")
+    XCTAssertEqual(list.triggers[1].say, "There's a bicycle: Pump the tires.")
+    XCTAssertTrue(TriggerWatcher.matches(list.triggers[1].value, labels: ["bicycle"]))
   }
 
   func testTheMorningBrief() throws {

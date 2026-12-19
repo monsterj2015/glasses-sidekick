@@ -67,6 +67,7 @@ MADE_HERE = (
     "router_rules.json",
     "brief_morning.json",
     "brain_reminders.json",
+    "triggers.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json",)
 
@@ -356,6 +357,26 @@ def test_the_controls_with_a_saved_mapping_and_the_tuning(api):
     bundle = api.get("/v1/controls", headers=AUTH).json()
     assert bundle["mapping"]["updated_at"] and bundle["tuning"]["short_commands"]
     check("controls.json", bundle)
+
+
+def test_the_triggers_the_phone_watches_for(deps):
+    """GET /v1/triggers (Brain 2.0): a place and a thing. A person trigger is not in it: it
+    waits on the PC for "I'm with Jake"."""
+    deps.settings = replace(deps.settings, triggers=True)
+    on = Deps(settings=deps.settings, conn=deps.conn, claude=deps.claude)
+    api = TestClient(create_app(on, ShortVoice()))
+    send(api, "next time I'm at Costco, remind me to buy batteries", "contract-trigger-0001")
+    send(api, "next time I see a bicycle, remind me to pump the tires", "contract-trigger-0002")
+    send(api, "next time I'm with Jake, remind me to ask about the trip", "contract-trigger-0003")
+    body = api.get("/v1/triggers", headers=AUTH).json()
+    assert [t["kind"] for t in body["triggers"]] == ["place", "object"]
+    check("triggers.json", body)
+    listed = api.get("/v1/brain/reminders", headers=AUTH).json()["open"]
+    assert [r["trigger"] for r in listed] == [
+        "Next time at Costco",
+        "Next time you see a bicycle",
+        "Next time with Jake",
+    ]
 
 
 def test_the_morning_brief_with_something_due_and_something_next(deps, monkeypatch):

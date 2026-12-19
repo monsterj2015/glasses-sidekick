@@ -89,6 +89,8 @@
 	<string>Turns the command you speak into text, on this phone.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Answers "where am I" when you ask. Your location is looked up on this phone and is not sent to the backend.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Lets a "next time I'm at ..." reminder speak up when you get there, with the phone in your pocket. Places are found and watched on this phone; the backend is told only that a reminder fired, never where you are.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Adds a reminder to the Reminders app when you say "remind me" with a time.</string>
 	<key>NSRemindersUsageDescription</key>

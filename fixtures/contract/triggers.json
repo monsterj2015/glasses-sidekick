@@ -1,0 +1,18 @@
+{
+  "triggers": [
+    {
+      "id": 1,
+      "kind": "place",
+      "say": "You're at Costco: Buy batteries.",
+      "text": "Buy batteries",
+      "value": "Costco"
+    },
+    {
+      "id": 2,
+      "kind": "object",
+      "say": "There's a bicycle: Pump the tires.",
+      "text": "Pump the tires",
+      "value": "bicycle"
+    }
+  ]
+}

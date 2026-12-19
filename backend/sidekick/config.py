@@ -70,6 +70,12 @@ class Settings:
     # Brain 2.0: story reminders. Each reminder also says when, and in what words, it was
     # made, on the Brain tab and in the heads-up. No model. Off by default.
     stories: bool = False
+    # Brain 2.0: "next time" triggers. A reminder that waits for a place or a thing (watched
+    # for by the phone; the PC never learns where the phone is) or for "I'm with Jake".
+    triggers: bool = False
+    # Brain 2.0: the Brain MCP server (`python -m sidekick mcp`), read-only, for Claude Code and
+    # the Claude desktop app on this PC. Stdio only, and it needs the bearer token. Off by default.
+    mcp: bool = False
     # Live answers (weather, news, prices...). Web searches for them stop for the day at this
     # many dollars; weather and the time are free and carry on. 0 turns the cap off.
     live_daily_cap_usd: float = 0.25
@@ -124,6 +130,8 @@ def load_settings(env_file: Path | None = None) -> Settings:
         deep=flag("SIDEKICK_DEEP"),
         promises=flag("SIDEKICK_PROMISES"),
         stories=flag("SIDEKICK_STORIES"),
+        triggers=flag("SIDEKICK_TRIGGERS"),
+        mcp=flag("SIDEKICK_MCP"),
         deep_model=os.environ.get("SIDEKICK_DEEP_MODEL", defaults.deep_model),
         deep_daily_cap_usd=float(
             os.environ.get("SIDEKICK_DEEP_DAILY_CAP_USD", defaults.deep_daily_cap_usd)

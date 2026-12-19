@@ -28,6 +28,10 @@ struct ReminderRow: View {
             Text(promise).font(.footnote).foregroundStyle(Theme.Palette.text3)
               .accessibilityIdentifier("reminder_promise")
           }
+          if let trigger = reminder.trigger, !trigger.isEmpty {
+            Text(trigger).font(.footnote).foregroundStyle(Theme.Palette.text3)
+              .accessibilityIdentifier("reminder_trigger")
+          }
           if let story = reminder.story, !story.isEmpty {
             Text(story).font(.footnote).foregroundStyle(Theme.Palette.text3)
               .multilineTextAlignment(.leading)

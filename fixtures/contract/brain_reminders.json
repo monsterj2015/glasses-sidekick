@@ -11,6 +11,7 @@
       "promise": false,
       "story": "You asked today at 10:00 AM: “remind me about the dentist form”.",
       "text": "Dentist form",
+      "trigger": null,
       "who": null
     },
     {
@@ -23,6 +24,7 @@
       "promise": true,
       "story": "You said that today at 10:00 AM, to Priya: “I told Priya I'd send her the lab report”.",
       "text": "Send the lab report (Priya)",
+      "trigger": null,
       "who": "Priya"
     }
   ],

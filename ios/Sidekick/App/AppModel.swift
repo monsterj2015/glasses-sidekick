@@ -46,8 +46,13 @@ final class AppModel: ObservableObject {
   }
   /// Brain 2.0 switches, each off until turned on in Settings > Brain 2.0.
   @Published var brain: BrainFlags {
-    didSet { if brain != oldValue { brain.save() } }
+    didSet {
+      guard brain != oldValue else { return }
+      brain.save()
+      if brain.triggers != oldValue.triggers { triggersSwitched() }
+    }
   }
+  let triggerWatcher = TriggerWatcher(finder: MapPlaceFinder(), regions: GeofenceWatch())
   /// What Settings says about Apple's model on this phone (set in AppModel+Brain).
   @Published var offlineBrainState = ""
   let offlineBrain = OfflineBrain.onThisPhone()
@@ -273,6 +278,7 @@ final class AppModel: ObservableObject {
     applyConfig()
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
     SigningInfo.logIdentity()
+    startTriggers()
 
     controls.onInput = { [weak self] input in self?.handle(input) }
     controls.onStateChange = { [weak self] in
@@ -453,6 +459,7 @@ final class AppModel: ObservableObject {
       backendOK = false
     }
     if backendOK == true {
+      await refreshTriggers()
       await loadPhotoRules()
       await loadControls()
       await loadVoices()
@@ -675,6 +682,7 @@ final class AppModel: ObservableObject {
           command.barcode = await CodeReader.readOffMain(raw).compactMap(\.productDigits).first
         }
         clock.mark("photo")
+        lookForThings(in: checked.jpeg)
         Log.info("command", "photo", "\(checked.jpeg.count) bytes", ["id": command.id, "faces_blurred": "\(checked.faces)"])
       } catch CaptureError.cancelled {
         // Cancelled on purpose (a "no" gesture, a stop): not a failure.
@@ -735,6 +743,7 @@ final class AppModel: ObservableObject {
   ) async {
     guard outbox.begin(command.id) else { return }
     defer { outbox.end(command.id) }
+    defer { thingsAfterReply() }
     let command = withOfflineKind(command, hasPhoto: jpeg != nil)
     guard let client else {
       hold(command, jpeg: jpeg, why: "The backend isn't set up yet.", byHand: byHand)

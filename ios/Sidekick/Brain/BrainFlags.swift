@@ -10,13 +10,18 @@ struct BrainFlags: Equatable {
   /// SIDEKICK_MORNING_BRIEF too).
   var morningBrief = false
 
-  static let names = ["offlineBrain", "morningBrief"]
+  /// "Next time I'm at Costco ...": places near the phone are watched with geofences, and
+  /// things are looked for in photos it takes anyway (needs the PC's SIDEKICK_TRIGGERS too).
+  var triggers = false
 
-  private var values: [Bool] { [offlineBrain, morningBrief] }
+  static let names = ["offlineBrain", "morningBrief", "triggers"]
+
+  private var values: [Bool] { [offlineBrain, morningBrief, triggers] }
 
   private init(on: (String) -> Bool) {
     offlineBrain = on("offlineBrain")
     morningBrief = on("morningBrief")
+    triggers = on("triggers")
   }
 
   init() {}
