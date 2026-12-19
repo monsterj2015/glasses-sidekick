@@ -118,6 +118,14 @@ def check(name: str, made) -> None:
     assert name in MADE_HERE, f"add {name} to MADE_HERE"
     made = steady(made)
     if name.endswith(".ndjson"):
+        for event in made:
+            if event.get("event") == "sentence":
+                # Which of the three parts a sentence line carries depends on what had happened
+                # when it went out. For a sentence said before the model (the deep tier's
+                # opening) that differs from run to run: the line can leave the PC before or
+                # after the model's first words are marked. The phone reads a map of whatever
+                # parts there are, so the example always shows all three.
+                event["server_split"] = {"model": 0, "route": 10, "voice": 20}
         # One event on each line, as on the wire.
         text = "".join(json.dumps(e, sort_keys=True, ensure_ascii=False) + "\n" for e in made)
     else:
