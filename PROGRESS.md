@@ -143,7 +143,7 @@ Decided on 2026-12-15 (these were the open questions):
 
 ## Done
 
-### Round B, part 2: Brain 2.0 (2026-12-18, in progress)
+### Round B, part 2: Brain 2.0 (2026-12-18 and 19; all ten parts built, phone tests open)
 
 Built in the order Collan gave. Each feature sits behind its own switch, off by default, in its own type; the phone's switches are under Settings > Brain 2.0 (`BrainFlags`, `SIDEKICK_BRAIN` at launch for UI tests), the PC's are `SIDEKICK_*` flags.
 
@@ -699,7 +699,7 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 
 ## Next
 
-0. Me: part 2 (morning brief, deep tier, commitment catcher, the rest). The part 1 follow-ups are built (see Done); their check is in "Round B, part 2: phone test".
+0. Collan: the part 2 phone test below (steps 4 to 11 are new), on build 50452809789. Part 2 is built: all ten Brain 2.0 parts, each behind its own switch, off by default. Backend: 702 tests. Not run yet: `sidekick eval review` (under a cent). The part 1 follow-ups are built (see Done); their check is in "Round B, part 2: phone test".
 1. Collan: the combined manual test below.
 2. Collan: the "Waiting on Collan" list above.
 3. Collan: the latency check on the phone (in "Latency manual test" below), so the phone's share is measured.
@@ -709,7 +709,7 @@ Tested: 163 backend tests; on the simulator, unit tests for every piece of gestu
 
 ## Round B, part 2: phone test (no glasses needed; grows with each feature)
 
-Build: the offline brain is in run 50392114263; the follow-ups, the morning brief and the deep tier in run 50418912034 (`gh run download 50418912034 --name Sidekick-unsigned-ipa --dir builds`); the commitment catcher in run 50422154886; story reminders and the follow-ups in run 50426340466 (`gh run download 50426340466 --name Sidekick-unsigned-ipa --dir builds`); the "next time" triggers and the Brain MCP server in run 50449376300 (green on every job, 344 unit and 20 UI tests, every one passed on its first try; `gh run download 50449376300 --name Sidekick-unsigned-ipa --dir builds`).
+Build: the offline brain is in run 50392114263; the follow-ups, the morning brief and the deep tier in run 50418912034 (`gh run download 50418912034 --name Sidekick-unsigned-ipa --dir builds`); the commitment catcher in run 50422154886; story reminders and the follow-ups in run 50426340466 (`gh run download 50426340466 --name Sidekick-unsigned-ipa --dir builds`); the "next time" triggers and the Brain MCP server in run 50449376300 (green on every job, 344 unit and 20 UI tests, every one passed on its first try; `gh run download 50449376300 --name Sidekick-unsigned-ipa --dir builds`); quiet moments, spaced review and the "What left my phone" card in run 50452809789, which holds all ten parts: **this is the build to sideload** (green on every job, 374 unit and 20 UI tests, every one passed on its first try; `gh run download 50452809789 --name Sidekick-unsigned-ipa --dir builds`).
 
 0. **Part 1 follow-ups.** (a) Open the app from the background and hold the talk button within two seconds: "what's two plus two" is heard whole; `sidekick logs` shows `talk/cold_hold` for it and, with SpeechAnalyzer, `talk/hold_final`. (b) With AirPods connected and the glasses not, run the glasses check: the microphone step fails and names the pods; the speaker step fails and names them too. (c) On mock glasses, let the motion step run out: its line and the summary are `WARNING`. (d) Launch the app twice a minute apart with pocket mode on: no `listen/start_failed` error; if one still comes, its `active` and `route` fields say why.
 
