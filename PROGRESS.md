@@ -112,6 +112,10 @@ Older rounds: [docs/history](docs/history). Decisions: [docs/DECISIONS.md](docs/
 5. **"Thank card" / "think card"** open a think-hard question (only opening the command, and followed by "about", punctuation or nothing, so "thank card for grandma" stays a note), on the PC and in the phone's copy; the shared phrases are in `think_hard.json`.
 6. **The offline check** logs its whole summary, so the PC log and `sidekick report` name each question put off. On Dec 19 two of the twelve were put off both times, both "the capital of Australia" ("what's …" and "what is …"); "tell me the capital city of Australia" was answered. They should be answered offline (general knowledge). The second, firmer try no longer contains the words that count as putting a question off ("until the computer is back"), which the model was copying. CI has no Apple model, so the phone test is the real check.
 
+### Round C, Part 1A: the model policy (2026-12-19)
+
+One policy (`sidekick/policy.py`): routing and quick answers on Haiku 5.5, photo reads on Sonnet 5.5, nightly and weekly batches and plans on Opus 5.5 (new, priced in `config.py` from the pricing page), think hard on Fable 5.2. Every call logs why (`usage.reason`); the reply's route carries it (`data.route.reason`, in the fixtures), the phone card shows "Why this model: …", and `sidekick report` prints it after each model's cost. A quick answer moves up one step only when the fast model passes it up, never once the budget warning is on, and keeps its own answer if the smart model's day is spent. Each model family has a daily cap inside the guards. The nightly review now runs on Opus. Tests: `test_policy.py`, `test_routes.py`, `test_report.py`, `ContractTests`.
+
 ## The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |

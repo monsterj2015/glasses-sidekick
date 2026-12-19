@@ -421,7 +421,7 @@ def test_nightly_review_goes_through_a_batch_and_surfaces_all_three(deps, fake, 
     fake.batches_done = False
     batch_id = brain_job.submit(deps.conn, deps.claude)
     sent = fake.batches[batch_id]
-    assert sent.model == deps.settings.smart_model and sent.schema is BrainFindings
+    assert sent.model == deps.settings.plan_model and sent.schema is BrainFindings
     assert sent.system == guarded(brain_job.SYSTEM_PROMPT) and "lab report" in sent.text
     assert sent.text.startswith("<captured>") and sent.text.endswith("</captured>")
     assert brain_job.collect(deps.conn, deps.claude) is None  # still processing
@@ -435,10 +435,11 @@ def test_nightly_review_goes_through_a_batch_and_surfaces_all_three(deps, fake, 
 
     # Half price: the batch call is logged at 50% of a normal call with the same tokens.
     costs = [r[0] for r in deps.conn.execute("SELECT cost_usd FROM usage WHERE purpose = 'brain'")]
-    normal = [
-        r[0] for r in deps.conn.execute("SELECT cost_usd FROM usage WHERE purpose = 'receipt'")
-    ]
-    assert costs == [pytest.approx(normal[0] / 2)]
+    # The plan tier's model (Opus 5.5) at full price for the same tokens, then halved.
+    from sidekick.claude_client import cost_of
+
+    normal = cost_of(fake.usage, deps.settings.prices[deps.settings.plan_model])
+    assert costs == [pytest.approx(normal / 2)]
 
     # Spoken at the next trigger, once.
     fake.answers = [scan("milk")]

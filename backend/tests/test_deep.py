@@ -293,7 +293,7 @@ def test_status_reports_the_switch_and_the_days_deep_spend(deps, on, fake):
 def test_the_nightly_review_goes_to_the_deep_model_when_the_tier_is_on(deps, on, fake):
     handle_command(deps, "remember my passport is in the top drawer", [])
     fake.batches_done = False
-    assert fake.batches[brain_job.submit(deps.conn, deps.claude)].model == "claude-sonnet-5-5"
+    assert fake.batches[brain_job.submit(deps.conn, deps.claude)].model == "claude-opus-5-5"
     assert fake.batches[brain_job.submit(on.conn, on.claude)].model == "claude-fable-5-2"
 
 

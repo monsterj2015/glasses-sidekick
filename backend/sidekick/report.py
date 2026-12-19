@@ -111,10 +111,20 @@ def commands(conn: sqlite3.Connection, rows: list) -> list[str]:
             elif r["source"] == "brain" and r["event"].startswith("offline_"):
                 route, state = "offline brain", r["event"].removeprefix("offline_")
         spend = conn.execute(
-            "SELECT model, SUM(cost_usd) AS cost FROM usage WHERE capture_id = ? GROUP BY model",
+            "SELECT model, SUM(cost_usd) AS cost,"
+            " (SELECT u2.reason FROM usage u2 WHERE u2.capture_id = usage.capture_id"
+            "  AND u2.model = usage.model ORDER BY u2.id DESC LIMIT 1) AS reason"
+            " FROM usage WHERE capture_id = ? GROUP BY model",
             (cid,),
         ).fetchall()
-        models = ", ".join(f"{s['model']} ${s['cost']:.4f}" for s in spend) or "no model"
+        # Each model with its cost and, from Round C, the policy's reason for it.
+        models = (
+            ", ".join(
+                f"{s['model']} ${s['cost']:.4f}" + (f" ({s['reason']})" if s["reason"] else "")
+                for s in spend
+            )
+            or "no model"
+        )
         marks = {r["event"]: _data(r).get("ms") for r in mine if r["source"] == "timing"}
         timing = " ".join(f"{s}={marks[s]}" for s in STAGES if marks.get(s) is not None)
         how = data.get("source", "?")

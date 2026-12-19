@@ -113,3 +113,31 @@ def test_model_labels():
     assert routes.model_label("claude-haiku-5-5") == "Haiku 5.5"
     assert routes.model_label("claude-sonnet-5") == "Sonnet 5"
     assert routes.model_label("something-else") == "something-else"
+
+
+def test_a_passed_up_answer_is_kept_when_the_smart_models_day_is_used_up(deps, fake):
+    """Round C's per-model caps: Sonnet's $0.60 spent today must not lose Haiku's answer."""
+    from sidekick.db import now_iso
+
+    on = ladder(deps, fake)
+    deps.conn.execute(
+        "INSERT INTO usage (ts, purpose, model, input_tokens, output_tokens, cache_write_tokens,"
+        " cache_read_tokens, cost_usd) VALUES (?, 'test', 'claude-sonnet-5-5', 0, 0, 0, 0, 0.61)",
+        (now_iso(),),
+    )
+    fake.answers = [FirstTry(pass_up=True, speech="Probably a fern.", full="Likely a fern.")]
+    reply = handle_command(on, "what is this", [])
+    assert reply.speech == "Probably a fern."
+    assert [c.model for c in fake.calls] == ["claude-haiku-5-5"]
+
+
+def test_the_escalated_call_says_why_it_moved_up(deps, fake):
+    on = ladder(deps, fake)
+    fake.answers = [
+        FirstTry(pass_up=True, speech="", full=""),
+        AskAnswer(speech="Clause four says no.", full="Clause 4 forbids subletting."),
+    ]
+    reply = handle_command(on, "what is this", [])
+    assert reply.data["route"]["reason"] == (
+        "a quick answer; moved up because the quick model passed it up"
+    )

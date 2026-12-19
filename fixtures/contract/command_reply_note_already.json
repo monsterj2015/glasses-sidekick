@@ -25,6 +25,7 @@
       "models": [
         "claude-haiku-5-5"
       ],
+      "reason": "finding promises in a note",
       "step": "fast"
     },
     "saved": true,

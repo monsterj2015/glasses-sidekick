@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
-from .. import budget
+from .. import budget, policy
+from ..claude_client import ClaudeError
 from ..images import encode_for_claude
 from ..speech_stream import SpeechExtractor
 from .base import CommandContext, Mode, Reply
@@ -102,18 +103,27 @@ class AskMode(Mode):
                     "I can't answer that well on the quick model, and the budget is nearly used."
                 )
                 return Reply(sorry, sorry, {"passed_up": True})
-            reply = ctx.claude.ask(
-                purpose=f"{self.name}:escalated",
-                tier="smart",
-                system=SYSTEM_PROMPT,
-                text=text,
-                images=images,
-                schema=AskAnswer,
-                max_tokens=4000,
-                effort="low",
-                capture_id=ctx.capture_id,
-                on_text=listener() if not answered else None,
-            )
+            up = policy.escalated(policy.choose(self.name, "fast"), "the quick model passed it up")
+            try:
+                reply = ctx.claude.ask(
+                    purpose=f"{self.name}:escalated",
+                    tier="smart",
+                    reason=up.reason if up else None,
+                    system=SYSTEM_PROMPT,
+                    text=text,
+                    images=images,
+                    schema=AskAnswer,
+                    max_tokens=4000,
+                    effort="low",
+                    capture_id=ctx.capture_id,
+                    on_text=listener() if not answered else None,
+                )
+            except ClaudeError:
+                # The smart model's own day is used up (or it failed): the quick model's best
+                # effort beats no answer.
+                if not answered:
+                    raise
+                return Reply(tried.speech, tried.full or tried.speech, search_text=tried.full)
             answer = reply.parsed
             assert isinstance(answer, AskAnswer)
             return Reply(answer.speech, answer.full, search_text=answer.full)

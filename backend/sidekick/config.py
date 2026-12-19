@@ -33,6 +33,9 @@ DEFAULT_PRICES: dict[str, Price] = {
     "claude-sonnet-5": Price(input=2.00, output=10.00, cache_read=0.20),
     # The deep tier ("think hard"), about four times the smart model.
     "claude-fable-5-2": Price(input=8.00, output=40.00, cache_read=0.20),
+    # The plan tier: nightly and weekly batches, multi-step plans (Round C). Checked
+    # 2026-12-19 on https://platform.claude.com/docs/en/about-claude/pricing.
+    "claude-opus-5-5": Price(input=4.00, output=20.00, cache_read=0.20),
 }
 
 
@@ -44,6 +47,7 @@ class Settings:
     daily_budget_usd: float = 1.50
     fast_model: str = "claude-haiku-5-5"  # routing and quick looks
     smart_model: str = "claude-sonnet-5-5"  # receipts, shopping, plants, pets
+    plan_model: str = "claude-opus-5-5"  # nightly and weekly batches, multi-step plans
     data_dir: Path = REPO_ROOT / "data"
     image_retention_days: int = 30
     # Long edge in pixels sent to Claude. Larger keeps small receipt print readable; smaller is
@@ -105,6 +109,8 @@ class Settings:
     def model_for(self, tier: str) -> str:
         if tier == "deep":
             return self.deep_model
+        if tier == "plan":
+            return self.plan_model
         return self.smart_model if tier == "smart" else self.fast_model
 
 
@@ -128,6 +134,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         ),
         fast_model=os.environ.get("SIDEKICK_FAST_MODEL", defaults.fast_model),
         smart_model=os.environ.get("SIDEKICK_SMART_MODEL", defaults.smart_model),
+        plan_model=os.environ.get("SIDEKICK_PLAN_MODEL", defaults.plan_model),
         data_dir=Path(data_dir) if data_dir else defaults.data_dir,
         cost_routing=flag("SIDEKICK_COST_ROUTING"),
         translator=flag("SIDEKICK_TRANSLATOR"),

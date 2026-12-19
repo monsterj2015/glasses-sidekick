@@ -33,6 +33,7 @@
       "models": [
         "claude-sonnet-5-5"
       ],
+      "reason": "reading a receipt",
       "step": "smart"
     },
     "saved": true,

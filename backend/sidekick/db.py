@@ -297,6 +297,8 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
         ("reminders", "trigger_fired_at", "TEXT"),
         # Spaced review: the "keep this" command that kept the quiz.
         ("reviews", "kept_by", "TEXT"),
+        # Why this model did this call (Round C model policy): shown on the card and in logs.
+        ("usage", "reason", "TEXT"),
     ]
     for table, column, kind in added:
         have = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}

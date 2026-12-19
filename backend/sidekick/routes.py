@@ -12,8 +12,8 @@ import sqlite3
 
 from .config import Settings
 
-FREE, FAST, SMART, DEEP = "free", "fast", "smart", "deep"
-ORDER = (FREE, FAST, SMART, DEEP)
+FREE, FAST, SMART, PLAN, DEEP = "free", "fast", "smart", "plan", "deep"
+ORDER = (FREE, FAST, SMART, PLAN, DEEP)
 
 
 def model_label(model: str) -> str:
@@ -27,6 +27,10 @@ def model_label(model: str) -> str:
 def step_for(model: str, settings: Settings) -> str:
     if model == settings.fast_model:
         return FAST
+    if model == settings.deep_model or model.startswith("claude-fable"):
+        return DEEP
+    if model == settings.plan_model or model.startswith("claude-opus"):
+        return PLAN
     # A fallback model (one the API re-ran a declined deep request on) counts as deep: it was
     # the deep step that was asked for and paid for at its own rate.
     return DEEP if model == settings.deep_model or model.startswith("claude-fable") else SMART
@@ -35,7 +39,8 @@ def step_for(model: str, settings: Settings) -> str:
 def describe(conn: sqlite3.Connection, settings: Settings, capture_id: str) -> dict:
     """The route one command took: its dearest step, the models called and how many calls."""
     rows = conn.execute(
-        "SELECT model, purpose, COUNT(*) AS calls, SUM(cost_usd) AS cost FROM usage"
+        "SELECT model, purpose, COUNT(*) AS calls, SUM(cost_usd) AS cost,"
+        " MAX(reason) AS reason FROM usage"
         " WHERE capture_id = ? GROUP BY model, purpose ORDER BY MIN(id)",
         (capture_id,),
     ).fetchall()
@@ -44,9 +49,12 @@ def describe(conn: sqlite3.Connection, settings: Settings, capture_id: str) -> d
     models = list(dict.fromkeys(r["model"] for r in rows))
     step = max((step_for(m, settings) for m in models), key=ORDER.index)
     top = next(m for m in reversed(models) if step_for(m, settings) == step)
+    # The reason the dearest call gives (the model policy), for the card and the log.
+    reason = next((r["reason"] for r in reversed(rows) if r["model"] == top and r["reason"]), "")
     return {
         "step": step,
         "label": model_label(top),
+        "reason": reason,
         "models": models,
         "calls": sum(r["calls"] for r in rows),
         # True when the fast model was asked first and passed the question up.
@@ -73,8 +81,15 @@ def month_by_step(conn: sqlite3.Connection, settings: Settings, since_iso: str) 
         FREE: "No model (rules, SQL)",
         FAST: model_label(settings.fast_model),
         SMART: model_label(settings.smart_model),
+        PLAN: f"{model_label(settings.plan_model)} (plans, nightly)",
         DEEP: f"{model_label(settings.deep_model)} (think hard)",
     }
     # The deep row shows only once its switch is on or it has been used.
-    shown = [s for s in ORDER if s != DEEP or settings.deep or out[DEEP]["commands"]]
+    # The plan row shows once it has been used by a command (nightly batches have none).
+    shown = [
+        s
+        for s in ORDER
+        if (s != DEEP or settings.deep or out[DEEP]["commands"])
+        and (s != PLAN or out[PLAN]["commands"])
+    ]
     return [{**out[step], "label": names[step]} for step in shown]

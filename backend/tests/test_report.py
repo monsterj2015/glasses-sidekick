@@ -29,12 +29,12 @@ def log(conn, minutes, src, ev, message="", level="info", **data):
     )
 
 
-def spend(conn, minutes, capture_id, model, cost, purpose="ask"):
+def spend(conn, minutes, capture_id, model, cost, purpose="ask", reason=None):
     when = (T0 + timedelta(minutes=minutes)).isoformat(timespec="seconds")
     conn.execute(
         "INSERT INTO usage (ts, capture_id, purpose, model, input_tokens, output_tokens, "
-        "cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?,?,?,?,0,0,0,0,?)",
-        (when, capture_id, purpose, model, cost),
+        "cache_write_tokens, cache_read_tokens, cost_usd, reason) VALUES (?,?,?,?,0,0,0,0,?,?)",
+        (when, capture_id, purpose, model, cost, reason),
     )
 
 
@@ -61,14 +61,16 @@ def test_a_command_shows_how_length_route_cost_and_timings_never_words(deps):
     log(conn, 1, "timing", "release", "CMD-ONE-1", ms="120")
     log(conn, 1, "timing", "first_audio", "CMD-ONE-1", ms="2300")
     log(conn, 1, "command", "reply", "40 characters", id="CMD-ONE-1", mode="ask")
-    spend(conn, 1, "CMD-ONE-1", "claude-haiku-5-5", 0.0003)
+    spend(conn, 1, "CMD-ONE-1", "claude-haiku-5-5", 0.0003, reason="a quick answer")
     log(conn, 2, "command", "start", "20 characters", id="CMD-TWO-2", source="wakeWord")
     log(conn, 2, "command", "queued", "PC not reachable", level="warning", id="CMD-TWO-2")
     text = report.render(conn, T0, T0 + timedelta(minutes=10))
     lines = [line for line in text.splitlines() if "CMD-" in line]
     assert len(lines) == 2
     assert "talkButton" in lines[0] and "31 characters" in lines[0] and "ask" in lines[0]
-    assert "claude-haiku-5-5 $0.0003" in lines[0] and "release=120 first_audio=2300" in lines[0]
+    # The model policy's reason for the model (Round C).
+    assert "claude-haiku-5-5 $0.0003 (a quick answer)" in lines[0]
+    assert "release=120 first_audio=2300" in lines[0]
     assert "queued" in lines[1] and "no model" in lines[1]
 
 

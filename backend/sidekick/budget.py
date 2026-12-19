@@ -117,3 +117,14 @@ def status(
         today_usd=today_spend(conn, now),
         daily_cap_usd=settings.daily_budget_usd,
     )
+
+
+def model_today(conn: sqlite3.Connection, prefix: str, now: datetime | None = None) -> float:
+    """Dollars spent since midnight on one model family ("claude-opus"), for its daily cap."""
+    now = now or datetime.now().astimezone()
+    start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    row = conn.execute(
+        "SELECT COALESCE(SUM(cost_usd), 0) FROM usage WHERE ts >= ? AND model LIKE ?",
+        (start.astimezone(UTC).isoformat(timespec="seconds"), prefix + "%"),
+    ).fetchone()
+    return float(row[0])

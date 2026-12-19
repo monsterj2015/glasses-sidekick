@@ -16,7 +16,7 @@ from typing import Protocol
 
 from pydantic import BaseModel, ValidationError
 
-from . import budget
+from . import budget, policy
 from .config import Price, Settings
 from .db import now_iso
 from .images import EncodedImage
@@ -81,6 +81,8 @@ class ClaudeReply:
     cost_usd: float = 0.0
     # Addresses of the pages a web search actually returned, if the call searched.
     sources: tuple[str, ...] = ()
+    # Why this model did this call (the model policy), as logged.
+    reason: str = ""
 
 
 class Backend(Protocol):
@@ -418,9 +420,12 @@ class Claude:
         web_search: bool = False,
         on_text: Callable[[str], None] | None = None,
         max_searches: int | None = None,
+        reason: str | None = None,
     ) -> ClaudeReply:
-        """One request. Raises ClaudeError if there is no usable answer."""
+        """One request. Raises ClaudeError if there is no usable answer. `reason` overrides
+        the policy's words for why this model (an escalation says what check failed)."""
         model = self.settings.model_for(tier)
+        why = reason or policy.choose(purpose, tier).reason
         self._check(model)
         extra = {"on_text": on_text} if on_text is not None else {}
         if max_searches is not None:
@@ -438,7 +443,7 @@ class Claude:
             web_search=web_search,
             **extra,
         )
-        cost = self._log(reply, purpose, capture_id)
+        cost = self._log(reply, purpose, capture_id, reason=why)
         if reply.refused:
             raise ClaudeError("I couldn't process that one.", "Claude declined the request")
         if reply.truncated or (schema is not None and reply.parsed is None):
@@ -450,6 +455,7 @@ class Claude:
             text=reply.text,
             cost_usd=cost,
             sources=reply.sources,
+            reason=why,
         )
 
     def submit_batch(
@@ -480,8 +486,12 @@ class Claude:
         reply = self.backend.fetch_batch(batch_id, schema)
         if reply is None:
             return None
-        cost = self._log(reply, purpose, None, discount=BATCH_DISCOUNT)
-        return ClaudeReply(model=reply.model, usage=reply.usage, parsed=reply.parsed, cost_usd=cost)
+        tier = "deep" if reply.model.startswith("claude-fable") else "plan"
+        why = policy.choose(purpose, tier).reason
+        cost = self._log(reply, purpose, None, discount=BATCH_DISCOUNT, reason=why)
+        return ClaudeReply(
+            model=reply.model, usage=reply.usage, parsed=reply.parsed, cost_usd=cost, reason=why
+        )
 
     def _check(self, model: str) -> None:
         """Refuse a call the budget guard could not count, or that is past the hard stop.
@@ -498,9 +508,22 @@ class Claude:
         state = budget.status(self.conn, self.settings)
         if state.hard:
             raise ClaudeError(state.hard_refusal(), "hard budget stop")
+        # Each model family's own day (the model policy), inside the guards above.
+        family, cap = policy.family(model), policy.cap_for(model)
+        if family and cap and budget.model_today(self.conn, family) >= cap:
+            name = family.removeprefix("claude-").capitalize()
+            raise ClaudeError(
+                f"Today's ${cap:.2f} for {name} is used up, so I can't do that until tomorrow.",
+                f"daily cap for {family}",
+            )
 
     def _log(
-        self, reply: ClaudeReply, purpose: str, capture_id: str | None, discount: float = 1.0
+        self,
+        reply: ClaudeReply,
+        purpose: str,
+        capture_id: str | None,
+        discount: float = 1.0,
+        reason: str = "",
     ) -> float:
         # The model that answered can differ from the one asked for (a fallback). If it has
         # no price of its own it is costed at the dearest known rate: over-counting is safe,
@@ -511,7 +534,8 @@ class Claude:
         spent_in_process += cost
         self.conn.execute(
             "INSERT INTO usage (ts, capture_id, purpose, model, input_tokens, output_tokens,"
-            " cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?,?,?,?,?,?,?,?,?)",
+            " cache_write_tokens, cache_read_tokens, cost_usd, reason)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?)",
             (
                 now_iso(),
                 capture_id,
@@ -522,6 +546,7 @@ class Claude:
                 reply.usage.cache_write_tokens,
                 reply.usage.cache_read_tokens,
                 cost,
+                reason,
             ),
         )
         self.conn.commit()

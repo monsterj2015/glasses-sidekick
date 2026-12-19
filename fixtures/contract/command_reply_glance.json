@@ -57,6 +57,7 @@
       "models": [
         "claude-haiku-5-5"
       ],
+      "reason": "a quick answer",
       "step": "fast"
     },
     "server_ms": 120,

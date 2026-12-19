@@ -242,6 +242,12 @@ final class ContractTests: XCTestCase {
     XCTAssertEqual(reply.data.mode, "receipt")
     XCTAssertEqual(reply.data.saved, true)
     XCTAssertEqual(reply.data.route?.step, "smart")
+    // The model policy's reason (Round C) reaches the card.
+    XCTAssertEqual(reply.data.route?.reason, "reading a receipt")
+    var card = HistoryItem(id: "r", transcript: "log this receipt", state: .done)
+    card.apply(route: reply.data.route)
+    XCTAssertEqual(card.routeReason, "reading a receipt")
+    XCTAssertEqual(card.route, reply.data.route?.label)
     XCTAssertEqual(reply.data.budget?.cap_usd, 15)
     XCTAssertNotNil(reply.data.cost_usd)
     XCTAssertNotNil(reply.data.server_ms)
@@ -511,7 +517,7 @@ final class ContractTests: XCTestCase {
     assertSameFields(
       app: try Self.tree(JSONEncoder().encode(rules)), wire: try Self.tree(json),
       unread: Self.unread["router_rules.json"] ?? [], in: "router_rules.json")
-    XCTAssertEqual(rules.rules.map(\.mode), ["receipt", "games", "deep", "deep"])
+    XCTAssertEqual(rules.rules.map(\.mode), ["receipt", "games", "deep", "deep", "deep"])
     XCTAssertFalse(rules.visual.isEmpty)
   }
 
@@ -522,7 +528,8 @@ final class ContractTests: XCTestCase {
   func testThinkHardTakesAPhotoOnlyForAQuestionAboutWhatIsInView() throws {
     var rules = try JSONDecoder().decode(PhotoRules.self, from: try example("router_rules.json"))
     rules.rules = rules.rules.filter { $0.mode == "deep" }
-    XCTAssertEqual(rules.rules.count, 2, "think hard anywhere, and the recogniser's versions at the start")
+    XCTAssertEqual(
+      rules.rules.count, 3, "think hard anywhere, the recogniser's versions at the start, and \"think card\" (Round C)")
     XCTAssertEqual(rules.plan(for: "think hard about whether I should refinance"), PhotoRules.Plan.none)
     XCTAssertEqual(rules.plan(for: "Thank hard about whether I should take the job"), PhotoRules.Plan.none)
     XCTAssertEqual(rules.plan(for: "Think hard about whether I should buy it"), PhotoRules.Plan.none)

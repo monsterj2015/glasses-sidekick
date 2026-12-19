@@ -23,7 +23,7 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m sidekick report --since 2h --test   # ...plus the phone-test answers (PHONE_TEST.md)
 .venv\Scripts\python -m sidekick report --since 2026-12-19 --cost   # model spend, served and evals
 .venv\Scripts\python -m sidekick eval receipts    # real-model accuracy check, about 5 cents; never in CI
-.venv\Scripts\python -m sidekick eval router      # routing check, under a cent (eval brain: about a cent)
+.venv\Scripts\python -m sidekick eval router      # routing check, under a cent (eval brain, on Opus 5.5 since Round C: about two cents)
 .venv\Scripts\python -m sidekick eval photos      # my own photos in data\eval_photos through the real model; a few cents
 .venv\Scripts\python -m sidekick eval latency     # reply speed, old way against new, real model and voice; under a cent
 .venv\Scripts\python -m sidekick eval promises    # the commitment catcher on three notes, real fast model; under a cent

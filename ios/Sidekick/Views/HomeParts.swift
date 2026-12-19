@@ -228,6 +228,13 @@ struct ReplyCard: View {
           }
           .font(.footnote)
           .foregroundStyle(Theme.Palette.text3)
+          if let why = item.routeReason {
+            Text("Why this model: \(why)")
+              .font(.footnote)
+              .foregroundStyle(Theme.Palette.text3)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("reply_route_reason")
+          }
         }
         if item.state == .unsent {
           // It needed a live answer and the PC wasn't reachable. Nothing is sent without this tap.

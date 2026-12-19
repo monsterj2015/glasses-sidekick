@@ -14,6 +14,8 @@ struct HistoryItem: Identifiable, Equatable {
   var cost: Double?
   /// What answered: "Haiku 5.5", "No model (free)", "On the phone".
   var route: String?
+  /// Why that model answered, from the PC's model policy ("reading a receipt").
+  var routeReason: String?
   var photo: Data?
   /// When the command was given, which mode answered, whether something was saved, and how
   /// long the answer took. Shown on the reply card.
@@ -35,5 +37,13 @@ struct HistoryItem: Identifiable, Equatable {
     guard let photoID else { return nil }
     let card = GlanceCard(type: "image", title: "Last seen", body: speech, capture_id: photoID)
     return GlanceDeck(asked: transcript, speech: speech, cards: [card])
+  }
+}
+
+extension HistoryItem {
+  /// The route a PC reply took: what answered, and why that model.
+  mutating func apply(route: CommandReply.Info.Route?) {
+    self.route = route?.label
+    routeReason = route?.reason.flatMap { $0.isEmpty ? nil : $0 }
   }
 }

@@ -171,10 +171,10 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
 
 
 def submit(conn: sqlite3.Connection, claude: Claude) -> str:
-    """Queue tonight's review. Returns the batch ID. With the deep tier on, the review goes
-    to the deep model: at the batch's half price it costs about twice what the smart model does
-    at full price, and it is the one call a day where careful reading pays."""
-    tier = "deep" if claude.settings.deep else "smart"
+    """Queue tonight's review. Returns the batch ID. Nightly batches are the plan tier's job
+    (Opus 5.5, the model policy); with the deep tier on, the review goes to the deep model: at
+    the batch's half price, and it is the one call a day where careful reading pays."""
+    tier = "deep" if claude.settings.deep else "plan"
     batch_id = claude.submit_batch(
         tier=tier, system=SYSTEM_PROMPT, text=captured(build_digest(conn)), schema=BrainFindings
     )
@@ -219,7 +219,7 @@ def review_now(conn: sqlite3.Connection, claude: Claude) -> int:
     """Run the review as one ordinary request (full price, immediate). For the CLI and evals."""
     reply = claude.ask(
         purpose="brain",
-        tier="smart",
+        tier="plan",
         system=SYSTEM_PROMPT,
         text=build_digest(conn),
         schema=BrainFindings,

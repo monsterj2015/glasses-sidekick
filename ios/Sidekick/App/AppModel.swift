@@ -769,7 +769,7 @@ final class AppModel: ObservableObject {
         $0.speech = reply.speech
         $0.display = reply.display
         $0.cost = reply.data.cost_usd
-        $0.route = reply.data.route?.label
+        $0.apply(route: reply.data.route)
         $0.mode = reply.data.mode
         $0.saved = reply.data.saved
         $0.seconds = Date().timeIntervalSince($0.date)

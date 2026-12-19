@@ -43,6 +43,9 @@ struct CommandReply: Codable, Equatable {
     struct Route: Codable, Equatable {
       var step: String?
       var label: String?
+      /// Why this model (the PC's model policy, Round C): "reading a receipt", or "a quick
+      /// answer; moved up because the quick model passed it up". Empty when no model ran.
+      var reason: String?
     }
     var route: Route?
     /// A glance reply's cards, for the Glance tab.
