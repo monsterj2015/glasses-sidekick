@@ -2,158 +2,189 @@
   "actions": [
     {
       "id": "none",
+      "short": "Nothing",
       "title": "Nothing"
     },
     {
       "id": "stop",
+      "short": "Stop",
       "title": "Stop talking"
     },
     {
       "id": "repeat",
+      "short": "Repeat",
       "title": "Say the last reply again"
     },
     {
       "id": "pause_resume",
+      "short": "Pause/resume",
       "title": "Pause or resume listening"
     },
     {
       "id": "privacy_pause",
+      "short": "Privacy pause",
       "title": "Privacy pause (microphone and camera off)"
     },
     {
       "id": "save_that",
+      "short": "Save that",
       "title": "Save that"
     },
     {
       "id": "volume_up",
+      "short": "Louder",
       "title": "Sidekick's voice louder"
     },
     {
       "id": "volume_down",
+      "short": "Quieter",
       "title": "Sidekick's voice quieter"
     },
     {
       "id": "hq_photo",
+      "short": "Keep a photo",
       "title": "High-quality photo to memory"
     },
     {
       "id": "push_to_talk",
+      "short": "Push to talk",
       "title": "Push to talk"
     },
     {
       "id": "camera_toggle",
+      "short": "Camera on/off",
       "title": "Camera on or off (for hand signs)"
     },
     {
       "id": "point_ask",
+      "short": "Ask about it",
       "title": "Ask about what I'm pointing at"
     },
     {
       "id": "brief",
+      "short": "Brief",
       "title": "Spoken brief: what did I miss"
     },
     {
       "id": "yes",
+      "short": "Yes",
       "title": "Yes"
     },
     {
       "id": "no",
+      "short": "No",
       "title": "No / cancel"
     },
     {
       "id": "option_1",
+      "short": "Option 1",
       "title": "Pick option 1"
     },
     {
       "id": "option_2",
+      "short": "Option 2",
       "title": "Pick option 2"
     },
     {
       "id": "option_3",
+      "short": "Option 3",
       "title": "Pick option 3"
     },
     {
       "id": "option_4",
+      "short": "Option 4",
       "title": "Pick option 4"
     },
     {
       "id": "option_5",
+      "short": "Option 5",
       "title": "Pick option 5"
     },
     {
       "id": "say",
+      "short": "Custom",
       "title": "Custom spoken command…"
     },
     {
       "id": "mode:glance",
       "photo": false,
       "say": "show me my shopping list",
+      "short": "Glance",
       "title": "Glance: “show me my shopping list”"
     },
     {
       "id": "mode:games",
       "photo": false,
       "say": "let's play trivia",
+      "short": "Games",
       "title": "Games: “let's play trivia”"
     },
     {
       "id": "mode:brain",
       "photo": false,
       "say": "what did I miss?",
+      "short": "Brain",
       "title": "Brain: “what did I miss?”"
     },
     {
       "id": "mode:receipt",
       "photo": true,
       "say": "log this receipt",
+      "short": "Receipt",
       "title": "Receipt: “log this receipt”"
     },
     {
       "id": "mode:inventory",
       "photo": true,
       "say": "inventory this",
+      "short": "Inventory",
       "title": "Inventory: “inventory this”"
     },
     {
       "id": "mode:plant",
       "photo": true,
       "say": "check my plant",
+      "short": "Plant",
       "title": "Plant: “check my plant”"
     },
     {
       "id": "mode:compare",
       "photo": true,
       "say": "is this a good price?",
+      "short": "Compare",
       "title": "Compare: “is this a good price?”"
     },
     {
       "id": "mode:pet",
       "photo": true,
       "say": "check on my pet",
+      "short": "Pet",
       "title": "Pet: “check on my pet”"
     },
     {
       "id": "mode:find",
       "photo": true,
       "say": "remember this is here",
+      "short": "Find",
       "title": "Find: “remember this is here”"
     },
     {
       "id": "mode:live",
       "photo": true,
       "say": "what's the weather tomorrow?",
+      "short": "Live",
       "title": "Live: “what's the weather tomorrow?”"
     },
     {
       "id": "mode:ask",
       "photo": true,
       "say": "What is this?",
+      "short": "Ask",
       "title": "Ask: “What is this?”"
     }
   ],
   "conflicts": [
-    "While idle: “Two fingers” would start a new command. That works while “camera on” is running. During an ordinary photo a command is already running, so a sign that starts another one is ignored then.",
-    "Swipes are on. Meta's docs list swipes, but on Ray-Ban Meta a swipe also changes the glasses' own volume and may never reach Sidekick. Untested until tried on real glasses."
+    "While idle: “Two fingers” would start a new command. That works while “camera on” is running. During an ordinary photo a command is already running, so a sign that starts another one is ignored then."
   ],
   "contexts": [
     "idle",

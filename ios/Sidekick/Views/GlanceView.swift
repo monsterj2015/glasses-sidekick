@@ -7,10 +7,21 @@ struct GlanceView: View {
   @State private var page = 0
   @State private var now: NowDeck?
   @State private var nowFailed = false
+  /// The soonest open reminder, for "Next up".
+  @State private var next: BrainReminders.Reminder?
   @Environment(\.scenePhase) private var scenePhase
 
   static let lens = Color.black
-  static let examples = ["my last receipt", "my reminders", "a 10 minute timer"]
+  /// A "Try" chip: what it asks to see, and its own symbol.
+  struct Example: Hashable {
+    let words: String
+    let symbol: String
+  }
+
+  static let examples = [
+    Example(words: "my last receipt", symbol: "receipt"), Example(words: "my reminders", symbol: "checklist"),
+    Example(words: "a 10 minute timer", symbol: "timer"),
+  ]
 
   var body: some View {
     VStack(spacing: 12) {
@@ -32,8 +43,8 @@ struct GlanceView: View {
       guard model.tab == .glance, model.deck == nil, scenePhase == .active else { return }
       await loadNow()
     }
-    // For a deck arriving, not for one being closed.
-    .sensoryFeedback(.success, trigger: model.deck?.started) { _, new in new != nil }
+    // A deck arriving is a reply, and replies have no haptic of their own (Haptics): the
+    // command was already "heard", and a save says "saved".
   }
 
   private func loadNow() async {
@@ -42,6 +53,18 @@ struct GlanceView: View {
       nowFailed = now == nil
     } catch {
       nowFailed = true
+    }
+    // "Next up" is a nicety: without it the screen is as before, so a failure is only logged.
+    // Not when the PC just failed to answer (no second wait), nor for a left tab (cancelled).
+    guard !nowFailed else { return }
+    do {
+      next = try await model.backend?.reminders().open.first
+    } catch is CancellationError {
+      return
+    } catch let error as URLError where error.code == .cancelled {
+      return
+    } catch {
+      Log.info("glance", "next_up_failed", error.localizedDescription)
     }
   }
 
@@ -170,30 +193,26 @@ struct GlanceView: View {
       Text("Try").font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
         .frame(maxWidth: .infinity, alignment: .leading)
       ScrollView(.horizontal, showsIndicators: false) {
-        HStack(spacing: 8) {
-          ForEach(Self.examples, id: \.self) { example in
+        HStack(spacing: Theme.Space.s) {
+          ForEach(Self.examples, id: \.words) { example in
             Button {
-              Task { await model.send("show me \(example)", photo: false) }
+              Task { await model.send("show me \(example.words)", photo: false) }
             } label: {
-              Chip(title: example, symbol: "rectangle.inset.filled", tint: Theme.Palette.accent)
+              Chip(title: example.words, symbol: example.symbol, tint: Theme.Palette.accent)
             }
             .disabled(model.busy)
-            .accessibilityIdentifier("glance_example_\(example)")
+            .accessibilityIdentifier("glance_example_\(example.words)")
           }
         }
-        .padding(.trailing, 24)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // The first chip starts clear of the fade; both edges fade once the row is moved.
+        .padding(.horizontal, Theme.Space.l)
       }
-      // Starts at the first chip; only the far edge fades, to show there is more.
       .defaultScrollAnchor(.leading)
-      .mask {
-        HStack(spacing: 0) {
-          Color.black
-          LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
-        }
-      }
+      .fadedEdges(Theme.Space.l)
+      .padding(.horizontal, -Theme.Space.l)
       .buttonStyle(.plain)
       if model.busy { Spinner().tint(Theme.Palette.text3) }
+      NextUpCard(reminder: next, brief: model.brain.morningBrief && model.backendStatus?.features?.morning_brief == true)
       Spacer(minLength: 0)
     }
   }
@@ -469,6 +488,56 @@ private struct GlanceImageCard: View {
       case .gone: gone = true
       case .failed: break  // The grey block stays; the card's words are still there.
       }
+    }
+  }
+}
+
+/// Glance's lower half: what comes next, the soonest reminder with its reason and date, and
+/// the morning brief when it is on. Nothing when there is neither.
+struct NextUpCard: View {
+  let reminder: BrainReminders.Reminder?
+  let brief: Bool
+
+  var body: some View {
+    if reminder != nil || brief {
+      VStack(alignment: .leading, spacing: Theme.Space.s) {
+        SectionLabel("Next up")
+        GlassCard(padding: Theme.Space.m) {
+          VStack(alignment: .leading, spacing: Theme.Space.m) {
+            if let reminder {
+              HStack(alignment: .top, spacing: Theme.Space.m) {
+                KindTile(kind: .reminder)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text(reminder.text).font(.callout.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                  if let why = reminder.why, !why.isEmpty {
+                    Text(why).font(.footnote).foregroundStyle(Theme.Palette.text2)
+                  }
+                  if let due = BrainReminders.dueLine(reminder) {
+                    Text(due.text).font(.footnote).foregroundStyle(due.warn ? Theme.Palette.warn : Theme.Palette.text3)
+                  }
+                }
+                Spacer(minLength: 0)
+              }
+              .accessibilityElement(children: .combine)
+              .accessibilityIdentifier("glance_next_reminder")
+            }
+            if brief {
+              HStack(alignment: .top, spacing: Theme.Space.m) {
+                KindTile(kind: .brief)
+                VStack(alignment: .leading, spacing: 2) {
+                  Text("Morning brief").font(.callout.weight(.medium)).foregroundStyle(Theme.Palette.text)
+                  Text("The first time the glasses go on after 5 AM.").font(.footnote)
+                    .foregroundStyle(Theme.Palette.text2)
+                }
+                Spacer(minLength: 0)
+              }
+              .accessibilityElement(children: .combine)
+              .accessibilityIdentifier("glance_next_brief")
+            }
+          }
+        }
+      }
+      .frame(maxWidth: 600)
     }
   }
 }

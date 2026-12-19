@@ -10,7 +10,8 @@ enum ControlContext: String, CaseIterable, Codable, Identifiable {
   case idle, answering
 
   var id: String { rawValue }
-  var title: String { self == .idle ? "Idle" : "Answering a question" }
+  /// Short, so the two pickers sit side by side on one line each.
+  var title: String { self == .idle ? "When idle" : "While talking" }
 }
 
 /// One thing the wearer can do: a hand sign, a button press, a nod.
@@ -28,6 +29,9 @@ struct ControlInput: Codable, Equatable, Identifiable {
 struct ControlAction: Codable, Equatable, Identifiable {
   var id: String
   var title: String
+  /// What a picker shows once it is chosen ("Stop" for "Stop talking"). Older backends leave
+  /// it out, and the title is used.
+  var short: String?
   /// For a mode: the words to send, and whether a photo goes with them.
   var say: String?
   var photo: Bool?

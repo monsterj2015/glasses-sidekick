@@ -372,6 +372,9 @@ final class ContractTests: XCTestCase {
     XCTAssertNotNil(controls.mapping.updated_at)
     XCTAssertNotNil(controls.mapping.camera_seconds)
     XCTAssertEqual(controls.action("mode:ask")?.say, "What is this?")
+    // Each action's short name for the pickers (Round B.3 Part C).
+    XCTAssertEqual(controls.action("stop")?.short, "Stop")
+    XCTAssertEqual(controls.action("mode:ask")?.short, "Ask")
     XCTAssertNotNil(controls.input("point")?.note)
     XCTAssertFalse(controls.conflicts.isEmpty)
     XCTAssertNotNil(controls.tuning, "The tuning comes with the controls")
@@ -385,8 +388,12 @@ final class ContractTests: XCTestCase {
     assertSameFields(
       app: try Self.tree(JSONEncoder().encode(list)), wire: try Self.tree(json),
       unread: Self.unread["brain_reminders.json"] ?? [], in: "brain_reminders.json")
-    XCTAssertEqual(list.open.count, 2)
+    XCTAssertEqual(list.open.count, 3)
     XCTAssertEqual(list.open[0].promise, false)
+    // A review's finding: a short title, and its reason for the line under it.
+    XCTAssertEqual(list.open[2].text, "Save a spot for your passport")
+    XCTAssertEqual(list.open[2].why, "You mentioned the top drawer.")
+    XCTAssertNil(list.open[0].why)
     XCTAssertNil(list.open[0].promiseLabel)
     XCTAssertEqual(list.open[1].promiseLabel, "Promise to Priya")
     XCTAssertEqual(list.open[1].text, "Send the lab report (Priya)")

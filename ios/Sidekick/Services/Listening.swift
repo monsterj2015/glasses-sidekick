@@ -320,7 +320,7 @@ enum ListeningSettings {
     /// SFSpeechRecognizer on-device, as before. For comparing speed.
     case older
     var id: String { rawValue }
-    var title: String { self == .automatic ? "Automatic (SpeechAnalyzer)" : "Older recogniser" }
+    var title: String { self == .automatic ? "Apple (new)" : "Apple (older)" }
   }
 
   private static let onKey = "listening.on"

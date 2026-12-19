@@ -60,9 +60,62 @@ def spoken_text(note: str) -> str:
     return " ".join(w for w in said if w and not _SOUND.match(w))
 
 
+# Words that carry nothing at the start of a title ("And once it's done...", "So um...").
+_FILLER = {
+    "and", "so", "but", "um", "uh", "erm", "hmm", "oh", "well", "okay", "ok", "yeah", "yes",
+    "right", "anyway", "anyways", "basically", "actually", "literally", "like", "just", "then",
+}  # fmt: skip
+# Sounds that are never words, wherever they are.
+_HESITATION = re.compile(r"\b(?:um+|uh+|erm+|hmm+)\b,?\s*", re.IGNORECASE)
+_PHRASES = re.compile(r"\b(?:you know|i mean|kind of|sort of)\b,?\s*", re.IGNORECASE)
+# Common words that say little on their own, for picking the sentence with the most in it.
+_LIGHT = _FILLER | {
+    "a", "an", "the", "it", "it's", "its", "is", "was", "are", "be", "to", "of", "in", "on", "at",
+    "for", "with", "that", "this", "there", "i", "i'm", "you", "we", "he", "she", "they", "me",
+    "my", "your", "our", "out", "up", "comes", "come", "done", "do", "did", "get", "got", "go",
+}  # fmt: skip
+TITLE_WORDS = 7
+
+
+def _title_words(sentence: str) -> list[str]:
+    """A sentence's words without hesitations, and without filler at its start."""
+    text = _PHRASES.sub("", _HESITATION.sub("", sentence))
+    words = re.findall(r"[\w$'’%.:/-]+", text)
+    words = [w.strip(".") for w in words if w.strip(".")]
+    while words and words[0].lower() in _FILLER:
+        words.pop(0)
+    return words
+
+
+def _weight(words: list[str]) -> float:
+    """How much a sentence says: words that aren't light ones, numbers and names count more."""
+    score = 0.0
+    for index, word in enumerate(words):
+        lower = word.lower()
+        if any(ch.isdigit() for ch in word):
+            score += 2
+        elif lower not in _LIGHT:
+            score += 1.5 if word[:1].isupper() and index > 0 else 1
+    return score
+
+
 def note_title(note: str) -> str:
-    """What a saved note is called on the Brain timeline: its first words, never a time."""
-    return spoken_text(note) or "Note"
+    """What a saved note is called on the Brain timeline: a few words from the sentence that
+    says the most, without filler, never a time (Round B.3 Part C: the first words heard, "And
+    once online comes out like it's done for", said nothing). A rule, not a model."""
+    said = spoken_text(note)
+    sentences = [s for s in re.split(r"(?<=[.!?])\s+", said) if s.strip()]
+    candidates = [w for w in (_title_words(s) for s in sentences) if w]
+    if not candidates:
+        return "Note"
+    # The weightiest sentence; the earlier one when two weigh the same.
+    best = max(enumerate(candidates), key=lambda pair: (_weight(pair[1]), -pair[0]))[1]
+    title = " ".join(best[:TITLE_WORDS]) + ("…" if len(best) > TITLE_WORDS else "")
+    # Capitalised, unless the word is already mixed-case ("iPhone" stays as it is).
+    first = title.split(" ", 1)[0]
+    if first[1:] != first[1:].lower():
+        return title
+    return title[:1].upper() + title[1:]
 
 
 def _span(note: str) -> str:

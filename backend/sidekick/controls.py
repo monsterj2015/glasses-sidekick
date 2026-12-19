@@ -87,27 +87,36 @@ INPUTS: list[dict[str, str]] = [
 ]
 INPUT_IDS = [i["id"] for i in INPUTS]
 
-# Actions that are not a mode. `photo` says whether the phone takes a picture first.
+# Actions that are not a mode. `photo` says whether the phone takes a picture first. `short`
+# is what a picker shows once chosen, so it fits on one line beside another (Round B.3 Part C);
+# the menu lists the full title.
 BUILT_INS: list[dict[str, Any]] = [
-    {"id": "none", "title": "Nothing"},
-    {"id": "stop", "title": "Stop talking"},
-    {"id": "repeat", "title": "Say the last reply again"},
-    {"id": "pause_resume", "title": "Pause or resume listening"},
-    {"id": "privacy_pause", "title": "Privacy pause (microphone and camera off)"},
-    {"id": "save_that", "title": "Save that"},
-    {"id": "volume_up", "title": "Sidekick's voice louder"},
-    {"id": "volume_down", "title": "Sidekick's voice quieter"},
-    {"id": "hq_photo", "title": "High-quality photo to memory"},
-    {"id": "push_to_talk", "title": "Push to talk"},
+    {"id": "none", "title": "Nothing", "short": "Nothing"},
+    {"id": "stop", "title": "Stop talking", "short": "Stop"},
+    {"id": "repeat", "title": "Say the last reply again", "short": "Repeat"},
+    {"id": "pause_resume", "title": "Pause or resume listening", "short": "Pause/resume"},
+    {
+        "id": "privacy_pause",
+        "title": "Privacy pause (microphone and camera off)",
+        "short": "Privacy pause",
+    },
+    {"id": "save_that", "title": "Save that", "short": "Save that"},
+    {"id": "volume_up", "title": "Sidekick's voice louder", "short": "Louder"},
+    {"id": "volume_down", "title": "Sidekick's voice quieter", "short": "Quieter"},
+    {"id": "hq_photo", "title": "High-quality photo to memory", "short": "Keep a photo"},
+    {"id": "push_to_talk", "title": "Push to talk", "short": "Push to talk"},
     # Starts or ends "camera on": the camera runs so hand signs can be read. The wearer
     # starts it; Sidekick never does. Off unless the app's "Camera on" switch is on.
-    {"id": "camera_toggle", "title": "Camera on or off (for hand signs)"},
-    {"id": "point_ask", "title": "Ask about what I'm pointing at"},
-    {"id": "brief", "title": "Spoken brief: what did I miss"},
-    {"id": "yes", "title": "Yes"},
-    {"id": "no", "title": "No / cancel"},
-    *[{"id": f"option_{n}", "title": f"Pick option {n}"} for n in range(1, 6)],
-    {"id": "say", "title": "Custom spoken command…"},
+    {"id": "camera_toggle", "title": "Camera on or off (for hand signs)", "short": "Camera on/off"},
+    {"id": "point_ask", "title": "Ask about what I'm pointing at", "short": "Ask about it"},
+    {"id": "brief", "title": "Spoken brief: what did I miss", "short": "Brief"},
+    {"id": "yes", "title": "Yes", "short": "Yes"},
+    {"id": "no", "title": "No / cancel", "short": "No"},
+    *[
+        {"id": f"option_{n}", "title": f"Pick option {n}", "short": f"Option {n}"}
+        for n in range(1, 6)
+    ],
+    {"id": "say", "title": "Custom spoken command…", "short": "Custom"},
 ]
 
 # What a gesture "says" for each mode, and whether a photo goes with it. A mode that is not
@@ -148,7 +157,10 @@ def actions() -> list[dict[str, Any]]:
             continue
         text, photo = MODE_COMMANDS.get(name, (mode.examples[0], True))
         title = f"{name.capitalize()}: “{text}”"
-        out.append({"id": f"mode:{name}", "title": title, "say": text, "photo": photo})
+        short = name.capitalize()
+        out.append(
+            {"id": f"mode:{name}", "title": title, "short": short, "say": text, "photo": photo}
+        )
     return out
 
 
@@ -285,9 +297,8 @@ def conflicts(doc: dict[str, Any]) -> list[str]:
                 "While idle: a nod is on. Nodding in conversation will set it off; it is safer "
                 "left for answering a question."
             )
-    swipes = [i for i in INPUT_IDS if i.startswith("swipe_")]
-    if any(on(i, c) for i in swipes for c in CONTEXTS):
-        notes.append("Swipes are on. " + SWIPE_NOTE)
+    # Swipes being untested is said once, on the inputs themselves (their note, and the app's
+    # "Untested" chip), not again here (Round B.3 Part C).
     return notes
 
 

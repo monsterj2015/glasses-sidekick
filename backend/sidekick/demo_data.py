@@ -71,16 +71,28 @@ def seed_brain_fixture(folder: Path):
     return deps.conn
 
 
-# What the nightly review found in the tour's fortnight, worded as the review model wrote it in
-# the Dec 18 screenshots: long titles, one of them past its date.
+# What the nightly review found in the tour's fortnight, worded as the review now writes it: a
+# short title and the reason apart, one of them past its date.
+# (kind, short title, the reason, days from today until due)
 TOUR_FINDINGS = [
-    ("deadline", "Retake the stained receipt photo from Corner Brew so the total can be read", -3),
+    (
+        "deadline",
+        "Retake the stained receipt photo",
+        "The Corner Brew total can't be read.",
+        -3,
+    ),
     (
         "return_deadline",
-        "Return the Wireless headphones to Best Buy before the return window closes",
+        "Return the Best Buy headphones",
+        "The return window closes in two days.",
         2,
     ),
-    ("follow_up", "Save a spot for your passport, since you mentioned the top drawer", None),
+    (
+        "follow_up",
+        "Save a spot for your passport",
+        "You mentioned the top drawer.",
+        None,
+    ),
 ]
 
 
@@ -97,10 +109,11 @@ def seed_tour(folder: Path):
         Finding(
             kind=kind,
             text=text,
+            why=why,
             due=(today() + timedelta(days=days)).isoformat() if days is not None else None,
             capture_ids=[],
         )
-        for kind, text, days in TOUR_FINDINGS
+        for kind, text, why, days in TOUR_FINDINGS
     ]
     store_findings(conn, BrainFindings(items=findings))
     conn.execute(

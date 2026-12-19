@@ -46,6 +46,8 @@ struct HomeView: View {
             }
           }
           .padding(.horizontal, 16)
+          // Clear of the header's soft edge, so the chips are never cut off under the title.
+          .padding(.top, Theme.Space.s)
           .padding(.bottom, 20)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -71,24 +73,21 @@ struct HomeView: View {
         text = draft
         model.draft = ""
       }
-      .sensoryFeedback(trigger: state) { before, now in Self.feedback(from: before, to: now) }
-      .sensoryFeedback(.selection, trigger: model.attachPhoto)
-      .sensoryFeedback(.selection, trigger: model.selectedSource)
+      .sensoryFeedback(trigger: state) { before, now in Haptics.forState(from: before, to: now) }
+      // Success means saved: the newest reply, once it says it stored something.
+      .sensoryFeedback(Haptics.saved, trigger: savedMark) { _, now in now != nil }
+      .sensoryFeedback(Haptics.picked, trigger: model.attachPhoto)
+      .sensoryFeedback(Haptics.picked, trigger: model.selectedSource)
     }
   }
 
-  /// The haptic for a change of state (design section 2.7). Pausing and resuming are a
-  /// privacy control, so they get the heaviest one.
-  nonisolated static func feedback(from before: SidekickState, to now: SidekickState) -> SensoryFeedback? {
-    if now == .paused || before == .paused { return .impact(weight: .heavy) }
-    switch now {
-    case .listening: return .impact(weight: .medium)
-    case .thinking: return before == .listening ? .impact(weight: .light) : nil
-    case .speaking, .idle: return before == .thinking ? .success : nil
-    case .offline: return .warning
-    case .error: return .error
-    case .paused: return nil
+  /// The newest reply's id once it saved something; nil otherwise.
+  private var savedMark: String? {
+    // Only a save that just happened: the history restored at launch doesn't buzz.
+    guard let item = model.history.first, item.saved == true, item.date.timeIntervalSinceNow > -120 else {
+      return nil
     }
+    return item.id
   }
 
   // MARK: Top
@@ -120,29 +119,38 @@ struct HomeView: View {
   }
 
   /// One row above the lens: where photos come from and whether one is taken, as one chip.
+  /// At the largest text sizes the chips stack instead of running off the screen.
   private var sourceRow: some View {
-    HStack(spacing: 8) {
-      Button {
-        choosingSource = true
-      } label: {
-        Chip(
-          title: model.attachPhoto ? model.selectedSource.title : "\(model.selectedSource.title), no photo",
-          symbol: model.attachPhoto ? sourceSymbol : "camera.badge.ellipsis",
-          tint: model.attachPhoto ? Theme.Palette.accent : Theme.Palette.text3, showsMenuCaret: true)
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: Theme.Space.s) {
+        sourceChips
+        Spacer(minLength: 0)
       }
-      .accessibilityLabel("Photo source, \(model.selectedSource.title), photo \(model.attachPhoto ? "on" : "off")")
-      .accessibilityIdentifier("source_picker")
-      if model.flags.anyOn {
-        NavigationLink {
-          ControlsView(controls: model.controls)
-        } label: {
-          Chip(title: "Controls on", symbol: "hand.raised", tint: Theme.Palette.accent)
-        }
-        .accessibilityIdentifier("controls_chip")
-      }
-      Spacer(minLength: 0)
+      VStack(alignment: .leading, spacing: Theme.Space.xs) { sourceChips }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
     .buttonStyle(.plain)
+  }
+
+  @ViewBuilder private var sourceChips: some View {
+    Button {
+      choosingSource = true
+    } label: {
+      Chip(
+        title: model.attachPhoto ? model.selectedSource.title : "\(model.selectedSource.title), no photo",
+        symbol: model.attachPhoto ? sourceSymbol : "camera.badge.ellipsis",
+        tint: model.attachPhoto ? Theme.Palette.accent : Theme.Palette.text3, showsMenuCaret: true)
+    }
+    .accessibilityLabel("Photo source, \(model.selectedSource.title), photo \(model.attachPhoto ? "on" : "off")")
+    .accessibilityIdentifier("source_picker")
+    if model.flags.anyOn {
+      NavigationLink {
+        ControlsView(controls: model.controls)
+      } label: {
+        Chip(title: "Controls on", symbol: "hand.raised", tint: Theme.Palette.accent)
+      }
+      .accessibilityIdentifier("controls_chip")
+    }
   }
 
   private var sourceSheet: some View {
@@ -177,6 +185,7 @@ struct HomeView: View {
       }
       .themedList()
       .navigationTitle("Photo")
+      .themedNavigationBar()
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { choosingSource = false } }
@@ -254,11 +263,12 @@ struct HomeView: View {
 
   // MARK: Cards
 
+  // Amber: a running camera is worth noticing, but it isn't an error (red is kept for those).
   private var cameraCard: some View {
-    GlassCard(tint: Theme.Palette.bad) {
+    GlassCard(tint: Theme.Palette.warn) {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
-          Label("Camera on for hand signs", systemImage: "video.fill").foregroundStyle(Theme.Palette.bad)
+          Label("Camera on for hand signs", systemImage: "video.fill").foregroundStyle(Theme.Palette.warn)
           Spacer()
           Text("\(model.cameraLeft) s").monospacedDigit().foregroundStyle(Theme.Palette.text2)
         }
@@ -315,13 +325,10 @@ struct HomeView: View {
         }
       }
     } else {
-      VStack(alignment: .leading, spacing: 4) {
-        Text("Nothing yet.").font(.headline).foregroundStyle(Theme.Palette.text)
-        Text("Try holding the button and saying \u{201C}log this receipt\u{201D}.")
-          .font(.subheadline).foregroundStyle(Theme.Palette.text2)
-      }
-      .padding(16)
-      .frame(maxWidth: .infinity, alignment: .leading)
+      EmptyState(
+        symbol: "text.bubble", title: "Nothing yet.",
+        hint: "Hold the button and say \u{201C}log this receipt\u{201D}. Your last replies show up here.")
+      .padding(.horizontal, Theme.Space.l)
       .overlay {
         RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
           .strokeBorder(Theme.Palette.outline, style: StrokeStyle(lineWidth: 1, dash: [5, 5]))
@@ -400,221 +407,5 @@ struct HomeView: View {
     text = ""
     typing = false
     Task { await model.send(command) }
-  }
-}
-
-/// Hold to talk, let go to send. It sits in the pinned bar, outside the scrolling content, so
-/// holding it never scrolls. While paused it becomes the way to resume.
-private struct TalkButton: View {
-  @EnvironmentObject private var model: AppModel
-  let state: SidekickState
-  @State private var held = false
-
-  private var title: String {
-    switch state {
-    case .listening: return "Let go to send"
-    case .thinking: return "Working"
-    case .paused: return "Resume listening"
-    default: return "Hold to talk"
-    }
-  }
-
-  private var fill: Color {
-    switch state {
-    case .listening: return Theme.Palette.surface
-    case .thinking: return Theme.Palette.raised
-    case .paused: return Theme.Palette.warn
-    default: return Theme.Palette.accent
-    }
-  }
-
-  private var ink: Color {
-    switch state {
-    case .listening: return Theme.Palette.accent
-    case .thinking: return Theme.Palette.text3
-    default: return Theme.Palette.accentInk
-    }
-  }
-
-  var body: some View {
-    Label(title, systemImage: state == .paused ? "play.fill" : "mic.fill")
-      .font(.system(.body, weight: .bold))
-      .foregroundStyle(ink)
-      .frame(maxWidth: .infinity, minHeight: 64)
-      .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
-      .overlay {
-        RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous)
-          .strokeBorder(state == .listening ? Theme.Palette.accent : .clear, lineWidth: 2)
-      }
-      .shadow(color: Theme.Palette.accent.opacity(state == .listening ? 0.35 : 0), radius: 28)
-      .contentShape(Rectangle())
-      .gesture(
-        DragGesture(minimumDistance: 0)
-          .onChanged { _ in
-            guard !held else { return }
-            held = true
-            if state != .paused { model.talkPressed() }
-          }
-          .onEnded { _ in
-            held = false
-            if state == .paused { model.setPaused(false) } else { model.talkReleased() }
-          }
-      )
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(title)
-      .accessibilityAddTraits(.isButton)
-      .accessibilityHint("Hold to talk, let go to send. Or double tap to start, double tap again to send.")
-      .accessibilityAction {
-        if state == .paused {
-          model.setPaused(false)
-        } else if state == .listening {
-          model.talkReleased()
-        } else {
-          model.talkPressed()
-        }
-      }
-      .accessibilityIdentifier("talk_button")
-  }
-}
-
-/// A small tag: what kind of command it was.
-struct ModeTag: View {
-  let mode: String
-
-  nonisolated static func symbol(for mode: String) -> String {
-    switch mode {
-    case "receipt": return "receipt"
-    case "find": return "mappin.and.ellipse"
-    case "inventory": return "shippingbox"
-    case "compare": return "tag"
-    case "plant": return "leaf"
-    case "pet": return "pawprint"
-    case "games": return "gamecontroller"
-    case "brain": return "brain"
-    case "glance": return "rectangle.inset.filled"
-    case "note": return "note.text"
-    case "forget": return "trash"
-    case "translate": return "character.bubble"
-    case "live": return "dot.radiowaves.left.and.right"
-    case "spend": return "dollarsign.circle"
-    default: return "questionmark.bubble"
-    }
-  }
-
-  var body: some View {
-    Label(mode.prefix(1).uppercased() + mode.dropFirst(), systemImage: Self.symbol(for: mode))
-      .font(.caption.weight(.semibold))
-      .foregroundStyle(Theme.Palette.text2)
-      .padding(.horizontal, 7)
-      .padding(.vertical, 3)
-      .background(Theme.Palette.raised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-  }
-}
-
-/// One command and its reply. The newest is shown in full; earlier ones in a compact form.
-/// The spoken reply and the words you said stay separate pieces of text, each readable on
-/// its own.
-struct ReplyCard: View {
-  @EnvironmentObject private var model: AppModel
-  let item: HistoryItem
-  let compact: Bool
-
-  var body: some View {
-    GlassCard(tint: item.state == .failed ? Theme.Palette.bad : nil, padding: compact ? 12 : 14) {
-      VStack(alignment: .leading, spacing: compact ? 6 : 10) {
-        HStack(spacing: 6) {
-          if let mode = item.mode, !mode.isEmpty { ModeTag(mode: mode) }
-          if item.saved == true {
-            Label("Saved", systemImage: "checkmark")
-              .font(.caption.weight(.semibold))
-              .foregroundStyle(Theme.Palette.ok)
-          }
-          switch item.state {
-          case .working: Spinner().controlSize(.small)
-          case .queued:
-            Label("Waiting", systemImage: "clock").font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.warn)
-          case .failed:
-            Label("Failed", systemImage: "exclamationmark.triangle")
-              .font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.bad)
-          case .unsent:
-            Label("Not sent", systemImage: "arrow.up.circle")
-              .font(.caption.weight(.semibold)).foregroundStyle(Theme.Palette.warn)
-          case .done: EmptyView()
-          }
-          Spacer()
-          Text(item.date, style: .time).font(.footnote).foregroundStyle(Theme.Palette.text3)
-        }
-        HStack(alignment: .top, spacing: 12) {
-          if !compact, let photo = item.photo {
-            PhotoPreview(data: photo, width: 60, height: 76)
-              .accessibilityLabel("Photo for this command")
-              .accessibilityIdentifier("reply_photo")
-          } else if !compact, let saved = item.photoID {
-            // "Where are my keys?": the photo of where they were seen.
-            CaptureThumb(id: saved, side: 76)
-              .accessibilityIdentifier("reply_found_photo")
-          }
-          VStack(alignment: .leading, spacing: 4) {
-            if !item.speech.isEmpty {
-              Text(item.speech)
-                .font(compact ? .subheadline : .headline)
-                .foregroundStyle(Theme.Palette.text)
-                .lineLimit(compact ? 2 : nil)
-                .accessibilityIdentifier("reply_speech")
-            } else if item.state == .working {
-              Text("Working on it\u{2026}").font(.subheadline).foregroundStyle(Theme.Palette.text3)
-            }
-            if !compact, let body = ReplyText.body(speech: item.speech, display: item.display) {
-              // Web addresses in the reply can be tapped. Nothing opens without a tap.
-              Text(Linkified.text(body)).font(.subheadline).foregroundStyle(Theme.Palette.text2)
-                .tint(Theme.Palette.accent)
-                .accessibilityIdentifier("reply_display")
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-              Text("You said").foregroundStyle(Theme.Palette.text3)
-              Text(item.transcript.isEmpty ? "(photo only)" : item.transcript).foregroundStyle(Theme.Palette.text2)
-            }
-            .font(.footnote)
-          }
-        }
-        if item.state == .done {
-          HStack(spacing: 12) {
-            if let cost = item.cost {
-              Label(String(format: "$%.4f", cost), systemImage: "sparkle").font(Theme.Font.mono)
-            }
-            if let seconds = item.seconds {
-              Label(String(format: "%.1f s", seconds), systemImage: "clock").monospacedDigit()
-            }
-            if let route = item.route {
-              Text(route).accessibilityIdentifier("reply_route")
-            }
-            if !compact, item.mode != "glance", item.glanceDeck != nil {
-              Spacer()
-              Button {
-                model.showOnGlance(item)
-              } label: {
-                Label("Show on Glance", systemImage: "rectangle.inset.filled").frame(minHeight: 36)
-              }
-              .buttonStyle(.borderless)
-              .accessibilityIdentifier("reply_show_glance")
-            }
-          }
-          .font(.footnote)
-          .foregroundStyle(Theme.Palette.text3)
-        }
-        if item.state == .unsent {
-          // It needed a live answer and the PC wasn't reachable. Nothing is sent without this tap.
-          Button {
-            model.sendUnsent(item.id)
-          } label: {
-            Label("Send", systemImage: "arrow.up.circle.fill").frame(minHeight: 44)
-          }
-          .buttonStyle(.borderless)
-          .disabled(model.busy)
-          .accessibilityIdentifier("reply_send")
-          .accessibilityHint("Sends this command to your PC now")
-        }
-      }
-    }
   }
 }

@@ -111,11 +111,16 @@ enum AudioRoute {
     }
   }
 
+  /// The microphone in use, in plain words (only Meta's glasses are called glasses).
   static var text: String {
-    let route = AVAudioSession.sharedInstance().currentRoute
-    let input = route.inputs.first?.portName ?? "no microphone"
-    let hfp = route.inputs.contains { $0.portType == .bluetoothHFP }
-    return hfp ? "\(input) (glasses, hands-free)" : "\(input) (not the glasses)"
+    let input = AVAudioSession.sharedInstance().currentRoute.inputs.first
+    return DisplayNames.microphone(name: input?.portName, handsFree: input?.portType == .bluetoothHFP)
+  }
+
+  /// The same for the log: the port's own kind, not a guess from its name.
+  static var raw: String {
+    let input = AVAudioSession.sharedInstance().currentRoute.inputs.first
+    return input.map { "\($0.portName) [\($0.portType.rawValue)]" } ?? "none"
   }
 }
 

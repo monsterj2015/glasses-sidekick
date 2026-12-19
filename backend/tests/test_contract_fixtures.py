@@ -486,10 +486,28 @@ def test_the_reminders_list_with_a_promise_and_a_reminder_of_my_own(deps):
         buffer="[10:00:00] Speaker 1: I told Priya I'd send her the lab report.",
     )
     assert promises.open_promises(deps.conn)
+    # And one the nightly review found: a short title, with its reason in `why`.
+    from sidekick.brain_job import BrainFindings, Finding, store_findings
+
+    store_findings(
+        deps.conn,
+        BrainFindings(
+            items=[
+                Finding(
+                    kind="follow_up",
+                    text="Save a spot for your passport",
+                    why="You mentioned the top drawer.",
+                    due=None,
+                    capture_ids=[],
+                )
+            ]
+        ),
+    )
     body = api.get("/v1/brain/reminders", headers=AUTH).json()
-    assert [r["promise"] for r in body["open"]] == [False, True]
+    assert [r["promise"] for r in body["open"]] == [False, True, False]
     assert body["open"][1]["who"] == "Priya"
     assert body["open"][1]["story"].startswith("You said that ")
+    assert body["open"][2]["why"] == "You mentioned the top drawer."
     check("brain_reminders.json", body)
 
 

@@ -267,6 +267,7 @@ final class GlassesCheck: ObservableObject {
       // Steps that need a switch ask once the switch is settled; Hey Meta asks once it listens.
       if !Self.asksItself.contains(steps[index].id) { await model.checkSay(steps[index].ask) }
       let began = Date()
+      heard = nil
       var (result, detail) = await perform(steps[index].id, model)
       if Task.isCancelled {
         // Stopped during the step: it did not fail, it was not finished.
@@ -304,8 +305,13 @@ final class GlassesCheck: ObservableObject {
     await model.checkSay(step.ask)
   }
 
+  /// The input a step received, by its id: the screen says "Double tap received", the log
+  /// keeps "touch_double".
+  private var heard: String?
+
   private func report(_ step: CheckStep) {
-    let data = ["result": step.result.rawValue, "run": run, "seconds": CheckSummary.seconds(step.seconds)]
+    var data = ["result": step.result.rawValue, "run": run, "seconds": CheckSummary.seconds(step.seconds)]
+    if let heard { data["input"] = heard }
     RemoteLogger.shared.log(CheckSummary.level(of: step, mock: onMock), "glasses_check", step.id, step.detail, data)
   }
 
@@ -357,7 +363,7 @@ final class GlassesCheck: ObservableObject {
     case "photo":
       do {
         let data = try await glasses.capturePhoto()
-        return (.pass, "\(data.count / 1024) KB photo by \(glasses.lastPhotoPath)")
+        return (.pass, "\(data.count / 1024) KB, \(DisplayNames.photoPath(glasses.lastPhotoPath).lowercased())")
       } catch {
         return (.fail, error.localizedDescription)
       }
@@ -385,13 +391,15 @@ final class GlassesCheck: ObservableObject {
       await model.armControls()
       await askFor(id, model)
       let input = await model.checkWaitForInput(inputSeconds) { $0.hasPrefix("capture") }
-      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No capture press in \(Int(inputSeconds)) s")
+      heard = input
+      return input.map { (.pass, "\(DisplayNames.input($0)) received") } ?? (.fail, "No capture press in \(Int(inputSeconds)) s")
 
     case "touchpad":
       guard await ensure(.inputs, model) else { return (.skipped, "Glasses buttons left off") }
       await askFor(id, model)
       let input = await model.checkWaitForInput(inputSeconds) { $0 == "touch_double" || $0.hasPrefix("swipe") }
-      return input.map { (.pass, "Got \($0)") } ?? (.fail, "No double tap or swipe in \(Int(inputSeconds)) s")
+      heard = input
+      return input.map { (.pass, "\(DisplayNames.input($0)) received") } ?? (.fail, "No double tap or swipe in \(Int(inputSeconds)) s")
 
     case "motion":
       guard await ensure(.head, model) else { return (.skipped, "Head gestures left off") }

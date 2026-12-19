@@ -350,6 +350,8 @@ def _reminder(
         "story": story.story(conn, row, now) if stories and conn is not None else None,
         "id": row["id"],
         "text": row["text"],
+        # Why it matters, for the line under the short title; None when there is no reason.
+        "why": row["why"],
         "due": due,
         "due_words": day_words(due, now.date()) if due else None,
         "days_left": left,

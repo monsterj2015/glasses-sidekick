@@ -288,6 +288,8 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
         ("reminders", "sources_json", "TEXT"),
         # The other person in a promise (the commitment catcher), as the wearer said the name.
         ("reminders", "who", "TEXT"),
+        # The reason under a reminder's short title (Round B.3 Part C).
+        ("reminders", "why", "TEXT"),
         # A "next time" trigger: 'place', 'object' or 'person', what it waits for as it was
         # said ("Costco"), and when it fired.
         ("reminders", "trigger_kind", "TEXT"),

@@ -26,6 +26,7 @@ struct PhoneTestView: View {
     }
     .background(Theme.Palette.void.ignoresSafeArea())
     .navigationTitle("Phone test")
+    .themedNavigationBar()
     .task {
       guard let client = model.client else { return await test.load { throw URLError(.cannotConnectToHost) } }
       await test.load { try await client.phoneTest() }

@@ -19,6 +19,19 @@ struct QuickChip: Codable, Equatable, Identifiable {
 
   static let key = "quickChips"
 
+  /// Each chip's icon, so every chip in the row looks alike (Round B.3 Part C): the built-in
+  /// ones by their words, a chip of your own by whether it takes a photo.
+  var symbol: String {
+    switch say.lowercased().trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)) {
+    case "what is this": return "questionmark.circle"
+    case "log this receipt": return "receipt"
+    case "save that": return "square.and.arrow.down"
+    case "translate this": return "character.bubble"
+    case "price check": return "tag"
+    default: return photo ? "camera" : "text.bubble"
+    }
+  }
+
   static func load(from store: UserDefaults = .standard) -> [QuickChip] {
     guard let data = store.data(forKey: key),
       let saved = try? JSONDecoder().decode([QuickChip].self, from: data)
@@ -47,21 +60,16 @@ struct ChipsRow: View {
 
   var body: some View {
     ScrollView(.horizontal, showsIndicators: false) {
-      HStack(spacing: 8) {
+      HStack(spacing: Theme.Space.s) {
         if model.flags.cameraOn {
           // Starts and stops "camera on". Shown only while that switch is on in Controls.
+          // A running camera is worth noticing, not an error: amber, not red.
           Button {
             model.toggleCamera()
           } label: {
-            Label(model.cameraOn ? "Camera off" : "Camera on", systemImage: model.cameraOn ? "video.slash" : "video")
-              .font(.subheadline.weight(.medium))
-              .foregroundStyle(model.cameraOn ? Theme.Palette.bad : Theme.Palette.accent)
-              .padding(.horizontal, 14)
-              .frame(minHeight: 36)
-              .background(Theme.Palette.surface, in: Capsule())
-              .overlay {
-                Capsule().strokeBorder(model.cameraOn ? Theme.Palette.bad.opacity(0.6) : Theme.Palette.hairline)
-              }
+            Chip(
+              title: model.cameraOn ? "Camera off" : "Camera on", symbol: model.cameraOn ? "video.slash" : "video",
+              tint: model.cameraOn ? Theme.Palette.warn : Theme.Palette.accent)
           }
           .buttonStyle(.plain)
           .accessibilityIdentifier("chip_camera")
@@ -70,13 +78,7 @@ struct ChipsRow: View {
           Button {
             Task { await model.send(chip.say, photo: chip.photo) }
           } label: {
-            Text(chip.title)
-              .font(.subheadline.weight(.medium))
-              .foregroundStyle(Theme.Palette.text)
-              .padding(.horizontal, 14)
-              .frame(minHeight: 36)
-              .background(Theme.Palette.surface, in: Capsule())
-              .overlay { Capsule().strokeBorder(Theme.Palette.hairline) }
+            Chip(title: chip.title, symbol: chip.symbol, tint: Theme.Palette.accent)
           }
           .buttonStyle(.plain)
           .disabled(model.busy)
@@ -117,12 +119,16 @@ struct ChipsEditor: View {
       } footer: {
         Text("A chip sends its words as if you had said them. Swipe a chip left to delete it; use Edit to reorder. A chip with no name or no words is dropped.")
       }
+      .listRowBackground(Theme.Palette.surface)
       Section {
         Button("Reset to the five standard chips") { model.chips = QuickChip.defaults }
           .accessibilityIdentifier("chip_reset")
       }
+      .listRowBackground(Theme.Palette.surface)
     }
+    .themedList()
     .navigationTitle("Quick modes")
+    .themedNavigationBar()
     .toolbar { EditButton() }
     .onDisappear { model.chips = QuickChip.cleaned(model.chips) }
   }

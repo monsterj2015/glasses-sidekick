@@ -48,9 +48,12 @@ def test_defaults_are_what_was_asked_for():
     assert answering["touch_double"] == "stop"
     # A nod means nothing while idle, so nodding along in conversation does nothing.
     assert b["nod"]["idle"]["on"] is False
-    # The only warning on a fresh mapping is the honest one about swipes.
-    notes = controls.conflicts(controls.defaults())
-    assert len(notes) == 1 and notes[0].startswith("Swipes are on.")
+    # A fresh mapping has nothing to warn about. Swipes being untested is said on the swipes
+    # themselves, not repeated as a warning (Round B.3 Part C).
+    assert controls.conflicts(controls.defaults()) == []
+    assert all(
+        i["note"] == controls.SWIPE_NOTE for i in controls.INPUTS if i["id"].startswith("swipe_")
+    )
 
 
 def test_nothing_is_bound_to_what_the_glasses_keep_or_forbid():
@@ -164,7 +167,8 @@ def test_conflicts_are_explained():
     notes = " ".join(controls.conflicts(controls.clean(doc)))
     assert "“Four fingers” would start a new command" in notes
     assert "That works while “camera on” is running" in notes
-    assert "may never reach Sidekick" in notes
+    # Untested swipes are said on the swipes themselves, not here (Round B.3 Part C).
+    assert "may never reach Sidekick" not in notes
     assert "Nodding in conversation" in notes
     quiet = controls.defaults()
     for swipe in ("swipe_up", "swipe_down", "swipe_left", "swipe_right"):
@@ -351,3 +355,17 @@ def test_a_sign_that_starts_a_command_is_no_longer_called_useless():
     notes = " ".join(controls.conflicts(controls.clean(doc)))
     assert "camera on" in notes
     assert "only looked for while the camera is already on for a photo" not in notes
+
+
+def test_every_action_has_a_short_name_that_fits_a_picker():
+    """Round B.3 Part C, item 7: the pickers' "Stop talking" and "Sidekick's voice louder"
+    wrapped to two lines. Each action has a short name for the picker's label."""
+    for action in controls.actions():
+        assert action["short"] and len(action["short"]) <= 14, action
+    shorts = {a["id"]: a["short"] for a in controls.actions()}
+    assert (shorts["stop"], shorts["volume_up"], shorts["volume_down"], shorts["none"]) == (
+        "Stop",
+        "Louder",
+        "Quieter",
+        "Nothing",
+    )

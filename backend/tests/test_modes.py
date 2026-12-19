@@ -560,7 +560,7 @@ def test_save_that_keeps_a_two_minute_buffer_whole(deps, fake):
     row = phone_views.timeline(deps.conn)["days"][0]["items"][0]
     assert row["kind"] == "Note" and row["saved"] is True
     # The Brain title is the first words, never a time stamp or a speaker label.
-    assert row["headline"].startswith("segment 0 about the garden plan")
+    assert row["headline"].startswith("Segment 0 about the garden plan")
     assert "[" not in row["headline"] and "Speaker" not in row["headline"]
     # The Brain row shows the whole transcript, a line per segment.
     assert heard in row["display"]
@@ -575,6 +575,7 @@ def test_save_that_tidies_the_buffer():
     assert note_title("[9:01:02] (sound: door)\n[9:01:04] Speaker 1: Pick up milk") == (
         "Pick up milk"
     )
+    assert note_title("") == "Note"
     # Too long: the oldest lines go, so the newest words are always kept.
     long = "\n".join(f"[10:00:{i % 60:02d}] line {i} " + "x" * 80 for i in range(100))
     kept = clean_buffer(long, limit=1000)
@@ -660,3 +661,29 @@ def test_stored_reply_data_is_json(deps):
     r = say(deps, "show me a timer for two minutes")
     row = deps.conn.execute("SELECT data_json FROM captures WHERE id = ?", (r.data["capture_id"],))
     assert json.loads(row.fetchone()[0])["cards"][0]["seconds"] == 120
+
+
+def test_a_notes_title_says_what_the_note_is_about():
+    """Round B.3 Part C, item 10: the Dec 18 phone test's note was called by its first words
+    heard ("And once online comes out like it's done for"). The title is the sentence that
+    says the most, without filler, at most seven words."""
+    from sidekick.modes.note import note_title
+
+    heard = (
+        "[12:03:41] Speaker 1: And once online comes out like it's done for.\n"
+        "[12:03:47] Speaker 1: Um, the gate code for the storage unit is 4412.\n"
+        "[12:03:52] Speaker 2: Okay."
+    )
+    assert note_title(heard) == "The gate code for the storage unit…"
+    assert note_title("[9:00:00] Speaker 1: so um basically call Priya about the lab report") == (
+        "Call Priya about the lab report"
+    )
+    assert note_title("[9:00:00] Speaker 1: um. uh.") == "Note"
+
+
+def test_a_notes_title_keeps_a_mixed_case_first_word():
+    from sidekick.modes.note import note_title
+
+    assert note_title("[9:00:00] Speaker 1: iPhone backup finished at noon") == (
+        "iPhone backup finished at noon"
+    )

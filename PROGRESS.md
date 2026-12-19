@@ -2,7 +2,7 @@
 
 ## Current state (2026-12-19)
 
-- **Round B.3 is under way** (approved by Collan on Dec 19): Part A is done (green in run 50473084734); Part B (the workflow round) is done (green in run 50501701600, main promoted to it); Part C (design polish) follows, then the phone test in `PHONE_TEST.md`. Round C (model policy, Visual Coach) must be done by Dec 24 night; real glasses arrive Dec 25.
+- **Round B.3 is under way** (approved by Collan on Dec 19): Part A is done (green in run 50473084734); Part B (the workflow round) is done (green in run 50501701600, main promoted to it); Part C (design polish) is under way: step 0 (the screenshot tour, and the mock clip waiting for its encoder) is pushed; items 1-12 are built and go in one push; then motion and the phone test in `PHONE_TEST.md` (steps 8-13 walk each tab). Round C (model policy, Visual Coach) must be done by Dec 24 night; real glasses arrive Dec 25.
 - **Round B part 2 phone test, build 72, Dec 19:** story reminders, the commitment catcher, the deep tier (with and without a photo) and the offline lines in the PC's voice passed. Its four findings were Round B.3 Part A.
 - **The build to sideload** is the iOS run of the commit `main` points to (main has no runs of its own now). From Part B on, `main` only moves to a `work` commit whose CI is green (`scripts/promote.py`), and each phone-tested build is tagged `tested-<run id>`, its .ipa kept in `builds/known-good/` (`scripts/tested.py`).
 - **Background memory:** Vision's image classifier holds about 47 MB once it has run, and nothing lets it go; it runs only while a "next time I see …" reminder waits (Collan's decision of Dec 19). Vision cannot release it, and Collan accepted that on Dec 19 (option b): the target is under 60 MB in the background when no such reminder has waited since the app was launched, checked in the Round B.3 phone test.
@@ -140,6 +140,7 @@ Cost line (Round B.3, Parts A and B): real-model spend by my checks $0.00 (no ev
 | B, part 2 (quiet moments, spaced review, what left my phone) | 2,278 | 30 | 108 |
 | B.3, Part A | 2,281 | 30 | 108 |
 | B.3, Part B | 2,282 | 30 | 108 |
+| B.3, Part C (items 1-12) | 2,283 | 29 | 108 |
 
 `Task.sleep` is down by three: the hold's 50-ms poll, the talk button's 50-ms poll and the background's half-second poll now wait for the event. `try?` is down by three with them. Counted with `grep -c` over `ios/Sidekick`.
 

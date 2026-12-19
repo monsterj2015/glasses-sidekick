@@ -19,17 +19,16 @@ struct SoundAndVoiceSettings: View {
   static let tip =
     "For a more natural phone voice, download one: iPhone Settings > Accessibility > Spoken Content > Voices > English, then pick a voice marked Enhanced or Premium."
 
+  /// "Automatic: Lee", and each voice by its plain name (DisplayNames).
   private var automaticTitle: String {
-    if let best = LocalVoice.automatic(voices, preferred: LocalVoice.preferredLanguage()) {
-      return "Automatic (\(best.name), \(best.qualityLabel))"
-    }
-    return "Automatic (best installed)"
+    DisplayNames.automaticVoice(LocalVoice.automatic(voices, preferred: LocalVoice.preferredLanguage()))
   }
 
   var body: some View {
     Group {
       Section {
-        Picker("Sounds", selection: $soundSet) {
+        // The section is "Sounds"; the row says which set (no label said twice).
+        Picker("Sound set", selection: $soundSet) {
           ForEach(SoundSet.allCases) { set in
             Text(set.title).tag(set)
           }
@@ -49,12 +48,14 @@ struct SoundAndVoiceSettings: View {
           "\(soundSet.detail) Sounds are short and kept quieter than speech, so they sit gently in the glasses' open-ear speakers."
         )
       }
+      .listRowBackground(Theme.Palette.surface)
 
       Section {
-        Picker("Phone voice", selection: $localVoice) {
+        Picker("Voice", selection: $localVoice) {
           Text(automaticTitle).tag("")
+          let titles = DisplayNames.voiceTitles(voices)
           ForEach(voices) { voice in
-            Text(voice.title).tag(voice.id)
+            Text(titles[voice.id] ?? voice.name).tag(voice.id)
           }
         }
         .accessibilityIdentifier("local_voice")
@@ -78,6 +79,7 @@ struct SoundAndVoiceSettings: View {
           "Sidekick speaks with your PC's voice when it can reach the PC. When it can't, this iPhone voice is used."
         )
       }
+      .listRowBackground(Theme.Palette.surface)
     }
     .onAppear(perform: load)
   }

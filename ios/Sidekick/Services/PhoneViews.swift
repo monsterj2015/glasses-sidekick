@@ -87,7 +87,10 @@ struct BrainTimeline: Decodable, Equatable {
 struct BrainReminders: Codable, Equatable {
   struct Reminder: Codable, Equatable, Identifiable {
     var id: Int
+    /// A short title ("Return the Best Buy headphones").
     var text: String
+    /// Why it matters, for the line under the title. Older PCs and reminders of my own have none.
+    var why: String?
     var due: String?
     var due_words: String?
     var days_left: Int?
@@ -120,6 +123,7 @@ struct BrainReminders: Codable, Equatable {
   var headsUp: [Reminder] { open.filter(\.found) }
 
   enum Group: String, CaseIterable {
+    case overdue = "Overdue"
     case soon = "Due soon"
     case later = "Later"
     case undated = "No date"
@@ -127,8 +131,36 @@ struct BrainReminders: Codable, Equatable {
 
   static func group(_ reminder: Reminder) -> Group {
     guard let left = reminder.days_left else { return .undated }
+    if left < 0 { return .overdue }
     return left <= 7 ? .soon : .later
   }
+
+  /// The line under a reminder's title: "Overdue · Dec 16" (amber) for a date that has passed,
+  /// "Due Friday" otherwise (amber within three days). Nil with no date or once done.
+  static func dueLine(_ reminder: Reminder) -> (text: String, warn: Bool)? {
+    guard !reminder.done, let left = reminder.days_left else { return nil }
+    if left < 0 {
+      let day = reminder.due.flatMap(Self.shortDay) ?? reminder.due_words ?? ""
+      return (day.isEmpty ? "Overdue" : "Overdue \u{00B7} \(day)", true)
+    }
+    guard let words = reminder.due_words else { return nil }
+    return ("Due \(words)", left <= 3)
+  }
+
+  /// "2026-12-16" -> "Dec 16", in the phone's language.
+  static func shortDay(_ iso: String) -> String? {
+    guard let date = isoDay.date(from: String(iso.prefix(10))) else { return nil }
+    return date.formatted(.dateTime.month(.abbreviated).day())
+  }
+
+  /// One parser for every row. A formatter is costly to make; reading with one is safe.
+  private static let isoDay: DateFormatter = {
+    let parser = DateFormatter()
+    parser.calendar = Calendar(identifier: .gregorian)
+    parser.locale = Locale(identifier: "en_US_POSIX")
+    parser.dateFormat = "yyyy-MM-dd"
+    return parser
+  }()
 
   func open(in group: Group) -> [Reminder] { open.filter { Self.group($0) == group } }
 }

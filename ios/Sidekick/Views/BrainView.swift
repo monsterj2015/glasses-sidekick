@@ -137,7 +137,7 @@ struct BrainView: View {
           return forgotten
         }
       }
-      .sensoryFeedback(.selection, trigger: showing)
+      .sensoryFeedback(Haptics.picked, trigger: showing)
       .onChange(of: showing) { _, _ in justDone = nil }
       // "Undo" is offered for a few seconds, then goes.
       .task(id: justDone?.id) {
@@ -286,11 +286,7 @@ struct BrainView: View {
     } label: {
       GlassCard(padding: 12) {
         HStack(alignment: .center, spacing: 12) {
-          Image(systemName: ModeTag.symbol(for: item.mode))
-            .font(.system(size: 14, weight: .medium))
-            .foregroundStyle(saved ? Theme.Palette.accent : Theme.Palette.text3)
-            .frame(width: 32, height: 32)
-            .background(Theme.Palette.raised, in: Circle())
+          KindTile(kind: ItemKind(mode: item.mode), symbol: ModeTag.symbol(for: item.mode), quiet: !saved)
           VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
               Text(item.headline)
@@ -358,22 +354,15 @@ struct BrainView: View {
   }
 
   private var emptyState: some View {
-    VStack(spacing: 10) {
-      Image(systemName: "brain")
-        .font(.system(size: 26))
-        .foregroundStyle(Theme.Palette.text2)
-        .frame(width: 64, height: 64)
-        .background(Theme.Palette.raised, in: Circle())
-      Text(everything ? "Nothing yet." : "Nothing saved yet.").font(.headline).foregroundStyle(Theme.Palette.text)
-      Text("Receipts, notes, spots and reminders you save on purpose show up here.")
-        .font(.subheadline).foregroundStyle(Theme.Palette.text2).multilineTextAlignment(.center)
+    EmptyState(
+      symbol: "brain", title: everything ? "Nothing yet." : "Nothing saved yet.",
+      hint: "Receipts, notes, spots and reminders you save on purpose show up here."
+    ) {
       Button("Log a receipt") { model.startCommand("log this receipt") }
         .font(.subheadline.weight(.semibold))
         .frame(minHeight: 44)
         .accessibilityIdentifier("brain_log_receipt")
     }
-    .frame(maxWidth: .infinity)
-    .padding(.vertical, 32)
   }
 
   // MARK: Reminders
@@ -392,12 +381,15 @@ struct BrainView: View {
     .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
     if let reminders = store.reminders {
       if reminders.open.isEmpty {
-        Text("No open reminders.").foregroundStyle(Theme.Palette.text2).frame(maxWidth: .infinity, minHeight: 80)
+        EmptyState(
+          symbol: "checklist", title: "No open reminders.",
+          hint: "Say \u{201C}Sidekick, remind me to \u{2026}\u{201D}, and the nightly review adds what it finds.")
+          .accessibilityIdentifier("reminders_empty")
       }
       ForEach(BrainReminders.Group.allCases, id: \.self) { group in
         let rows = reminders.open(in: group)
         if !rows.isEmpty {
-          SectionLabel(group.rawValue)
+          SectionLabel(group.rawValue, tint: group == .overdue ? Theme.Palette.warn : Theme.Palette.text3)
           GlassCard(padding: 12) {
             VStack(spacing: 0) { ForEach(rows) { reminder in reminderRow(reminder) } }
           }
@@ -542,6 +534,7 @@ struct BrainDetail: View {
       }
       .background(Theme.Palette.void.ignoresSafeArea())
       .navigationTitle(item.kind ?? item.mode.capitalized)
+      .themedNavigationBar()
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }

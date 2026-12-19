@@ -6,8 +6,16 @@ struct GlassesCheckCard: View {
   /// Mock glasses: the step that waits for an input shows buttons that make it.
   var mock = false
   var onMock: (String) -> Void = { _ in }
+  /// A check where every step passed folds to its one-line summary; this opens it.
+  @State private var showSteps = false
+
+  /// Finished, and every step passed: nothing to read but the summary.
+  nonisolated static func allPassed(_ steps: [CheckStep], finished: Bool) -> Bool {
+    finished && !steps.isEmpty && steps.allSatisfy { $0.result == .pass }
+  }
 
   var body: some View {
+    let folded = Self.allPassed(check.steps, finished: !check.running && !check.summary.isEmpty) && !showSteps
     GlassCard {
       VStack(alignment: .leading, spacing: 8) {
         HStack {
@@ -59,7 +67,7 @@ struct GlassesCheckCard: View {
           .padding(10)
           .background(Theme.Palette.raised, in: RoundedRectangle(cornerRadius: Theme.Radius.s, style: .continuous))
         }
-        if check.running || !check.summary.isEmpty {
+        if check.running || (!check.summary.isEmpty && !folded) {
           ForEach(check.steps) { step in
             row(step)
             if mock, check.offer == nil, step.result == .running {
@@ -79,10 +87,15 @@ struct GlassesCheckCard: View {
           }
         }
         if !check.summary.isEmpty {
+          // The glasses' facts are on the Glasses card below, said once (Round B.3 Part C);
+          // the check still sends them to the PC's log.
           Text(check.summary).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Palette.text)
             .accessibilityIdentifier("glasses_check_summary")
-          ForEach(check.facts, id: \.0) { fact in
-            StatRow(label: Self.factName(fact.0), value: fact.1)
+          if Self.allPassed(check.steps, finished: !check.running) {
+            Button(showSteps ? "Hide the steps" : "Show the steps") { showSteps.toggle() }
+              .buttonStyle(.borderless)
+              .frame(minHeight: 44)
+              .accessibilityIdentifier("glasses_check_steps")
           }
         }
       }
@@ -122,22 +135,6 @@ struct GlassesCheckCard: View {
     case .pass: return Theme.Palette.ok
     case .fail: return Theme.Palette.bad
     default: return Theme.Palette.text3
-    }
-  }
-
-  nonisolated static func factName(_ key: String) -> String {
-    switch key {
-    case "device": return "Glasses"
-    case "compatibility": return "Compatibility"
-    case "sdk": return "DAT SDK in this build"
-    case "min_app": return "Meta AI app needed"
-    case "min_firmware": return "Glasses firmware needed"
-    case "photo_path": return "Last photo by"
-    case "firmware": return "Glasses firmware"
-    case "glasses_app": return "DAT app on the glasses"
-    case "battery": return "Glasses battery"
-    case "thermal": return "Glasses temperature"
-    default: return key
     }
   }
 }
@@ -180,7 +177,7 @@ struct ListeningCard: View {
             ? "Nothing held"
             : "\(model.heardWords) words, \(ListeningRules.duration(model.heardSeconds)), in memory only",
           id: "listening_buffer")
-        StatRow(label: "Recogniser", value: model.listeningEngine)
+        StatRow(label: "Recogniser", value: DisplayNames.recogniser(model.listeningEngine))
         StatRow(label: "Speech model", value: model.listeningModel)
         StatRow(label: "Wake word answer", value: Self.wakeLine(model.latency), id: "wake_answer")
         Text("Audio is never kept. Only the words stay, for two minutes, until \u{201C}Sidekick, save that\u{201D}.")
@@ -197,56 +194,6 @@ struct ListeningCard: View {
   }
 }
 
-/// Status: the last ten commands, split into the phone's part and the PC's part.
-struct LatencyCard: View {
-  let records: [LatencyRecord]
-
-  var body: some View {
-    GlassCard {
-      VStack(alignment: .leading, spacing: 6) {
-        Text("Speed, last \(records.count) commands").font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
-        if records.isEmpty {
-          Text("Give a command and its timings show here.").font(.footnote).foregroundStyle(Theme.Palette.text3)
-        } else {
-          Grid(alignment: .trailing, horizontalSpacing: 10, verticalSpacing: 6) {
-            GridRow {
-              Text("How").gridColumnAlignment(.leading)
-              Text("Photo")
-              Text("Upload")
-              Text("PC")
-              Text("Sound")
-              Text("Total")
-            }
-            .font(.caption).foregroundStyle(Theme.Palette.text3)
-            ForEach(records) { record in
-              GridRow {
-                Text(record.kind).gridColumnAlignment(.leading).lineLimit(1)
-                Text(LatencyRecord.seconds(record.capture))
-                Text(LatencyRecord.seconds(record.upload))
-                Text(LatencyRecord.seconds(record.server))
-                Text(LatencyRecord.seconds(record.firstAudio))
-                Text(LatencyRecord.seconds(record.total)).fontWeight(.semibold)
-              }
-              .font(.caption.monospacedDigit())
-              .foregroundStyle(Theme.Palette.text)
-              if let line = record.pcLine {
-                GridRow {
-                  Text(line).font(.caption2.monospacedDigit()).foregroundStyle(Theme.Palette.text3)
-                    .gridCellColumns(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-              }
-            }
-          }
-          .accessibilityIdentifier("latency_table")
-          Text("Photo, upload and sound are the phone's share; PC is the backend's own time: picking the mode, the model's first sentence, and the voice.")
-            .font(.footnote).foregroundStyle(Theme.Palette.text3)
-        }
-      }
-    }
-  }
-}
-
 /// Status: what DAT says about the glasses, and the versions they need for this build.
 struct GlassesFactsCard: View {
   @ObservedObject var glasses: GlassesCamera
@@ -254,24 +201,26 @@ struct GlassesFactsCard: View {
   var body: some View {
     GlassCard {
       VStack(alignment: .leading, spacing: 0) {
+        // Every fact about the glasses is here once; the glasses check doesn't repeat them.
         Text("Glasses").font(Theme.Font.label).foregroundStyle(Theme.Palette.text3)
         let info = glasses.deviceInfo
         if !info.name.isEmpty || !info.model.isEmpty {
-          StatRow(label: "Model", value: [info.name, info.model].filter { !$0.isEmpty }.joined(separator: ", "))
+          StatRow(label: "Model", value: DisplayNames.glasses(name: info.name, model: info.model))
         }
         StatRow(label: "Compatibility", value: info.compatibility)
         if let battery = info.battery {
           StatRow(label: "Battery", value: "\(battery)%\(info.charging ? ", charging" : "")")
         }
         StatRow(label: "Temperature", value: info.thermal)
-        StatRow(label: "Last glasses photo", value: glasses.lastPhotoPath)
-          .accessibilityLabel("Last glasses photo: \(glasses.lastPhotoPath)")
+        StatRow(label: "Last photo", value: DisplayNames.photoPath(glasses.lastPhotoPath))
+          .accessibilityLabel("Last photo: \(DisplayNames.photoPath(glasses.lastPhotoPath))")
           .accessibilityIdentifier("last_photo_path")
         if let reason = glasses.streamStopReason {
           StatRow(label: "Camera stopped", value: reason)
         }
-        StatRow(label: "Needs Meta AI app", value: "\(DATVersions.metaAIApp) or newer")
-        StatRow(label: "Needs glasses firmware", value: "\(DATVersions.rayBanFirmware) or newer")
+        StatRow(label: "Meta AI app needed", value: "\(DATVersions.metaAIApp) or newer")
+        StatRow(label: "Firmware needed", value: "\(DATVersions.rayBanFirmware) or newer")
+        StatRow(label: "DAT SDK in this build", value: DATVersions.sdk)
         if info.firmwareUpdateRequired {
           Button("Update the glasses") { Task { _ = await glasses.openFirmwareUpdate() } }
             .frame(minHeight: 44)

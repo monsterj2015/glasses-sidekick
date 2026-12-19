@@ -299,8 +299,11 @@ final class SidekickUITests: XCTestCase {
       return
     }
     XCTAssertEqual(row.label, "One finger up")
+    // One finger up does nothing yet, so its choices are hidden until its switch is on.
+    let choices = app.descendants(matching: .any)["action_finger_1_answering"]
+    XCTAssertFalse(choices.exists, "An input that is off should hide its choices")
+    app.switches["on_finger_1"].tap()
     // An input's choices are in the list row under it, which can still be below the screen.
-    let choices = anyElement(containing: "Answering a question")
     if !choices.waitForExistence(timeout: 5) { app.swipeUp() }
     XCTAssertTrue(choices.waitForExistence(timeout: 10), "Each input should show its choices")
   }

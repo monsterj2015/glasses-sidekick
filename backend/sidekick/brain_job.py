@@ -43,8 +43,10 @@ One entry per day at most.
 Rules:
 - Use only what is in the digest. Never invent a date, an amount or a commitment.
 - One entry per distinct thing. Skip anything listed under "Already on the list".
-- text: one short sentence the glasses can say aloud, starting with the action or the fact, for \
-example "Return the headphones to Best Buy by Friday." No preamble.
+- text: a short title the glasses can say aloud, at most seven words, starting with the action \
+or the fact, for example "Return the Best Buy headphones". No preamble, no reason.
+- why: the reason or the detail, in one short sentence, for example "The 30-day return window \
+ends Friday." Empty if the title already says everything.
 - due: the date it matters by as YYYY-MM-DD, or null if there is none.
 - capture_ids: the IDs, shown in square brackets in the digest, that the entry is based on.
 - For rule_checkin use nothing but the wearer's own Plan and Result. Do not bring in market \
@@ -73,6 +75,9 @@ class Finding(BaseModel):
         "other",
     ]
     text: str
+    # The reason, shown under the short title (Round B.3 Part C). Reviews stored before it
+    # have none.
+    why: str = ""
     due: str | None
     capture_ids: list[str]
 
@@ -148,12 +153,13 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
         have.add(k)
         sources = [c for c in item.capture_ids if c in known_ids]
         conn.execute(
-            "INSERT INTO reminders (capture_id, source, kind, text, due, created_at,"
-            " sources_json) VALUES (?, 'brain', ?, ?, ?, ?, ?)",
+            "INSERT INTO reminders (capture_id, source, kind, text, why, due, created_at,"
+            " sources_json) VALUES (?, 'brain', ?, ?, ?, ?, ?, ?)",
             (
                 sources[0] if sources else None,
                 item.kind,
                 item.text.strip(),
+                item.why.strip() or None,
                 clean_due(item.due),
                 now_iso(),
                 json.dumps(sources),

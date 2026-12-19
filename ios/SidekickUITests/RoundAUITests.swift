@@ -112,6 +112,7 @@ final class RoundAUITests: XCTestCase {
     }
     XCTAssertTrue(summary.label.contains("5 passed"), "Summary was: \(summary.label). On screen: \(onScreen())")
     XCTAssertTrue(summary.label.contains("5 skipped"), "Summary was: \(summary.label)")
+    showCheckSteps()
     XCTAssertTrue(element("check_photo").label.contains("Passed"), element("check_photo").label)
     XCTAssertTrue(element("check_stream").label.contains("frames"), element("check_stream").label)
   }
@@ -159,6 +160,7 @@ final class RoundAUITests: XCTestCase {
       return
     }
     XCTAssertTrue(summary.label.contains("passed"), "Summary was: \(summary.label)")
+    showCheckSteps()
     XCTAssertTrue(element("check_capture_button").label.contains("Passed"), element("check_capture_button").label)
     XCTAssertTrue(element("check_touchpad").label.contains("Passed"), element("check_touchpad").label)
     XCTAssertTrue(element("check_hey_meta").label.contains("Passed"), element("check_hey_meta").label)
@@ -204,6 +206,11 @@ final class RoundAUITests: XCTestCase {
     var lastFrame: CGRect?
     var moved = false
     while Date() < deadline {
+      // A check where every step passed folds its steps away the moment it ends.
+      if !row.exists, element("glasses_check_summary").exists {
+        showCheckSteps()
+        _ = row.waitForExistence(timeout: 5)
+      }
       if row.exists {
         let label = row.label
         if label.contains("Passed") { return true }
@@ -245,6 +252,12 @@ final class RoundAUITests: XCTestCase {
     let label = row.exists ? row.label : "not on screen"
     XCTAssertTrue(label.contains("Passed"), "\(step) should pass. It was: \(label). On screen: \(onScreen())")
     return label.contains("Passed")
+  }
+
+  /// A check where every step passed folds to its summary (Round B.3 Part C): opens it.
+  private func showCheckSteps() {
+    let show = element("glasses_check_steps")
+    if show.exists, show.label.hasPrefix("Show") { show.tap() }
   }
 
   /// Moves the content on screen by `dy` points (positive: down, so what is above comes into

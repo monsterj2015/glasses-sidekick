@@ -88,7 +88,7 @@ final class GlassesUITests: XCTestCase {
     app.descendants(matching: .any).matching(identifier: "glasses_warning").firstMatch
   }
 
-  /// The Status row that says which path the last glasses photo took ("high-quality" or "stream").
+  /// The Status row that says which path the last glasses photo took ("Photo mode" or "From video").
   private func lastPhotoPath() -> String? {
     app.openTab("Status")
     let row = app.descendants(matching: .any).matching(identifier: "last_photo_path").firstMatch
@@ -116,7 +116,7 @@ final class GlassesUITests: XCTestCase {
     send()
     allowLocalNetworkIfAsked()
     assertReceiptSaved(timeout: 150)
-    XCTAssertEqual(lastPhotoPath().map { $0.contains("stream") }, true, "The photo should say it came from the stream")
+    XCTAssertEqual(lastPhotoPath().map { $0.contains("From video") }, true, "The photo should say it came from the video")
   }
 
   /// hqPhoto on and a working capture: the receipt comes from Camera.photo.
@@ -128,7 +128,7 @@ final class GlassesUITests: XCTestCase {
     allowLocalNetworkIfAsked()
     assertReceiptSaved(timeout: 150)
     XCTAssertEqual(
-      lastPhotoPath().map { $0.contains("high-quality") }, true, "The photo should come from Camera.photo")
+      lastPhotoPath().map { $0.contains("Photo mode") }, true, "The photo should come from Camera.photo")
   }
 
   /// A low glasses battery shows a warning on the main screen, without any command.

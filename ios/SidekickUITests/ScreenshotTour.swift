@@ -24,6 +24,9 @@ final class ScreenshotTour: XCTestCase {
   /// Swipes up since the current screen was at its top, so going back up takes as many swipes
   /// down and never one more: one more at the top pulls Brain and Status to refresh.
   private var depth = 0
+  /// The large-text tests also audit each screen's first page for missing VoiceOver labels
+  /// and clipped text.
+  private var auditing = false
 
   /// The tour's own seeded backend. 8799 has nothing on it: the PC is "offline" there.
   private static let backend = "http://127.0.0.1:8788"
@@ -252,6 +255,7 @@ final class ScreenshotTour: XCTestCase {
   private func launchOnGlasses(large: Bool = false) async -> Bool {
     if large {
       pageScale = 3
+      auditing = true
       await launch(env: ["SIDEKICK_BOLD": "1"], arguments: Self.largest)
     } else {
       await launch()
@@ -326,7 +330,26 @@ final class ScreenshotTour: XCTestCase {
       }
       last = png
       keep(page == 1 ? name : "\(name) \(page)", screen)
+      if page == 1 { audit(name) }
       if page < most { swipeUp() }
+    }
+  }
+
+  /// Apple's accessibility audit for what this round promises: every control has a label a
+  /// VoiceOver user can act on, and no text is cut off at the largest size. Each issue goes to
+  /// the log as an "AUDIT" line, for the next round to fix; it doesn't fail the tour, because
+  /// a picture missing is worse than a picture with a known flaw.
+  private func audit(_ screen: String) {
+    guard auditing else { return }
+    do {
+      try app.performAccessibilityAudit(for: [.sufficientElementDescription, .textClipped]) { issue in
+        let label = issue.element?.label ?? ""
+        let id = issue.element?.identifier ?? ""
+        print("AUDIT \(screen) | \(issue.compactDescription) | \(label) | \(id)")
+        return true
+      }
+    } catch {
+      print("AUDIT \(screen) | the audit couldn't run: \(error)")
     }
   }
 

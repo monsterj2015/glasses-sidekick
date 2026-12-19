@@ -20,9 +20,14 @@ struct ReminderRow: View {
             .foregroundStyle(reminder.done ? Theme.Palette.text3 : Theme.Palette.text)
             .strikethrough(reminder.done)
             .multilineTextAlignment(.leading)
-          if let due = reminder.due_words, !reminder.done {
-            let soon = (reminder.days_left ?? 99) <= 3
-            Text("Due \(due)").font(.footnote).foregroundStyle(soon ? Theme.Palette.warn : Theme.Palette.text3)
+          if let why = reminder.why, !why.isEmpty, !reminder.done {
+            Text(why).font(.footnote).foregroundStyle(Theme.Palette.text2)
+              .multilineTextAlignment(.leading)
+              .accessibilityIdentifier("reminder_why")
+          }
+          if let due = BrainReminders.dueLine(reminder) {
+            Text(due.text).font(.footnote).foregroundStyle(due.warn ? Theme.Palette.warn : Theme.Palette.text3)
+              .accessibilityIdentifier("reminder_due")
           }
           if let promise = reminder.promiseLabel {
             Text(promise).font(.footnote).foregroundStyle(Theme.Palette.text3)
@@ -45,7 +50,9 @@ struct ReminderRow: View {
     }
     .buttonStyle(.plain)
     .disabled(disabled)
-    .accessibilityLabel("\(reminder.text)\(reminder.due_words.map { ", due \($0)" } ?? "")")
+    .accessibilityLabel(
+      [reminder.text, reminder.why, BrainReminders.dueLine(reminder)?.text].compactMap { $0 }.filter { !$0.isEmpty }
+        .joined(separator: ", "))
     .accessibilityValue(reminder.done ? "done" : "open")
     .accessibilityHint(reminder.done ? "Double tap to put it back" : "Double tap to mark it done")
   }

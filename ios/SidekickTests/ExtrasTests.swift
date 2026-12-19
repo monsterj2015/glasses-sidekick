@@ -519,15 +519,18 @@ final class ExtrasTests: XCTestCase {
   }
 
   func testHapticsFollowTheState() {
-    XCTAssertEqual(HomeView.feedback(from: .idle, to: .listening), .impact(weight: .medium))
-    XCTAssertEqual(HomeView.feedback(from: .listening, to: .thinking), .impact(weight: .light))
-    XCTAssertEqual(HomeView.feedback(from: .thinking, to: .speaking), .success)
-    XCTAssertEqual(HomeView.feedback(from: .thinking, to: .offline), .warning)
-    XCTAssertEqual(HomeView.feedback(from: .thinking, to: .error), .error)
+    // One vocabulary (Round B.3 Part C): a light tap for heard, once per command; success is
+    // for saved (from the reply), not for any reply; warning for the PC offline.
+    XCTAssertEqual(Haptics.forState(from: .idle, to: .listening), .impact(weight: .light))
+    XCTAssertNil(Haptics.forState(from: .listening, to: .thinking))
+    XCTAssertEqual(Haptics.forState(from: .idle, to: .thinking), .impact(weight: .light))
+    XCTAssertNil(Haptics.forState(from: .thinking, to: .speaking))
+    XCTAssertEqual(Haptics.forState(from: .thinking, to: .offline), .warning)
+    XCTAssertEqual(Haptics.forState(from: .thinking, to: .error), .error)
     // Pausing and resuming are the privacy control: the heaviest tap, both ways.
-    XCTAssertEqual(HomeView.feedback(from: .idle, to: .paused), .impact(weight: .heavy))
-    XCTAssertEqual(HomeView.feedback(from: .paused, to: .idle), .impact(weight: .heavy))
-    XCTAssertNil(HomeView.feedback(from: .speaking, to: .idle))
+    XCTAssertEqual(Haptics.forState(from: .idle, to: .paused), .impact(weight: .heavy))
+    XCTAssertEqual(Haptics.forState(from: .paused, to: .idle), .impact(weight: .heavy))
+    XCTAssertNil(Haptics.forState(from: .speaking, to: .idle))
   }
 
   func testStatusUsesPlainWordsAndNeverTheSDKsOwnNames() {

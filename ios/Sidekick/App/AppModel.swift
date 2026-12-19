@@ -1034,7 +1034,7 @@ final class AppModel: ObservableObject {
         do {
           let answer = try await DirectMode.ask(command.transcript, jpeg: jpeg)
           var reply = LocalReply(speech: answer.text, display: answer.text)
-          reply.route = String(format: "Direct to Claude, $%.4f, not saved", answer.cost)
+          reply.route = "Direct to Claude, \(DisplayNames.money(answer.cost)), not saved"
           self?.directSpent = DirectMode.spentToday()
           return reply
         } catch {
@@ -1925,7 +1925,7 @@ final class AppModel: ObservableObject {
               MicWant.failureLevel(appActive: appActive), "listen", "start_failed", why,
               [
                 "retry_in": "\(Int(micRetry.next.timeIntervalSince(now)))", "active": "\(appActive)",
-                "route": AudioRoute.text,
+                "route": AudioRoute.raw,
               ])
           }
           listenWhy = why
