@@ -93,6 +93,7 @@ final class MapPlaceFinder: PlaceFinder {
     let request = MKLocalSearch.Request()
     request.naturalLanguageQuery = name
     request.region = MKCoordinateRegion(center: centre, latitudinalMeters: Self.reach, longitudinalMeters: Self.reach)
+    Outbound.shared.note(.maps)
     do {
       let response = try await MKLocalSearch(request: request).start()
       let from = CLLocation(latitude: near.lat, longitude: near.lon)

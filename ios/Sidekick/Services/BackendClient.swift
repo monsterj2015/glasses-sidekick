@@ -104,6 +104,7 @@ struct BackendStatus: Codable, Equatable {
     var stories: Bool?
     var triggers: Bool?
     var mcp: Bool?
+    var review: Bool?
   }
   var features: Features?
 }
@@ -215,7 +216,9 @@ struct BackendClient {
     return req
   }
 
-  private func send(_ req: URLRequest) async throws -> Data {
+  /// `left` is called once the PC has answered at all, whatever it answered: the request's
+  /// content has left the phone then, and not before (the "What left my phone" card).
+  private func send(_ req: URLRequest, left: (() -> Void)? = nil) async throws -> Data {
     let data: Data
     let response: URLResponse
     do {
@@ -223,6 +226,7 @@ struct BackendClient {
     } catch {
       throw BackendError.unreachable(error.localizedDescription)
     }
+    left?()
     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
     switch code {
     case 200..<300: return data
@@ -252,9 +256,19 @@ struct BackendClient {
     return req
   }
 
+  /// The "What left my phone" card: a command reached the PC. Sizes only.
+  private func noteLeft(_ command: PendingCommand, jpeg: Data?) {
+    let words = command.transcript.utf8.count + (command.buffer?.utf8.count ?? 0) + (command.barcode?.utf8.count ?? 0)
+    Outbound.shared.note(.words, bytes: words)
+    if let jpeg { Outbound.shared.note(.photo, bytes: jpeg.count) }
+    if command.lat != nil { Outbound.shared.note(.location) }
+  }
+
   /// POST /v1/command. The id makes a retry safe: the backend never runs one id twice.
   func sendCommand(_ command: PendingCommand, jpeg: Data?, voice: String? = nil) async throws -> CommandReply {
-    let data = try await send(commandRequest("v1/command", command, jpeg: jpeg, voice: voice))
+    let data = try await send(commandRequest("v1/command", command, jpeg: jpeg, voice: voice)) {
+      noteLeft(command, jpeg: jpeg)
+    }
     return try JSONDecoder().decode(CommandReply.self, from: data)
   }
 
@@ -269,6 +283,7 @@ struct BackendClient {
     } catch {
       throw BackendError.unreachable(error.localizedDescription)
     }
+    if code != 0 { noteLeft(command, jpeg: jpeg) }
     switch code {
     case 200..<300: return try JSONDecoder().decode(CommandReply.self, from: data)
     case 401: throw BackendError.badToken
@@ -294,6 +309,7 @@ struct BackendClient {
     } catch {
       throw BackendError.unreachable(error.localizedDescription)
     }
+    noteLeft(command, jpeg: jpeg)
     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(code) else {
       var detail = Data()
@@ -370,7 +386,7 @@ struct BackendClient {
     body.append("\r\n".data(using: .utf8)!)
     body.append(closing)
     req.httpBody = body
-    _ = try await send(req)
+    _ = try await send(req) { Outbound.shared.note(.frame, bytes: jpeg.count + labels.utf8.count) }
   }
 
   func voices() async throws -> VoiceList {
@@ -388,7 +404,7 @@ struct BackendClient {
     var req = request("v1/speak", method: "POST", timeout: 30)
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try JSONEncoder().encode(Body(text: text, voice: voice))
-    let data = try await send(req)
+    let data = try await send(req) { Outbound.shared.note(.speech, bytes: text.utf8.count) }
     let answer = try JSONDecoder().decode(Answer.self, from: data)
     guard let wav = answer.audio.wav else { throw BackendError.server(0) }
     return wav
@@ -398,7 +414,7 @@ struct BackendClient {
     var req = request("v1/logs", method: "POST", timeout: 15)
     req.setValue("application/json", forHTTPHeaderField: "Content-Type")
     req.httpBody = try JSONEncoder().encode(["entries": entries])
-    _ = try await send(req)
+    _ = try await send(req) { Outbound.shared.note(.logs, times: entries.count) }
   }
 
   /// GET /v1/phone-copy: spots, open reminders and the shopping list, to keep for offline use.
@@ -426,7 +442,10 @@ struct BackendClient {
   func timeline(search: String = "", everything: Bool = false) async throws -> BrainTimeline {
     var query = search.isEmpty ? [] : [URLQueryItem(name: "q", value: search)]
     if everything { query.append(URLQueryItem(name: "all", value: "true")) }
-    return try await get("v1/brain/timeline", query: query, as: BrainTimeline.self)
+    let found = try await get("v1/brain/timeline", query: query, as: BrainTimeline.self)
+    // Words typed into the Brain tab's search are words that left the phone too.
+    if !search.isEmpty { Outbound.shared.note(.words, bytes: search.utf8.count) }
+    return found
   }
 
   func reminders() async throws -> BrainReminders {
@@ -462,7 +481,20 @@ struct BackendClient {
 
   /// Tells the PC a trigger fired. The request has no body: the PC learns which, not where.
   func triggerFired(_ id: Int) async throws {
-    _ = try await send(request("v1/triggers/\(id)/fired", method: "POST", timeout: 10))
+    _ = try await send(request("v1/triggers/\(id)/fired", method: "POST", timeout: 10)) {
+      Outbound.shared.note(.trigger)
+    }
+  }
+
+  /// Brain 2.0: the quiz that is due, if one is. 404 while the PC's switch is off.
+  func reviewDue() async throws -> ReviewDue {
+    try await get("v1/review/due", as: ReviewDue.self)
+  }
+
+  /// The quiz was said aloud: the PC moves it to its next interval.
+  func reviewAsked(_ id: Int) async throws -> ReviewAsked {
+    let data = try await send(request("v1/review/\(id)/asked", method: "POST", timeout: 10))
+    return try JSONDecoder().decode(ReviewAsked.self, from: data)
   }
 
   /// "Forget this": deletes one capture on the PC, with its photo and everything read from it.

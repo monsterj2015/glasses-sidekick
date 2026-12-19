@@ -227,6 +227,7 @@ enum PhoneWeather {
     // Nothing that identifies the phone or its owner is sent.
     request.setValue("sidekick-app", forHTTPHeaderField: "User-Agent")
     let (data, _) = try await URLSession.shared.data(for: request)
+    Outbound.shared.note(.weather)
     return try JSONDecoder().decode(type, from: data)
   }
 

@@ -571,6 +571,8 @@ final class Listener {
   /// The analyzer's clock restarts with each session; this keeps the listener's clock going.
   private var offset: Double = 0
   private var heardAt = Date()
+  /// When words were last heard, whoever said them: speech activity, for quiet moments.
+  var lastHeard: Date { heardAt }
   /// Resolved each time the words change, for the hold's wait after the talk button.
   private let wordsChanged = Pending<Bool>()
   /// When the recogniser in use started: a new one is cold for a while (HoldCatchUp).

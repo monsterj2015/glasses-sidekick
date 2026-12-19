@@ -14,14 +14,25 @@ struct BrainFlags: Equatable {
   /// things are looked for in photos it takes anyway (needs the PC's SIDEKICK_TRIGGERS too).
   var triggers = false
 
-  static let names = ["offlineBrain", "morningBrief", "triggers"]
+  /// A nudge that is not urgent waits until no one has spoken for a while.
+  var quietMoments = false
+  /// Things marked "keep" come back as short spoken quizzes (needs the PC's SIDEKICK_REVIEW).
+  var review = false
 
-  private var values: [Bool] { [offlineBrain, morningBrief, triggers] }
+  /// Counts what leaves the phone, for the "What left my phone" card on the Status tab.
+  var whatLeft = false
+
+  static let names = ["offlineBrain", "morningBrief", "triggers", "quietMoments", "review", "whatLeft"]
+
+  private var values: [Bool] { [offlineBrain, morningBrief, triggers, quietMoments, review, whatLeft] }
 
   private init(on: (String) -> Bool) {
     offlineBrain = on("offlineBrain")
     morningBrief = on("morningBrief")
     triggers = on("triggers")
+    quietMoments = on("quietMoments")
+    review = on("review")
+    whatLeft = on("whatLeft")
   }
 
   init() {}

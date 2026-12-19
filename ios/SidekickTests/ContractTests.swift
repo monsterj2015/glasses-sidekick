@@ -68,6 +68,8 @@ final class ContractTests: XCTestCase {
     "brief_morning.json": [],
     "brain_reminders.json": [],
     "triggers.json": [],
+    "review_due.json": [],
+    "review_asked.json": [],
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
   ]
@@ -392,6 +394,29 @@ final class ContractTests: XCTestCase {
       "You said that today at 10:00 AM, to Priya: \u{201C}I told Priya I'd send her the lab report\u{201D}.")
     XCTAssertNil(list.open[0].trigger, "an ordinary reminder waits for nothing")
     XCTAssertTrue(list.headsUp.isEmpty, "a promise is not something the nightly review found")
+  }
+
+  /// Brain 2.0, spaced review: the quiz that is due, and the PC's answer to "it was asked".
+  func testTheQuizThatIsDueAndItsNextDate() throws {
+    let json = try example("review_due.json")
+    let due = try JSONDecoder().decode(ReviewDue.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(due)), wire: try Self.tree(json),
+      unread: Self.unread["review_due.json"] ?? [], in: "review_due.json")
+    XCTAssertEqual(due.waiting, 1)
+    XCTAssertEqual(due.quiz?.question, "What's the wifi password at the cabin?")
+    XCTAssertEqual(due.quiz?.answer, "trout42")
+    XCTAssertEqual(due.quiz?.saved, "on Tuesday")
+    let lines = try XCTUnwrap(due.quiz.map(SpacedReview.lines))
+    XCTAssertEqual(lines.question, "Quick review. What's the wifi password at the cabin?")
+
+    let askedJSON = try example("review_asked.json")
+    let asked = try JSONDecoder().decode(ReviewAsked.self, from: askedJSON)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(asked)), wire: try Self.tree(askedJSON),
+      unread: Self.unread["review_asked.json"] ?? [], in: "review_asked.json")
+    XCTAssertTrue(asked.ok)
+    XCTAssertEqual(asked.next, "in 3 days")
   }
 
   /// Brain 2.0, "next time" triggers: what the phone watches for, with the words to say.

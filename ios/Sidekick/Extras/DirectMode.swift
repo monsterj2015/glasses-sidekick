@@ -159,6 +159,7 @@ enum DirectMode {
     guard let key = Self.key, !key.isEmpty else { throw Failure.noKey }
     guard spentToday() < dailyCap else { throw Failure.overCap }
     let (data, response) = try await session.data(for: request(key: key, question: question, jpeg: jpeg))
+    Outbound.shared.note(.direct, bytes: question.utf8.count + (jpeg?.count ?? 0))
     let code = (response as? HTTPURLResponse)?.statusCode ?? 0
     guard (200..<300).contains(code) else { throw Failure.http(code) }
     guard let answer = parse(data) else { throw Failure.unreadable }

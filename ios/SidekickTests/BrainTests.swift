@@ -203,20 +203,37 @@ final class MorningBriefTests: XCTestCase {
     got = await brief.deliver(now: now) { throw BackendError.unreachable("no route") }
     XCTAssertNil(got)
     XCTAssertNil(brief.lastSaid)
-    // It came back: said, and the day is marked, so the next don asks nothing.
+    // It came back. Until it is said the day is not marked, and no second one is fetched.
     var asked = 0
     got = await brief.deliver(now: now) {
       asked += 1
       return self.reply("Good morning. Nothing is due.", lines: ["Nothing is due."])
     }
     XCTAssertEqual(got?.speech, "Good morning. Nothing is due.")
+    XCTAssertNil(brief.lastSaid, "It may be waiting for a quiet moment: not said yet")
+    got = await brief.deliver(now: now.addingTimeInterval(60)) {
+      asked += 1
+      return self.reply("a second one")
+    }
+    XCTAssertNil(got)
+    XCTAssertEqual(asked, 1, "One is already waiting to be said")
+    // Dropped unsaid: it is fetched again.
+    brief.letGo()
+    got = await brief.deliver(now: now) {
+      asked += 1
+      return self.reply("Good morning. Nothing is due.", lines: ["Nothing is due."])
+    }
+    XCTAssertNotNil(got)
+    XCTAssertEqual(asked, 2)
+    // Said: the day is marked, so the next don asks nothing.
+    brief.said(now: now)
     XCTAssertEqual(brief.lastSaid, now)
     got = await brief.deliver(now: now.addingTimeInterval(3600)) {
       asked += 1
       return self.reply("again")
     }
     XCTAssertNil(got)
-    XCTAssertEqual(asked, 1, "Once a day")
+    XCTAssertEqual(asked, 2, "Once a day")
   }
 
   func testTheCardsLinesAreShownAndTheSpeechWhenThereAreNone() {

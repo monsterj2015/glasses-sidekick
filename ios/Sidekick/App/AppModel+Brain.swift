@@ -12,9 +12,73 @@ extension AppModel {
   func glassesPutOnForBrief() async {
     guard brain.morningBrief, let client else { return }
     guard let reply = await morningBrief.deliver(fetch: { try await client.morningBrief() }) else { return }
-    showLocal(
-      LocalReply(speech: reply.speech, display: MorningBrief.display(reply), route: MorningBrief.route),
-      for: MorningBrief.route)
+    nudge("morning_brief", drop: { [weak self] in self?.morningBrief.letGo() }) { [weak self] in
+      guard let self else { return }
+      self.morningBrief.said()
+      self.showLocal(
+        LocalReply(speech: reply.speech, display: MorningBrief.display(reply), route: MorningBrief.route),
+        for: MorningBrief.route)
+    }
+  }
+
+  // MARK: - Quiet moments and spaced review
+
+  /// What is going on right now, for deciding whether a nudge may be said.
+  var quietNow: QuietMoment.Now {
+    QuietMoment.Now(
+      date: Date(), lastHeard: listener.running ? listener.lastHeard : nil,
+      busy: busy || talkHasMic || speaking || hearing || holding || history.contains { $0.state == .working })
+  }
+
+  /// Says something nobody asked for: at once when urgent or when quiet moments are off,
+  /// otherwise at the next quiet moment.
+  func nudge(_ name: String, urgent: Bool = false, drop: (() -> Void)? = nil, _ deliver: @escaping () -> Void) {
+    quiet.offer(name, urgent: urgent, on: brain.quietMoments, now: quietNow, drop: drop, deliver: deliver)
+  }
+
+  /// The PC answered: is a quiz due? Asked at most every ten minutes, one quiz at a time, and
+  /// not in silent mode (a quiz nobody heard must not count as asked) nor while the PC says
+  /// its switch is off.
+  func checkReview() async {
+    guard brain.review, !silent, backendStatus?.features?.review != false, let client else { return }
+    guard let quiz = await review.due(fetch: { try await client.reviewDue() }) else { return }
+    nudge("review", drop: { [weak self] in self?.review.letGo() }) { [weak self] in self?.sayQuiz(quiz) }
+  }
+
+  /// The question, six seconds to think, the answer; then the PC is told it was asked. A quiz
+  /// that could not be said (silent mode by now, or something else was being said) is let go
+  /// and stays due.
+  private func sayQuiz(_ quiz: ReviewDue.Quiz) {
+    guard !silent else {
+      review.letGo()
+      return
+    }
+    let lines = SpacedReview.lines(quiz)
+    let reply = LocalReply(
+      speech: "\(lines.question) \(lines.answer)", display: SpacedReview.display(quiz), route: SpacedReview.route)
+    let client = self.client
+    let voice = speaker.voice
+    // With the PC gone its voice is not waited for.
+    var withPC: (@Sendable (String) async -> Data?)?
+    if backendOK != false, let client {
+      // Ignored error: without the PC's clip the line is said in the phone voice.
+      withPC = { text in try? await client.speak(text, voice: voice) }
+    }
+    let fetch = withPC
+    Task {
+      let said = await speaker.sayWithPause(
+        lines.question, pause: SpacedReview.pause, then: lines.answer, fetch: fetch)
+      guard said else {
+        Log.info("brain", "review_not_said", "something else was being said", ["quiz": "\(quiz.id)"])
+        review.letGo()
+        return
+      }
+      showLocal(reply, for: SpacedReview.route, say: false)
+      await review.said(quiz.id) { id in
+        guard let client else { throw BackendError.unreachable("The backend isn't set up yet.") }
+        return try await client.reviewAsked(id)
+      }
+    }
   }
 
   // MARK: - "Next time" triggers

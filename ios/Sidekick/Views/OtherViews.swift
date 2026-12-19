@@ -151,6 +151,7 @@ struct StatusView: View {
             check: model.glassesCheck, mock: model.selectedSource == .mockGlasses,
             onMock: { model.checkMockInput($0) })
           ListeningCard()
+          if model.brain.whatLeft { WhatLeftCard() }
           LatencyCard(records: model.latency)
           GlassesFactsCard(glasses: glasses)
           if model.flags.pocketMode { pocketCard }

@@ -50,9 +50,13 @@ final class AppModel: ObservableObject {
       guard brain != oldValue else { return }
       brain.save()
       if brain.triggers != oldValue.triggers { triggersSwitched() }
+      if !brain.quietMoments { quiet.flush() }
+      Outbound.shared.turn(on: brain.whatLeft)
     }
   }
   let triggerWatcher = TriggerWatcher(finder: MapPlaceFinder(), regions: GeofenceWatch())
+  let quiet = QuietMoment()
+  let review = SpacedReview()
   /// What Settings says about Apple's model on this phone (set in AppModel+Brain).
   @Published var offlineBrainState = ""
   let offlineBrain = OfflineBrain.onThisPhone()
@@ -221,6 +225,8 @@ final class AppModel: ObservableObject {
   private var timer: Timer?
   private var draining = false
   private var talkStart: Task<Bool, Never>?
+  /// The talk button is down or its own recogniser is listening.
+  var talkHasMic: Bool { talkStart != nil || talk.isListening }
   /// Timings of the command being spoken, from the moment the talk button went down.
   private var pressTimer: CommandTimer?
   /// The camera stream being started early, while the command is still being spoken.
@@ -279,6 +285,7 @@ final class AppModel: ObservableObject {
     Log.info("app", "launch", "build \(Self.build)", ["source": selectedSource.rawValue])
     SigningInfo.logIdentity()
     startTriggers()
+    Outbound.shared.turn(on: brain.whatLeft)
 
     controls.onInput = { [weak self] input in self?.handle(input) }
     controls.onStateChange = { [weak self] in
@@ -465,6 +472,7 @@ final class AppModel: ObservableObject {
       await loadVoices()
       await syncPhoneCopy()
       await drainQueue()
+      await checkReview()
     }
     await armControls()
     await RemoteLogger.shared.flush()
@@ -907,7 +915,9 @@ final class AppModel: ObservableObject {
   // MARK: - Extras: answered by the phone
 
   /// Puts a reply the phone made by itself on screen and says it.
-  func showLocal(_ reply: LocalReply, for transcript: String, id known: String? = nil, photo: Data? = nil) {
+  func showLocal(
+    _ reply: LocalReply, for transcript: String, id known: String? = nil, photo: Data? = nil, say: Bool = true
+  ) {
     let id = known ?? UUID().uuidString
     if !history.contains(where: { $0.id == id }) {
       history.insert(HistoryItem(id: id, transcript: transcript, state: .working), at: 0)
@@ -923,6 +933,8 @@ final class AppModel: ObservableObject {
     Log.info("extras", "local_reply", reply.route, ["id": id])
     if silent {
       buzz(reply.ok ? 1 : 2)
+    } else if !say {
+      // The caller says it itself (a quiz: question, pause, answer).
     } else if reply.lang == nil, backendOK != false, let client {
       // The PC's voice when it answers within 0.8 s; otherwise kept clips in its voice, if the
       // reply has them; otherwise the chosen iOS voice.
@@ -1001,52 +1013,34 @@ final class AppModel: ObservableObject {
     return true
   }
 
-  /// The PC can't be reached. The phone's encrypted copy answers what it can; after that,
-  /// direct mode may answer a plain question. True if the command was answered.
+  /// The PC can't be reached: `OfflineAnswers` has the order of what may answer on the phone.
+  /// True if the command was answered.
   private func answeredOffline(_ command: PendingCommand, jpeg: Data?, problem: String?) async -> Bool {
-    // A live question is not worth queueing: by the time the PC is back the answer is old.
-    // Weather and the time are asked for by the phone itself; anything else says so plainly.
-    // A command that only mentions the weather ("remind me to bring an umbrella") is not a
-    // question, and waits in the queue like any other.
-    if let live = LiveRules.kind(command.transcript), isLiveQuestion(command.transcript) {
-      if let problem {
-        // The PC is there and answered with an error. The phone does not go to the weather
-        // service behind its back; it says what happened.
-        showLocal(LocalReply(speech: problem, display: problem, ok: false), for: command.transcript, id: command.id)
-      } else {
-        showLocal(await PhoneWeather.answerWithoutPC(live, command, near: cityLocation), for: command.transcript, id: command.id)
-      }
-      return true
-    }
-    if extras.phoneCopy, let copy = phoneCopyStore.load(),
-      let reply = PhoneCopyAnswers.answer(command.transcript, from: copy)
-    {
-      showLocal(reply, for: command.transcript, id: command.id)
-      return true
-    }
-    // The offline brain, then direct mode, take questions only. Anything a keyword rule gives
-    // to another mode (a receipt, a reminder) must be saved by the PC, so it waits in the queue.
-    if brain.offlineBrain, let rules = photoRules,
-      OfflineBrain.takes(command.transcript, mode: rules.mode(for: command.transcript), hasPhoto: jpeg != nil),
-      let reply = await offlineBrain.reply(to: command.transcript, id: command.id)
-    {
-      showLocal(reply, for: command.transcript, id: command.id)
-      return true
-    }
-    guard extras.directMode, DirectMode.key != nil, let rules = photoRules else { return false }
-    let mode = rules.mode(for: command.transcript)
-    guard mode == nil || mode == "ask" else { return false }
-    do {
-      let answer = try await DirectMode.ask(command.transcript, jpeg: jpeg)
-      var reply = LocalReply(speech: answer.text, display: answer.text)
-      reply.route = String(format: "Direct to Claude, $%.4f, not saved", answer.cost)
-      directSpent = DirectMode.spentToday()
-      showLocal(reply, for: command.transcript, id: command.id)
-      return true
-    } catch {
-      Log.error("extras", "direct_failed", error.localizedDescription, ["id": command.id])
-      return false
-    }
+    let rules = photoRules
+    let copy = extras.phoneCopy ? phoneCopyStore.load() : nil
+    let answers = OfflineAnswers(
+      on: .init(
+        phoneCopy: extras.phoneCopy, offlineBrain: brain.offlineBrain,
+        directMode: extras.directMode && DirectMode.key != nil),
+      mode: rules.map { rules in { (words: String) -> String? in rules.mode(for: words) } },
+      live: { [cityLocation] kind, command in await PhoneWeather.answerWithoutPC(kind, command, near: cityLocation) },
+      copy: { words in copy.flatMap { PhoneCopyAnswers.answer(words, from: $0) } },
+      brain: { [offlineBrain] command in await offlineBrain.reply(to: command.transcript, id: command.id) },
+      direct: { [weak self] command, jpeg in
+        do {
+          let answer = try await DirectMode.ask(command.transcript, jpeg: jpeg)
+          var reply = LocalReply(speech: answer.text, display: answer.text)
+          reply.route = String(format: "Direct to Claude, $%.4f, not saved", answer.cost)
+          self?.directSpent = DirectMode.spentToday()
+          return reply
+        } catch {
+          Log.error("extras", "direct_failed", error.localizedDescription, ["id": command.id])
+          return nil
+        }
+      })
+    guard let reply = await answers.reply(to: command, jpeg: jpeg, problem: problem) else { return false }
+    showLocal(reply, for: command.transcript, id: command.id)
+    return true
   }
 
   /// Fetches the copy of spots, reminders and the shopping list and stores it encrypted.
@@ -1891,6 +1885,7 @@ final class AppModel: ObservableObject {
   /// The microphone is on while listening is switched on (or pocket mode is), nothing is
   /// paused, and the app is on screen or pocket mode keeps it going. Safe to repeat.
   private func listenUpkeep() async {
+    quiet.tick(quietNow)
     func wanted() -> Bool {
       // The talk button's own recogniser has the microphone: wait until it lets go. A hold
       // through the listener (`holding`) is the listener's own and never stops it.

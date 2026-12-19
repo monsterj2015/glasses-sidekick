@@ -380,6 +380,8 @@ final class PhoneActionRunner {
     }
     guard let place else { return failed(why ?? "I couldn't get a location fix.") }
     let marks = try? await CLGeocoder().reverseGeocodeLocation(place)
+    // "Where am I" is the one place a position (not a city) goes to Apple: counted when it did.
+    if marks != nil { Outbound.shared.note(.geocode) }
     let spot = marks?.first
     let street = [spot?.subThoroughfare, spot?.thoroughfare].compactMap { $0 }.joined(separator: " ")
     let parts = [street.isEmpty ? spot?.name : street, spot?.locality, spot?.administrativeArea].compactMap { $0 }

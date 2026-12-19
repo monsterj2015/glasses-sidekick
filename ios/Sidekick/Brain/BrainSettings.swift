@@ -69,6 +69,32 @@ struct BrainSettingsView: View {
           "\u{201C}Next time I'm at Costco, remind me to buy batteries.\u{201D} The PC keeps the reminder; this phone finds the place nearby with Apple Maps and has iOS watch a circle around it, so it speaks up when you arrive, also with the phone in your pocket. That needs Location set to Always, which iOS asks for when this is switched on. The PC is told only that the reminder fired, never where you are. \u{201C}Next time I see a bicycle \u{2026}\u{201D} is checked against what Apple's on-device classifier names in photos Sidekick takes anyway (kinds of things, never people). \u{201C}Next time I'm with Jake \u{2026}\u{201D} waits until you say \u{201C}I'm with Jake\u{201D}; no face is ever recognised. The PC's switch is SIDEKICK_TRIGGERS=1."
         )
       }
+
+      Section {
+        Toggle("Wait for a quiet moment", isOn: $model.brain.quietMoments).accessibilityIdentifier("brain_quiet")
+      } footer: {
+        Text(
+          "Things Sidekick says without being asked (the morning brief, a review quiz) wait until nobody has spoken for 20 seconds, so they don't cut into a conversation; after 20 minutes they are said anyway. It goes by speech heard on this phone while listening is on; with the microphone off they are said at once. A \u{201C}next time\u{201D} reminder is urgent and never waits. Once the glasses' motion sensor works, a nudge will also wait for walking or standing still."
+        )
+      }
+
+      Section {
+        Toggle("Review quizzes", isOn: $model.brain.review).accessibilityIdentifier("brain_review")
+        LabeledContent("On the PC", value: onOff(model.backendStatus?.features?.review))
+          .accessibilityIdentifier("review_pc")
+      } footer: {
+        Text(
+          "After saving something (\u{201C}remember that the gate code is 4412\u{201D}), say \u{201C}keep this\u{201D}. The PC turns it into one question and brings it back as a short spoken quiz: the question, six seconds to think, the answer. First the next day, then after 3, 7, 16, 35 and 90 days; \u{201C}I missed that one\u{201D} starts it over, \u{201C}stop quizzing me on that\u{201D} drops it, \u{201C}review me\u{201D} asks the next one now. At most three a day, and none in silent mode. The PC's switch is SIDEKICK_REVIEW=1."
+        )
+      }
+
+      Section {
+        Toggle("What left my phone", isOn: $model.brain.whatLeft).accessibilityIdentifier("brain_what_left")
+      } footer: {
+        Text(
+          "Adds a card to the Status tab that counts what this phone sent and where: commands and photos to your PC, questions to Anthropic and requests to the weather service while the PC was off, place searches and \u{201C}where am I\u{201D} to Apple. Counts and sizes only, for today and the last seven days; switching it off clears them. Audio is not on the list because it never leaves the phone."
+        )
+      }
     }
     .navigationTitle("Brain 2.0")
     .onAppear { model.refreshOfflineBrainState() }

@@ -42,14 +42,27 @@ final class MorningBrief {
   }
 
   var lastSaid: Date? { store.object(forKey: Self.key) as? Date }
+  /// A brief was fetched and has not been said yet.
+  private(set) var inHand = false
 
-  /// The brief to say now, or nil: not due, the PC's switch is off, or the PC could not be
-  /// reached (tried again the next time the glasses go on; the day is marked only on success).
+  /// The brief has been said: that was today's.
+  func said(now: Date = Date()) {
+    inHand = false
+    store.set(now, forKey: Self.key)
+  }
+
+  /// The brief was dropped unsaid: the next time the glasses go on it is fetched again.
+  func letGo() { inHand = false }
+
+  /// The brief to say, or nil: not due, one is already waiting to be said, the PC's switch is
+  /// off, or the PC could not be reached (tried again the next time the glasses go on). The
+  /// day is marked by `said`, when it is spoken: a brief may wait for a quiet moment, and one
+  /// that was never said (the app was closed meanwhile) must come again.
   func deliver(now: Date = Date(), fetch: () async throws -> MorningBriefReply) async -> MorningBriefReply? {
-    guard rule.due(now: now, lastSaid: lastSaid) else { return nil }
+    guard !inHand, rule.due(now: now, lastSaid: lastSaid) else { return nil }
     do {
       let reply = try await fetch()
-      store.set(now, forKey: Self.key)
+      inHand = true
       // The log has the size of the brief, never its words.
       Log.info("brain", "morning_brief", "\(reply.speech.split(separator: " ").count) words")
       return reply

@@ -88,7 +88,7 @@ final class Speaker {
   static var pcVoiceWait: TimeInterval { TuningStore.current.pc_voice_wait_s }
   /// Counts `stop()` calls, so a local answer that was waiting for the PC is dropped when
   /// something else was said or stopped in the meantime.
-  private var stops = 0
+  private(set) var stops = 0
 
   /// A voice on this phone for another language: the exact region, else any region of it.
   static func voice(for lang: String) -> AVSpeechSynthesisVoice? {
