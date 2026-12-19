@@ -39,9 +39,9 @@ final class OfflineBrainCheck: ObservableObject {
   @Published private(set) var running = false
 
   /// Pure, so it is unit tested with a fake model.
-  static func outcome(of brain: OfflineBrain, questions: [String] = Self.questions) async -> Outcome {
+  static func outcome(of brain: OfflineBrain, questions: [String]? = nil) async -> Outcome {
     var outcome = Outcome()
-    for question in questions {
+    for question in questions ?? Self.questions {
       switch await brain.ask(question, id: "check") {
       case .answered: outcome.answered.append(question)
       case .deferred: outcome.deferred.append(question)
