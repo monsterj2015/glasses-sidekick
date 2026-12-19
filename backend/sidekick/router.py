@@ -136,9 +136,14 @@ def needs_photo(transcript: str, modes: dict[str, Mode] = MODES) -> bool:
     return re.search(table["visual"], transcript, re.IGNORECASE) is not None
 
 
+def offered(modes: dict[str, Mode]) -> dict[str, Mode]:
+    """The modes the router model may pick: not the ones only their own phrase reaches."""
+    return {name: mode for name, mode in modes.items() if mode.routable}
+
+
 def intent_schema(modes: dict[str, Mode]) -> type[BaseModel]:
     """A JSON schema whose only field must be one of the mode names."""
-    return create_model("Intent", mode=(Literal[tuple(modes)], ...))
+    return create_model("Intent", mode=(Literal[tuple(offered(modes))], ...))
 
 
 def router_prompt(modes: dict[str, Mode]) -> str:
@@ -149,7 +154,7 @@ def router_prompt(modes: dict[str, Mode]) -> str:
         "",
         "Modes:",
     ]
-    for mode in modes.values():
+    for mode in offered(modes).values():
         examples = "; ".join(f'"{e}"' for e in mode.examples)
         lines.append(f"- {mode.name}: for example {examples}")
     lines += ["", f'If nothing else clearly fits, pick "{DEFAULT_MODE}".']
@@ -178,7 +183,7 @@ def route(
     if shortcut and DEFAULT_MODE in modes and quick_ask(transcript, quick_max_words):
         return DEFAULT_MODE
     # With only one candidate there is nothing to decide, so don't pay for a call.
-    if not transcript or not allow_model or len(modes) < 2:
+    if not transcript or not allow_model or len(offered(modes)) < 2:
         return DEFAULT_MODE
     try:
         reply = claude.ask(

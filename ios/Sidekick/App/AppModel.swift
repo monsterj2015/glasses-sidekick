@@ -51,6 +51,7 @@ final class AppModel: ObservableObject {
   /// What Settings says about Apple's model on this phone (set in AppModel+Brain).
   @Published var offlineBrainState = ""
   let offlineBrain = OfflineBrain.onThisPhone()
+  let morningBrief: MorningBrief
   /// True while a reply is being spoken.
   @Published private(set) var speaking = false
   /// A call, message or map link waiting for a tap on the phone.
@@ -99,6 +100,8 @@ final class AppModel: ObservableObject {
   /// The wake word was heard and Sidekick is taking down the command.
   @Published private(set) var hearing = false
   private var appActive = true
+  /// The app has been on screen since launch (see MicWant).
+  private var everActive = false
   private let pocketStatus = PocketStatus()
   let invocations = PocketInvocations()
   private var pocketWatch: Task<Void, Never>?
@@ -251,6 +254,12 @@ final class AppModel: ObservableObject {
     flags = FeatureFlags.load(launch: options.flags)
     extras = ExtraFlags.load(launch: options.extras)
     brain = BrainFlags.load(launch: options.brain)
+    // UI tests run at any hour and each launch starts with no day marked (a rerun on the same
+    // simulator would otherwise find today already said); on the phone the brief keeps to the
+    // morning and remembers the day across launches.
+    morningBrief = MorningBrief(
+      rule: MorningBriefRule(anyHour: options.uiTesting),
+      store: options.uiTesting ? UserDefaults(suiteName: "brief-\(UUID().uuidString)") ?? .standard : .standard)
 
     let saved = UserDefaults.standard.string(forKey: "source").flatMap(SourceKind.init(rawValue:))
     selectedSource = options.source ?? saved ?? .mockGlasses
@@ -306,6 +315,7 @@ final class AppModel: ObservableObject {
       // DAT 1.2 known issue: Inputs stop after the glasses come off and go back on.
       // https://wearables.developer.meta.com/docs/develop/dat/knownissues
       self.controls.glassesPutBackOn()
+      Task { await self.glassesPutOnForBrief() }
       guard self.flags.wearBrief else { return }
       self.controls.report("donned")
     }
@@ -348,7 +358,8 @@ final class AppModel: ObservableObject {
     return "\(version) (\(number))"
   }
 
-  private var client: BackendClient? { config.map { BackendClient(config: $0) } }
+  // Internal, not private: the Brain 2.0 extension (AppModel+Brain.swift) asks the PC through it.
+  var client: BackendClient? { config.map { BackendClient(config: $0) } }
   /// For the tabs that read saved data from the PC (Brain, Glance, the Status chart).
   var backend: BackendClient? { client }
 
@@ -490,7 +501,10 @@ final class AppModel: ObservableObject {
     }
     BackgroundTime.end()
     appActive = true
+    everActive = true
     micAskedForTime = false
+    // On screen again: the microphone is tried now, not at the next step of its schedule.
+    micRetry.retryNow()
     Task { await listenUpkeep() }
     Task { await refresh() }
   }
@@ -886,7 +900,7 @@ final class AppModel: ObservableObject {
   // MARK: - Extras: answered by the phone
 
   /// Puts a reply the phone made by itself on screen and says it.
-  private func showLocal(_ reply: LocalReply, for transcript: String, id known: String? = nil, photo: Data? = nil) {
+  func showLocal(_ reply: LocalReply, for transcript: String, id known: String? = nil, photo: Data? = nil) {
     let id = known ?? UUID().uuidString
     if !history.contains(where: { $0.id == id }) {
       history.insert(HistoryItem(id: id, transcript: transcript, state: .working), at: 0)
@@ -1807,6 +1821,7 @@ final class AppModel: ObservableObject {
     // A launch in the background (an App Intent, a finished upload) must not start the
     // microphone: outside pocket mode it runs only while Sidekick is on screen.
     appActive = UIApplication.shared.applicationState == .active
+    everActive = appActive
     listeningOn = ListeningSettings.isOn(uiTesting: options.uiTesting)
     listener.onCommand = { [weak self] words, lastWord, woken in
       self?.heardCommand(words, lastWord: lastWord, woken: woken)
@@ -1866,10 +1881,13 @@ final class AppModel: ObservableObject {
   /// paused, and the app is on screen or pocket mode keeps it going. Safe to repeat.
   private func listenUpkeep() async {
     func wanted() -> Bool {
-      (listeningOn || pocketOn) && !micPaused && !options.uiTesting && (appActive || pocketOn)
-        // The talk button's own recogniser has the microphone: wait until it lets go. A hold
-        // through the listener (`holding`) is the listener's own and never stops it.
-        && (talkStart == nil || holding) && !talk.isListening
+      // The talk button's own recogniser has the microphone: wait until it lets go. A hold
+      // through the listener (`holding`) is the listener's own and never stops it.
+      MicWant(
+        listeningOn: listeningOn, pocketOn: pocketOn, micPaused: micPaused, uiTesting: options.uiTesting,
+        appActive: appActive, everActive: everActive,
+        talkHasMic: (talkStart != nil && !holding) || talk.isListening
+      ).yes
     }
     if wanted() {
       if listener.running, !listener.healthy { listener.recover() }
@@ -1889,7 +1907,15 @@ final class AppModel: ObservableObject {
           // One error per outage; the retries are counted, not logged one by one.
           let first = micRetry.failed(now: now)
           if first || why != listenWhy {
-            Log.error("listen", "start_failed", why, ["retry_in": "\(Int(micRetry.next.timeIntervalSince(now)))"])
+            // With the app's state and the route, so a failure at launch can be read: an app
+            // not on screen is refused the microphone by iOS, and a hands-free device that is
+            // switching over fails for a moment.
+            RemoteLogger.shared.log(
+              MicWant.failureLevel(appActive: appActive), "listen", "start_failed", why,
+              [
+                "retry_in": "\(Int(micRetry.next.timeIntervalSince(now)))", "active": "\(appActive)",
+                "route": AudioRoute.text,
+              ])
           }
           listenWhy = why
           // Locked in a pocket: ask iOS for time to retry, so it does not suspend the app at once.

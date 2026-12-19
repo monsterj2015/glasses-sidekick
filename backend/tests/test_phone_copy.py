@@ -48,4 +48,9 @@ def test_the_copy_has_no_transcripts_photos_or_receipts(deps, fake):
 
 def test_status_says_which_optional_features_are_on(deps):
     status = TestClient(create_app(deps)).get("/v1/status", headers=AUTH).json()
-    assert status["features"] == {"cost_routing": False, "translator": False}
+    assert status["features"] == {
+        "cost_routing": False,
+        "translator": False,
+        "morning_brief": False,
+        "deep": False,
+    }

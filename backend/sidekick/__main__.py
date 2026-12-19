@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from .config import Settings, load_settings
@@ -17,15 +18,16 @@ def _real_deps(settings: Settings, check_models: bool = False):
     from .claude_client import AnthropicBackend, price_for
     from .pipeline import build_deps
 
-    unpriced = [
-        m for m in (settings.fast_model, settings.smart_model) if not price_for(m, settings.prices)
-    ]
+    models = [settings.fast_model, settings.smart_model]
+    if settings.deep:
+        models.append(settings.deep_model)
+    unpriced = [m for m in models if not price_for(m, settings.prices)]
     if unpriced:
         # Without a price the budget guard cannot count the spending, so nothing is called.
         sys.exit(f"No price is configured for: {', '.join(unpriced)}. Add it in config.py.")
     backend = AnthropicBackend()
     if check_models:
-        missing = backend.check_models([settings.fast_model, settings.smart_model])
+        missing = backend.check_models(models)
         if missing:
             sys.exit(f"Claude does not list these configured models: {', '.join(missing)}")
     return build_deps(settings, backend)
@@ -238,9 +240,17 @@ def cmd_logs(args: argparse.Namespace) -> int:
 
 def _eval_text(what: str, deps) -> int:
     from . import budget
-    from .evals import run_brain_eval, run_router_eval
+    from .evals import run_brain_eval, run_deep_eval, run_router_eval
 
     before = budget.month_spend(deps.conn)
+    if what == "deep":
+        right, speech, heard, cost = run_deep_eval(deps.claude)
+        opened = bool(heard) and heard[0].startswith("Thinking hard")
+        print(f"{'PASS' if opened else 'FAIL'}  said it was thinking first: {heard[:1]}")
+        print(f"{'PASS' if right else 'FAIL'}  the answer: {speech!r}")
+        # The eval ran in its own scratch database, so its cost is printed from the reply.
+        print(f"\n{int(opened) + int(right)}/2. Cost: ${cost:.4f}")
+        return 0 if opened and right else 1
     if what == "router":
         results = run_router_eval(deps.claude)
         for r in results:
@@ -333,8 +343,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
         return _eval_photos(args)
     if args.what == "latency":
         return _eval_latency(args)
-    deps = _real_deps(load_settings(), check_models=True)
-    if args.what in ("router", "brain"):
+    settings = load_settings()
+    if args.what == "deep":
+        # The deep model is checked and priced whether or not SIDEKICK_DEEP is on in .env.
+        settings = replace(settings, deep=True)
+    deps = _real_deps(settings, check_models=True)
+    if args.what in ("router", "brain", "deep"):
         return _eval_text(args.what, deps)
     folder = Path(args.dir) if args.dir else RECEIPT_FIXTURES
     results = run_receipt_eval(deps.claude, folder)
@@ -407,7 +421,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
-    p.add_argument("what", choices=["receipts", "router", "brain", "photos", "latency"])
+    p.add_argument("what", choices=["receipts", "router", "brain", "deep", "photos", "latency"])
     p.add_argument("--dir", help="folder with receipt images or photos; for latency, one photo")
     p.add_argument("--runs", type=int, default=5, help="latency: how many times to ask")
     p.add_argument(

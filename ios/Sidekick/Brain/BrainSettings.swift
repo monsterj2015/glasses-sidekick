@@ -15,8 +15,37 @@ struct BrainSettingsView: View {
           "When the PC can't be reached, Apple's on-device model answers plain questions, on this phone only. Nothing leaves the phone and nothing is saved. It can't see a photo, so questions about what's in view, receipts and reminders still wait for the PC. Needs Apple Intelligence on iOS 26."
         )
       }
+
+      Section {
+        Toggle("Morning brief", isOn: $model.brain.morningBrief).accessibilityIdentifier("brain_morning_brief")
+        LabeledContent("On the PC", value: onOff(model.backendStatus?.features?.morning_brief))
+          .accessibilityIdentifier("morning_brief_pc")
+      } footer: {
+        Text(
+          "The first time the glasses go on between 5 AM and noon, Sidekick says what is due today, what comes next, the shopping list, yesterday's saves and the month's spend. Built on the PC from saved data; no model is called. The PC needs SIDEKICK_MORNING_BRIEF=1 in its .env file."
+        )
+      }
+
+      Section {
+        LabeledContent("Think hard, on the PC", value: onOff(model.backendStatus?.features?.deep))
+          .accessibilityIdentifier("deep_pc")
+        if let status = model.backendStatus, status.features?.deep == true, let spent = status.deep_today_usd,
+          let cap = status.deep_cap_usd
+        {
+          LabeledContent("Today", value: String(format: "$%.2f of $%.2f", spent, cap))
+        }
+      } footer: {
+        Text(
+          "\u{201C}Sidekick, think hard about \u{2026}\u{201D} sends that one question to Claude Fable, the deep model. It says \u{201C}Thinking hard, this takes a bit\u{201D} first, and the answer's cost is on its card. Only that phrase reaches it, and it stops for the day at its own limit (75 cents by default). The PC's switch is SIDEKICK_DEEP=1; with it on, the nightly review runs on the deep model too, at the batch price."
+        )
+      }
     }
     .navigationTitle("Brain 2.0")
     .onAppear { model.refreshOfflineBrainState() }
+  }
+
+  private func onOff(_ value: Bool?) -> String {
+    guard let value else { return "unknown" }
+    return value ? "on" : "off"
   }
 }

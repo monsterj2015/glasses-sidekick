@@ -31,6 +31,8 @@ DEFAULT_PRICES: dict[str, Price] = {
     "claude-sonnet-5-5": Price(input=2.00, output=10.00, cache_read=0.10),
     # Sonnet 5.5 requests can be re-run on this model if a safety classifier declines them.
     "claude-sonnet-5": Price(input=2.00, output=10.00, cache_read=0.20),
+    # The deep tier ("think hard"), about four times the smart model.
+    "claude-fable-5-2": Price(input=8.00, output=40.00, cache_read=0.20),
 }
 
 
@@ -54,6 +56,14 @@ class Settings:
     cost_routing: bool = False
     # The translate mode (signs and menus, and "translate what I say"). Off by default.
     translator: bool = False
+    # Brain 2.0: the morning brief, said when the glasses go on in the morning. No model.
+    morning_brief: bool = False
+    # Brain 2.0: the deep tier. "Sidekick, think hard about ..." goes to the deep model, and
+    # the nightly review runs on it (through the batch API, at half price). Off by default.
+    deep: bool = False
+    deep_model: str = "claude-fable-5-2"
+    # Thinking hard stops for the day at this many dollars, inside the monthly guard. 0: off.
+    deep_daily_cap_usd: float = 0.75
     # Live answers (weather, news, prices...). Web searches for them stop for the day at this
     # many dollars; weather and the time are free and carry on. 0 turns the cap off.
     live_daily_cap_usd: float = 0.25
@@ -76,6 +86,8 @@ class Settings:
         return self.data_dir / "voice"
 
     def model_for(self, tier: str) -> str:
+        if tier == "deep":
+            return self.deep_model
         return self.smart_model if tier == "smart" else self.fast_model
 
 
@@ -102,6 +114,12 @@ def load_settings(env_file: Path | None = None) -> Settings:
         data_dir=Path(data_dir) if data_dir else defaults.data_dir,
         cost_routing=flag("SIDEKICK_COST_ROUTING"),
         translator=flag("SIDEKICK_TRANSLATOR"),
+        morning_brief=flag("SIDEKICK_MORNING_BRIEF"),
+        deep=flag("SIDEKICK_DEEP"),
+        deep_model=os.environ.get("SIDEKICK_DEEP_MODEL", defaults.deep_model),
+        deep_daily_cap_usd=float(
+            os.environ.get("SIDEKICK_DEEP_DAILY_CAP_USD", defaults.deep_daily_cap_usd)
+        ),
         live_daily_cap_usd=float(
             os.environ.get("SIDEKICK_LIVE_DAILY_CAP_USD", defaults.live_daily_cap_usd)
         ),

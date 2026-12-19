@@ -440,6 +440,10 @@ jobs:
           # Installing took up to two minutes on these runners, hence the background; uv is
           # quicker at it than pip. --fake never calls Claude, so the UI tests run a command
           # end to end for free.
+          # The morning brief is on here so RoundAUITests can hear it; it calls no model either way.
+          export SIDEKICK_MORNING_BRIEF=1
+          # The deep tier too: --fake answers "think hard" with a canned line, no model.
+          export SIDEKICK_DEEP=1
           nohup sh -c 'python -m pip install -q uv && python -m uv pip install --system -q -e backend && exec python -m sidekick serve --fake' \
             > "$RUNNER_TEMP/backend.log" 2>&1 &
 

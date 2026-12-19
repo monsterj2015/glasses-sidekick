@@ -24,7 +24,7 @@ from .images import EncodedImage
 # Models whose declined requests Anthropic can re-run on an earlier model in the same call.
 # Haiku has no such option.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-FALLBACK_MODELS = ("claude-sonnet-5-5",)
+FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-fable-5-2")
 
 
 # Added to every system prompt, in one place, so no mode and no future mode can leave it out.
@@ -94,9 +94,11 @@ class Backend(Protocol):
         web_search: bool = False,
         on_text: Callable[[str], None] | None = None,
         max_searches: int | None = None,
+        long: bool = False,
     ) -> ClaudeReply:
         """One request. If `on_text` is given, it is called with the answer's text as it is
-        written, so the caller can start speaking before the answer is complete."""
+        written, so the caller can start speaking before the answer is complete. `long`: the
+        deep tier, which thinks for a while before the first word (one try, a long timeout)."""
         ...
 
     def submit_batch(
@@ -133,6 +135,7 @@ MAX_CONTINUATIONS = 3
 CALL_TIMEOUT_SECONDS = 20.0
 CALL_RETRIES = 1
 SEARCH_TIMEOUT_SECONDS = 40.0
+DEEP_TIMEOUT_SECONDS = 120.0
 BATCH_DISCOUNT = 0.5
 
 
@@ -208,6 +211,8 @@ class AnthropicBackend:
         )
         # The nightly review is not waited on by anyone.
         self._batch_client = self._client.with_options(max_retries=2, timeout=60.0)
+        # "Think hard": one long try; a retry would double a dear call.
+        self._deep_client = self._client.with_options(max_retries=0, timeout=DEEP_TIMEOUT_SECONDS)
 
     def check_models(self, models: list[str]) -> list[str]:
         """Return the configured model IDs that GET /v1/models does not know."""
@@ -232,6 +237,7 @@ class AnthropicBackend:
         web_search: bool = False,
         on_text: Callable[[str], None] | None = None,
         max_searches: int | None = None,
+        long: bool = False,
     ) -> ClaudeReply:
         anthropic = self._anthropic
         # Images go before the text: the vision docs say Claude reads them best that way.
@@ -264,6 +270,9 @@ class AnthropicBackend:
                 }
             ]
         client = self._search_client if web_search else self._client
+        if long:
+            # The phone's stream is kept alive meanwhile (app.py).
+            client = self._deep_client
         if model.startswith(FALLBACK_MODELS):
             messages = client.beta.messages
             kwargs["betas"] = [FALLBACK_BETA]
@@ -413,6 +422,8 @@ class Claude:
         extra = {"on_text": on_text} if on_text is not None else {}
         if max_searches is not None:
             extra["max_searches"] = max_searches
+        if tier == "deep":
+            extra["long"] = True
         reply = self.backend.complete(
             model=model,
             system=guarded(system),

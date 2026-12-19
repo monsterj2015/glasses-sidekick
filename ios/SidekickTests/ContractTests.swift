@@ -59,8 +59,13 @@ final class ContractTests: XCTestCase {
       "reply.data.translating",
     ],
     "command_stream_error.ndjson": [],
+    "command_stream_deep.ndjson": [
+      "server_ms", "server_split", "reply.data.capture_id", "reply.data.timings", "reply.data.route.calls",
+      "reply.data.route.models", "reply.data.route.escalated", "reply.data.deep_today_usd", "reply.data.deep_cap_usd",
+    ],
     "controls.json": ["contexts", "defaults", "mapping.version"],
     "router_rules.json": [],
+    "brief_morning.json": [],
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
   ]
@@ -72,6 +77,7 @@ final class ContractTests: XCTestCase {
   ]
   private static let streamExamples = [
     "command_stream.ndjson", "command_stream_translate.ndjson", "command_stream_error.ndjson",
+    "command_stream_deep.ndjson",
   ]
 
   // MARK: - Reading and comparing
@@ -298,6 +304,21 @@ final class ContractTests: XCTestCase {
     XCTAssertEqual(reply.data.speech_lang, "es-ES")
   }
 
+  /// Brain 2.0, the deep tier: "think hard" is answered with a warning first, then the answer,
+  /// and the route names the deep step so the card can show what it cost.
+  func testAStreamedDeepAnswerOpensWithAWarningThatItTakesABit() throws {
+    let events = try checkedStream("command_stream_deep.ndjson")
+    guard events.count == 4, case .sentence(let opening) = events[0], case .done(let reply) = events[3]
+    else { return XCTFail("Expected an opening, two sentences and the whole reply, got \(events)") }
+    XCTAssertEqual(opening.text, "Thinking hard, this takes a bit.")
+    XCTAssertNotNil(opening.audio?.wav, "said at once, before the model is asked")
+    XCTAssertEqual(reply.data.mode, "deep")
+    XCTAssertEqual(reply.data.route?.step, "deep")
+    XCTAssertEqual(reply.data.route?.label, "Thought hard, Fable 5.2")
+    XCTAssertFalse(reply.speech.hasPrefix("Thinking hard"), "the opening is not part of the answer")
+    XCTAssertNotNil(reply.data.cost_usd, "the card shows what the answer cost")
+  }
+
   func testAStreamThatFailsEndsWithAnErrorLine() throws {
     let events = try checkedStream("command_stream_error.ndjson")
     XCTAssertEqual(events, [StreamEvent.failed("The model client stopped unexpectedly.")])
@@ -347,6 +368,18 @@ final class ContractTests: XCTestCase {
     XCTAssertNotNil(controls.input("point")?.note)
     XCTAssertFalse(controls.conflicts.isEmpty)
     XCTAssertNotNil(controls.tuning, "The tuning comes with the controls")
+  }
+
+  func testTheMorningBrief() throws {
+    let json = try example("brief_morning.json")
+    let brief = try JSONDecoder().decode(MorningBriefReply.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(brief)), wire: try Self.tree(json),
+      unread: Self.unread["brief_morning.json"] ?? [], in: "brief_morning.json")
+    XCTAssertTrue(brief.speech.hasPrefix("Good morning. It's Friday, December 18."))
+    XCTAssertEqual(brief.cards.first?.type, "brief")
+    XCTAssertEqual(brief.cards.first?.lines?.count, 2)
+    XCTAssertEqual(MorningBrief.display(brief), "Today: water the fern.\nNext up: renew the passport on Monday.")
   }
 
   func testThePhotoRules() throws {

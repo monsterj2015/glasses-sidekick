@@ -45,9 +45,10 @@ def test_router_defaults_to_ask(deps, fake):
     assert route("", deps.claude) == "ask"
 
 
-def test_router_prompt_is_stable_and_lists_every_mode():
+def test_router_prompt_is_stable_and_lists_every_mode_the_model_may_pick():
     assert router_prompt(MODES) == router_prompt(MODES)
-    assert all(f"- {name}:" in router_prompt(MODES) for name in MODES)
+    for name, mode in MODES.items():
+        assert (f"- {name}:" in router_prompt(MODES)) == mode.routable, name
     assert match_keywords("what is this bird") is None
 
 

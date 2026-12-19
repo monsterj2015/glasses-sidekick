@@ -59,8 +59,10 @@ MADE_HERE = (
     "command_stream.ndjson",
     "command_stream_translate.ndjson",
     "command_stream_error.ndjson",
+    "command_stream_deep.ndjson",
     "controls.json",
     "router_rules.json",
+    "brief_morning.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json",)
 
@@ -297,6 +299,28 @@ def test_a_streamed_translation_names_its_language(deps, fake):
     check("command_stream_translate.ndjson", events)
 
 
+def test_a_streamed_deep_answer_opens_with_a_warning_that_it_takes_a_bit(deps, fake):
+    """ "Think hard" (Brain 2.0, the deep tier): the first line is said before the deep model is
+    asked; the answer's sentences follow, and the route names the deep step."""
+    settings = replace(deps.settings, deep=True)
+    on = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
+    fake.answers = [
+        AskAnswer(
+            speech="Below. The payment is about 365 dollars.",
+            full="Below $370: the payment on $12,000 at 6% over 36 months is about $365.06.",
+        )
+    ]
+    events = stream(
+        TestClient(create_app(on, ShortVoice())),
+        "think hard about whether the payment is above 370 dollars",
+        "contract-stream-0004",
+    )
+    assert [e["event"] for e in events] == ["sentence", "sentence", "sentence", "done"]
+    assert events[0]["text"] == "Thinking hard, this takes a bit."
+    assert events[-1]["reply"]["data"]["route"]["step"] == "deep"
+    check("command_stream_deep.ndjson", events)
+
+
 def test_a_stream_that_fails_ends_with_an_error_line(api, fake):
     # Anything but a ClaudeError (those are spoken as a reply) ends the stream this way.
     fake.answers = [RuntimeError("The model client stopped unexpectedly.")]
@@ -320,6 +344,34 @@ def test_the_controls_with_a_saved_mapping_and_the_tuning(api):
     bundle = api.get("/v1/controls", headers=AUTH).json()
     assert bundle["mapping"]["updated_at"] and bundle["tuning"]["short_commands"]
     check("controls.json", bundle)
+
+
+def test_the_morning_brief_with_something_due_and_something_next(deps, monkeypatch):
+    """GET /v1/brief/morning (Brain 2.0). The date is the PC's, so the clock is fixed before
+    the example is compared."""
+    from datetime import datetime
+
+    from sidekick import morning_brief
+
+    deps.settings = replace(deps.settings, morning_brief=True)
+    for text, due in (("Water the fern", "2026-12-18"), ("Renew the passport", "2026-12-21")):
+        deps.conn.execute(
+            "INSERT INTO reminders (source, kind, text, due, created_at)"
+            " VALUES ('me', 'reminder', ?, ?, ?)",
+            (text, due, FIXED_TIME),
+        )
+    deps.conn.commit()
+    fixed = datetime(2026, 12, 18, 7, 30).astimezone()
+    real = morning_brief.brief
+    monkeypatch.setattr(
+        morning_brief, "brief", lambda conn, settings, now=None: real(conn, settings, fixed)
+    )
+    api = TestClient(create_app(deps, ShortVoice()))
+    body = api.get("/v1/brief/morning", headers=AUTH).json()
+    assert body["speech"].startswith(
+        "Good morning. It's Friday, December 18. Today: water the fern."
+    )
+    check("brief_morning.json", body)
 
 
 def test_the_photo_rules_with_one_kept_and_one_expiring_mode(api):

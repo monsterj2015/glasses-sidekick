@@ -1,0 +1,15 @@
+{
+  "card_size": 600,
+  "cards": [
+    {
+      "date": "Fri, Dec 18",
+      "lines": [
+        "Today: water the fern.",
+        "Next up: renew the passport on Monday."
+      ],
+      "title": "Morning brief",
+      "type": "brief"
+    }
+  ],
+  "speech": "Good morning. It's Friday, December 18. Today: water the fern. Next up: renew the passport on Monday."
+}

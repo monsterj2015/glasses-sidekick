@@ -12,8 +12,8 @@ import sqlite3
 
 from .config import Settings
 
-FREE, FAST, SMART = "free", "fast", "smart"
-ORDER = (FREE, FAST, SMART)
+FREE, FAST, SMART, DEEP = "free", "fast", "smart", "deep"
+ORDER = (FREE, FAST, SMART, DEEP)
 
 
 def model_label(model: str) -> str:
@@ -25,7 +25,11 @@ def model_label(model: str) -> str:
 
 
 def step_for(model: str, settings: Settings) -> str:
-    return FAST if model == settings.fast_model else SMART
+    if model == settings.fast_model:
+        return FAST
+    # A fallback model (one the API re-ran a declined deep request on) counts as deep: it was
+    # the deep step that was asked for and paid for at its own rate.
+    return DEEP if model == settings.deep_model or model.startswith("claude-fable") else SMART
 
 
 def describe(conn: sqlite3.Connection, settings: Settings, capture_id: str) -> dict:
@@ -69,5 +73,8 @@ def month_by_step(conn: sqlite3.Connection, settings: Settings, since_iso: str) 
         FREE: "No model (rules, SQL)",
         FAST: model_label(settings.fast_model),
         SMART: model_label(settings.smart_model),
+        DEEP: f"{model_label(settings.deep_model)} (think hard)",
     }
-    return [{**out[step], "label": names[step]} for step in ORDER]
+    # The deep row shows only once its switch is on or it has been used.
+    shown = [s for s in ORDER if s != DEEP or settings.deep or out[DEEP]["commands"]]
+    return [{**out[step], "label": names[step]} for step in shown]

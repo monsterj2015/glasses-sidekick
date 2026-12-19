@@ -91,10 +91,15 @@ struct BackendStatus: Codable, Equatable {
   /// Web searches for live answers today, and their daily limit.
   var live_today_usd: Double?
   var live_cap_usd: Double?
+  /// "Think hard" answers today (the deep tier), and their daily limit.
+  var deep_today_usd: Double?
+  var deep_cap_usd: Double?
   /// Optional backend features and whether they are switched on in the PC's .env file.
   struct Features: Codable, Equatable {
     var cost_routing: Bool?
     var translator: Bool?
+    var morning_brief: Bool?
+    var deep: Bool?
   }
   var features: Features?
 }
@@ -439,6 +444,11 @@ struct BackendClient {
 
   func nowDeck() async throws -> NowDeck {
     try await get("v1/glance/now", as: NowDeck.self)
+  }
+
+  /// Brain 2.0: the morning brief. 404 (`BackendError.rejected`) while the PC's switch is off.
+  func morningBrief() async throws -> MorningBriefReply {
+    try await get("v1/brief/morning", as: MorningBriefReply.self)
   }
 
   /// "Forget this": deletes one capture on the PC, with its photo and everything read from it.

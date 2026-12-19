@@ -10,6 +10,7 @@ from .ask import AskMode
 from .base import CommandContext, Mode, Reply
 from .brain import BrainMode
 from .compare import CompareMode
+from .deep import DeepMode
 from .find import FindMode
 from .forget import ForgetMode
 from .games import GamesMode
@@ -31,6 +32,9 @@ MODES: dict[str, Mode] = {
     for mode in (
         ForgetMode(),
         NoteMode(),
+        # Its phrase comes first, so "think hard about what I spent" is a deep question, not
+        # a spend rule.
+        DeepMode(),
         RulesMode(),
         SpendMode(),
         TranslateMode(),
@@ -51,7 +55,7 @@ MODES: dict[str, Mode] = {
 }
 
 # Modes that are off until their setting is switched on.
-FLAGGED = {"translate": "translator"}
+FLAGGED = {"translate": "translator", "deep": "deep"}
 
 
 def active(settings) -> dict[str, Mode]:

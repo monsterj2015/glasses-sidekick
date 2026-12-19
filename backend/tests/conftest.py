@@ -42,13 +42,13 @@ def photo() -> bytes:
     return buf.getvalue()
 
 
-def spend(deps: Deps, usd: float) -> None:
-    """Pretend this much has already been spent this month."""
+def spend(deps: Deps, usd: float, ts: str | None = None) -> None:
+    """Pretend this much has already been spent this month (or at `ts`, a UTC ISO time)."""
     from sidekick.db import now_iso
 
     deps.conn.execute(
         "INSERT INTO usage (ts, purpose, model, input_tokens, output_tokens,"
         " cache_write_tokens, cache_read_tokens, cost_usd) VALUES (?, 'test', 'm', 0, 0, 0, 0, ?)",
-        (now_iso(), usd),
+        (ts or now_iso(), usd),
     )
     deps.conn.commit()

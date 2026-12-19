@@ -148,12 +148,17 @@ class SpeechExtractor:
 def leftover(final_speech: str, spoken: list[str]) -> str:
     """What still has to be said once `spoken` has been: the rest of the final speech.
 
-    The pipeline may add to the speech after the model is done (a budget warning). If the final
-    speech does not start with what was spoken, nothing more is said rather than repeating it.
+    The pipeline may add to the speech after the model is done (a budget warning). Something
+    said that is not part of the final speech ("Thinking hard, this takes a bit", said before
+    the answer) is left out of the comparison. If the final speech does not start with what was
+    spoken, nothing more is said rather than repeating it.
     """
     if not spoken:
         return final_speech.strip()
     squash = lambda s: " ".join(s.split())  # noqa: E731
-    said = squash(" ".join(spoken))
     whole = squash(final_speech)
+    kept = [s for s in spoken if squash(s) in whole]
+    if not kept:
+        return ""
+    said = squash(" ".join(kept))
     return whole[len(said) :].strip() if whole.startswith(said) else ""

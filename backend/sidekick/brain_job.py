@@ -165,9 +165,12 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
 
 
 def submit(conn: sqlite3.Connection, claude: Claude) -> str:
-    """Queue tonight's review. Returns the batch ID."""
+    """Queue tonight's review. Returns the batch ID. With the deep tier on, the review goes
+    to the deep model: at the batch's half price it costs about twice what the smart model does
+    at full price, and it is the one call a day where careful reading pays."""
+    tier = "deep" if claude.settings.deep else "smart"
     batch_id = claude.submit_batch(
-        tier="smart", system=SYSTEM_PROMPT, text=captured(build_digest(conn)), schema=BrainFindings
+        tier=tier, system=SYSTEM_PROMPT, text=captured(build_digest(conn)), schema=BrainFindings
     )
     conn.execute(
         "INSERT INTO brain_runs (started_at, batch_id, status) VALUES (?, ?, 'queued')",

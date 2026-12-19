@@ -24,6 +24,7 @@ class FakeCall:
     effort: str
     web_search: bool = False
     max_searches: int | None = None
+    long: bool = False  # the deep tier's one long try
 
 
 Answer = BaseModel | str | ClaudeReply | Exception
@@ -60,9 +61,10 @@ class FakeBackend:
         web_search=False,
         on_text=None,
         max_searches=None,
+        long=False,
     ) -> ClaudeReply:
         call = FakeCall(
-            model, system, text, images, schema, max_tokens, effort, web_search, max_searches
+            model, system, text, images, schema, max_tokens, effort, web_search, max_searches, long
         )
         self.calls.append(call)
         reply = self._answer(call)
@@ -212,6 +214,11 @@ def demo_responder(call: FakeCall) -> Answer:
             pass_up=False, speech="This is a canned answer.", full="Canned answer from --fake."
         )
     if name == "AskAnswer":
+        if "think hard" in call.system:
+            return call.schema(
+                speech="After thinking it through, the canned answer is yes.",
+                full="Canned deep answer from --fake. Reasoning: none, it is canned.",
+            )
         return call.schema(speech="This is a canned answer.", full="Canned answer from --fake.")
     canned = DEMO_ANSWERS.get(name)
     if canned is not None:

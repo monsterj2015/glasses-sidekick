@@ -6,18 +6,22 @@ import Foundation
 struct BrainFlags: Equatable {
   /// Apple's on-device model answers plain questions when the PC can't be reached.
   var offlineBrain = false
+  /// A few sentences from saved data when the glasses go on in the morning (needs the PC's
+  /// SIDEKICK_MORNING_BRIEF too).
+  var morningBrief = false
 
-  static let names = ["offlineBrain"]
+  static let names = ["offlineBrain", "morningBrief"]
 
-  private var values: [Bool] { [offlineBrain] }
+  private var values: [Bool] { [offlineBrain, morningBrief] }
 
   private init(on: (String) -> Bool) {
     offlineBrain = on("offlineBrain")
+    morningBrief = on("morningBrief")
   }
 
   init() {}
 
-  /// UI tests pass the switches at launch, for example "offlineBrain".
+  /// UI tests pass the switches at launch, for example "offlineBrain,morningBrief".
   static func load(from store: UserDefaults = .standard, launch: String? = nil) -> BrainFlags {
     if let launch {
       let on = Set(launch.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) })

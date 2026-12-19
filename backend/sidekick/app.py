@@ -14,7 +14,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadF
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import __version__, budget, controls, forget, phone_copy, phone_views
+from . import __version__, budget, controls, forget, morning_brief, phone_copy, phone_views
 from .db import now_iso, parse_time
 from .modes import active
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
@@ -27,6 +27,11 @@ log = logging.getLogger("sidekick")
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
 MAX_IMAGES = 4
+
+
+# While a reply stream waits on the model, a blank line goes out this often so the phone's idle
+# timer (45 s between bytes) does not give up on a long think. The phone skips blank lines.
+STREAM_KEEPALIVE_SECONDS = 15.0
 
 
 class LogEntry(BaseModel):
@@ -241,7 +246,11 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                 return json.dumps(line) + "\n"
 
             while True:
-                kind, value = events.get()
+                try:
+                    kind, value = events.get(timeout=STREAM_KEEPALIVE_SECONDS)
+                except queue.Empty:
+                    yield "\n"
+                    continue
                 if kind == "sentence":
                     yield sentence_line(value)
                 elif kind == "done":
@@ -377,6 +386,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         with deps.lock:
             month = budget.status(deps.conn, deps.settings)
             live_today = budget.purpose_today(deps.conn, "live")
+            deep_today = budget.purpose_today(deps.conn, "deep")
         return {
             "version": __version__,
             "spend_today_usd": round(month.today_usd, 4),
@@ -386,10 +396,15 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             # Web searches for live answers have a daily limit of their own.
             "live_today_usd": round(live_today, 4),
             "live_cap_usd": deps.settings.live_daily_cap_usd,
+            # "Think hard" has a daily limit of its own too.
+            "deep_today_usd": round(deep_today, 4),
+            "deep_cap_usd": deps.settings.deep_daily_cap_usd,
             # Which optional backend features are switched on, so the app can say so.
             "features": {
                 "cost_routing": deps.settings.cost_routing,
                 "translator": deps.settings.translator,
+                "morning_brief": deps.settings.morning_brief,
+                "deep": deps.settings.deep,
             },
         }
 
@@ -420,6 +435,15 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     def glance_now() -> dict:
         with deps.lock:
             return phone_views.now_card(deps.conn, deps.settings)
+
+    @app.get("/v1/brief/morning", dependencies=auth)
+    def brief_morning() -> dict:
+        """Brain 2.0: the morning brief, from saved data. 404 while its switch is off, so a
+        phone with the feature on says nothing instead of an error."""
+        if not deps.settings.morning_brief:
+            raise HTTPException(404, "The morning brief is off (SIDEKICK_MORNING_BRIEF)")
+        with deps.lock:
+            return morning_brief.brief(deps.conn, deps.settings)
 
     @app.get("/v1/phone-copy", dependencies=auth)
     def phone_copy_snapshot() -> dict:

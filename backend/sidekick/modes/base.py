@@ -64,7 +64,9 @@ class Mode:
     # Phrases of this mode that need no photo, as regexes. The phone uses them to skip the
     # camera, which is the slowest step of a command.
     no_photo: ClassVar[list[str]] = []
-    tier: ClassVar[str] = "fast"  # "fast" or "smart"
+    tier: ClassVar[str] = "fast"  # "fast", "smart" or "deep"
+    # False for a mode only its own phrase reaches: the router model is not offered it.
+    routable: ClassVar[bool] = True
     # Essential modes keep working after the monthly budget is used up.
     essential: ClassVar[bool] = False
     # What the phone does with a command of this mode while the PC can't be reached. "keep":

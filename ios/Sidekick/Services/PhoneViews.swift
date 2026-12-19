@@ -18,6 +18,8 @@ struct GlanceCard: Codable, Equatable, Identifiable {
   var reminder_due: String?
   var spend_today_usd: Double?
   var budget_percent: Double?
+  // The morning brief's card.
+  var lines: [String]?
 
   var id: String { "\(type)|\(title)|\(body ?? "")|\((items ?? []).joined(separator: ","))" }
 }

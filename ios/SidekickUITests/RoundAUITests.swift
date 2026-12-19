@@ -286,6 +286,35 @@ final class RoundAUITests: XCTestCase {
     XCTAssertTrue(shown.waitForExistence(timeout: 10), "The note should hold what was heard. On screen: \(onScreen())")
   }
 
+  /// Brain 2.0: with its switch on, the first time the glasses go on Sidekick says the morning
+  /// brief from the PC (on at any hour in UI tests; 5 AM to noon on the phone). The CI backend
+  /// has SIDEKICK_MORNING_BRIEF=1 and an empty database, so the brief says nothing is due.
+  func testTheMorningBriefIsSaidWhenTheGlassesGoOn() async throws {
+    app.launchEnvironment["SIDEKICK_BRAIN"] = "morningBrief"
+    await launch(command: "log this receipt", source: "mockGlasses")
+    try await pairWornGlasses()
+    guard let glasses else { return XCTFail("No mock glasses") }
+    // The first "worn" after pairing is not a don; taking them off and on is.
+    // https://wearables.developer.meta.com/docs/develop/dat/testing-mdk-ios ("Control device state mid-test")
+    try await glasses.doff()
+    try await glasses.don()
+    let route = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "Nothing is due")).firstMatch
+    XCTAssertTrue(route.waitForExistence(timeout: 60), "The brief should be in Recent. On screen: \(onScreen())")
+    XCTAssertTrue(element("reply_route").label.contains("Morning brief"), element("reply_route").label)
+  }
+
+  /// Brain 2.0, the deep tier: "think hard" is told it will take a bit before the answer comes,
+  /// and Recent names the route. The CI backend has SIDEKICK_DEEP=1 and a canned deep answer.
+  func testThinkHardSaysItIsThinkingFirst() async throws {
+    await launch(command: "think hard about whether I should refinance", source: "testImage")
+    send()
+    let answer = app.descendants(matching: .any)
+      .matching(NSPredicate(format: "label CONTAINS %@", "thinking it through")).firstMatch
+    XCTAssertTrue(answer.waitForExistence(timeout: 60), "The deep answer should arrive. On screen: \(onScreen())")
+    XCTAssertTrue(element("reply_route").label.contains("Thought hard"), element("reply_route").label)
+  }
+
   /// After a command, Status shows its timings, split into the phone's part and the PC's.
   func testACommandsTimingsShowOnStatus() async throws {
     await launch(command: "log this receipt", source: "testImage")

@@ -166,6 +166,13 @@ struct StatusView: View {
                 if let status = model.backendStatus, let spent = status.live_today_usd, let cap = status.live_cap_usd {
                   StatRow(label: "Live lookups today", value: String(format: "$%.2f of $%.2f", spent, cap), mono: true)
                 }
+                if let status = model.backendStatus, status.features?.deep == true, let spent = status.deep_today_usd,
+                  let cap = status.deep_cap_usd
+                {
+                  StatRow(
+                    label: "Thinking hard today", value: String(format: "$%.2f of $%.2f", spent, cap), mono: true,
+                    id: "status_deep_spend")
+                }
                 StatRow(label: "Backend version", value: model.backendStatus?.version ?? "Unknown")
               }
             }

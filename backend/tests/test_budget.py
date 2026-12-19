@@ -59,8 +59,8 @@ def test_an_answer_from_a_model_with_no_price_is_costed_at_the_dearest_rate(deps
     )
     cost = deps.claude._log(reply, "ask", None)
     top = dearest(DEFAULT_PRICES)
-    assert cost == top.input + top.output == 12.0
-    assert budget.month_spend(deps.conn) == 12.0
+    assert cost == top.input + top.output == 48.0, "the deep model, since the deep tier"
+    assert budget.month_spend(deps.conn) == 48.0
 
 
 # --- the hard stop: a ceiling on receipts --------------------------------------------------

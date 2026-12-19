@@ -200,6 +200,35 @@ def run_brain_eval(claude: Claude) -> tuple[dict[str, bool], list[str], list[str
     return planted, decoys, found
 
 
+# --- the deep tier -----------------------------------------------------------------------------
+
+# One "think hard" question with a checkable answer, text only: about 15 cents on Fable 5.2.
+DEEP_QUESTION = (
+    "think hard about this: a loan of 12,000 dollars at 6 percent a year, paid off in equal "
+    "monthly payments over 3 years. Is the monthly payment above or below 370 dollars?"
+)
+DEEP_WANT = "below"  # about $365.06
+
+
+def run_deep_eval(claude: Claude) -> tuple[bool, str, list[str], float]:
+    """Ask the deep tier one question. Returns (right, speech, what was said while it worked,
+    cost)."""
+    import tempfile
+    from dataclasses import replace
+
+    from .pipeline import build_deps, handle_command
+
+    heard: list[str] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        # The configured deep model and prices, in a scratch database.
+        deps = build_deps(replace(claude.settings, data_dir=Path(tmp), deep=True), claude.backend)
+        reply = handle_command(deps, DEEP_QUESTION, [], on_speech=heard.append)
+        cost = float(reply.data.get("cost_usd", 0.0))
+        right = DEEP_WANT in reply.speech.lower() and reply.data.get("mode") == "deep"
+        deps.conn.close()
+    return right, reply.speech, heard, cost
+
+
 # --- real photos -------------------------------------------------------------------------------
 
 # Collan's own photos, kept under data/ (gitignored, never committed). Each is run through its
