@@ -92,7 +92,9 @@ struct GlassesCheckCard: View {
           Text(check.summary).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Palette.text)
             .accessibilityIdentifier("glasses_check_summary")
           if Self.allPassed(check.steps, finished: !check.running) {
-            Button(showSteps ? "Hide the steps" : "Show the steps") { showSteps.toggle() }
+            Button(showSteps ? "Hide the steps" : "Show the steps") {
+              withAnimation(Theme.Motion.unlessReduced(Theme.Motion.base)) { showSteps.toggle() }
+            }
               .buttonStyle(.borderless)
               .frame(minHeight: 44)
               .accessibilityIdentifier("glasses_check_steps")

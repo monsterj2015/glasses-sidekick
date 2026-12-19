@@ -322,7 +322,8 @@ private struct InputRow: View {
         isOn: Binding(
           get: { on },
           set: { value in
-            revealed = value
+            // The pickers slide in under the row, or out (none of it with Reduce Motion).
+            withAnimation(Theme.Motion.unlessReduced(Theme.Motion.base)) { revealed = value }
             model.editControls { GestureLook.set(on: value, input: input.id, in: &$0) }
           })
       )

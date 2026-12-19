@@ -72,6 +72,7 @@ MADE_HERE = (
     "review_due.json",
     "review_asked.json",
     "phone_test.json",
+    "think_hard.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json", "phone_test_result.json")
 
@@ -595,3 +596,28 @@ def test_a_phone_test_answer_is_read_back_by_the_report(deps, tmp_path):
         deps.conn, now - timedelta(minutes=1), now + timedelta(minutes=1), steps
     )
     assert lines[2].startswith(" 2. FAIL") and lines[2].endswith("(said it once)")
+
+
+def test_the_think_hard_phrases_the_phone_must_read_as_the_pc_does():
+    """The phone shows "thinking hard" on its lens from the command's words, with its own copy
+    of the deep tier's rule (ThinkHard.swift); these phrases keep the two the same."""
+    from sidekick.modes.deep import TRIGGERS
+
+    def deep(text: str) -> bool:
+        # As the router reads a mode's keywords (router.match_keywords), for the deep mode
+        # alone: whether its switch is on is the PC's business, and the phone also checks it.
+        return any(re.search(pattern, text, re.IGNORECASE) for pattern in TRIGGERS)
+
+    phrases = [
+        "Sidekick, think hard about whether I should refinance",
+        "think really harder about this contract",
+        "Thank hard about whether to buy it",
+        "what do you think? thinking hard here",
+        "I find these things hard",
+        "what do you think about this",
+        "things hard to say",
+    ]
+    check(
+        "think_hard.json",
+        [{"text": p, "deep": deep(p)} for p in phrases],
+    )

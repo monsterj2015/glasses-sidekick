@@ -14,6 +14,7 @@ struct ReminderRow: View {
         Image(systemName: reminder.done ? "checkmark.square.fill" : "square")
           .font(.system(size: 20))
           .foregroundStyle(reminder.done ? Theme.Palette.accent : Theme.Palette.outline)
+          .contentTransition(.symbolEffect(.replace))
         VStack(alignment: .leading, spacing: 2) {
           Text(reminder.text)
             .font(.callout.weight(.medium))
@@ -47,6 +48,7 @@ struct ReminderRow: View {
       }
       .frame(minHeight: 44)
       .contentShape(Rectangle())
+      .animation(Theme.Motion.unlessReduced(Theme.Motion.tick), value: reminder.done)
     }
     .buttonStyle(.plain)
     .disabled(disabled)

@@ -149,25 +149,40 @@ struct ThemedSegments<Value: Hashable>: View {
   @Binding var selection: Value
 
   var body: some View {
-    HStack(spacing: 4) {
-      ForEach(options, id: \.value) { option in
-        let chosen = option.value == selection
-        Button {
-          selection = option.value
-        } label: {
-          Text(option.title)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(chosen ? Theme.Palette.accentInk : Theme.Palette.text2)
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .background(chosen ? Theme.Palette.accent : Color.clear, in: Capsule())
-            .contentShape(Capsule())
+    // Side by side while each title fits on one line; at the largest text sizes they stack,
+    // rather than break mid-word ("Time-line").
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 4) { buttons(oneLine: true) }
+        .padding(4)
+        .background(Theme.Palette.surface, in: Capsule())
+        .overlay { Capsule().strokeBorder(Theme.Palette.hairline) }
+      VStack(spacing: 4) { buttons(oneLine: false) }
+        .padding(4)
+        .background(Theme.Palette.surface, in: RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous))
+        .overlay {
+          RoundedRectangle(cornerRadius: Theme.Radius.m, style: .continuous).strokeBorder(Theme.Palette.hairline)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(chosen ? [.isSelected] : [])
-      }
     }
-    .padding(4)
-    .background(Theme.Palette.surface, in: Capsule())
-    .overlay { Capsule().strokeBorder(Theme.Palette.hairline) }
+  }
+
+  private func buttons(oneLine: Bool) -> some View {
+    ForEach(options, id: \.value) { option in
+      let chosen = option.value == selection
+      Button {
+        selection = option.value
+      } label: {
+        Text(option.title)
+          .font(.subheadline.weight(.semibold))
+          .lineLimit(oneLine ? 1 : nil)
+          .fixedSize(horizontal: oneLine, vertical: false)
+          .foregroundStyle(chosen ? Theme.Palette.accentInk : Theme.Palette.text2)
+          .padding(.horizontal, oneLine ? 8 : 12)
+          .frame(maxWidth: .infinity, minHeight: 36)
+          .background(chosen ? Theme.Palette.accent : Color.clear, in: Capsule())
+          .contentShape(Capsule())
+      }
+      .buttonStyle(.plain)
+      .accessibilityAddTraits(chosen ? [.isSelected] : [])
+    }
   }
 }

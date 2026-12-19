@@ -12,8 +12,9 @@
 10. Glance: the Try chips have their own icons and fade at both edges when you swipe them; "Next up" below shows your soonest reminder.
 11. Status: the glasses' facts appear once (on the Glasses card), "Today" has two decimals, Speed is one bar per command (tap one to see the PC's split), and with AirPods in, Microphone says "AirPods (hands-free)", not glasses. Tap the Bundle ID: it is copied.
 12. Settings: every page has the same dark cards (Sounds, Phone voice, Silent controls, Brain 2.0, New features). Silent controls: an "Untested" chip on each swipe and one explanation at the top; the pickers say "When idle" / "While talking" on one line; switching an input off hides its pickers. The `.env` lines are under a folded "PC setup" row.
-13. iPhone Settings > Accessibility > Display & Text Size: Larger Text at the largest size and Bold Text on. Walk the five tabs: nothing is cut off. Then put both back.
+13. The lens on Home: Ready breathes slowly; hold to talk and the ring thickens as you speak up; while the PC thinks a thin arc turns; when the reply lands one mint ring goes out (with the PC off, an amber one); "think hard about …" turns slower with a deeper glow. With Low Power Mode on, Ready is still.
+14. iPhone Settings > Accessibility > Display & Text Size: Larger Text at the largest size and Bold Text on. Walk the five tabs: nothing is cut off. Then put both back.
 
 ## Notes for me
 
-Steps 8 to 13 are Part C (design polish). The PC serves the steps above the first "##" heading.
+Steps 8 to 14 are Part C (design polish). The PC serves the steps above the first "##" heading.

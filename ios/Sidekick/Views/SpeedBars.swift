@@ -97,7 +97,7 @@ struct LatencyCard: View {
   private func row(_ record: LatencyRecord, scale: Int) -> some View {
     let isOpen = open == record.id
     return Button {
-      withAnimation(Theme.Motion.fast) { open = isOpen ? nil : record.id }
+      withAnimation(Theme.Motion.unlessReduced(Theme.Motion.fast)) { open = isOpen ? nil : record.id }
     } label: {
       VStack(alignment: .leading, spacing: Theme.Space.xs) {
         HStack(alignment: .firstTextBaseline) {

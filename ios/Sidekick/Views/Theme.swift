@@ -80,6 +80,15 @@ enum Theme {
   enum Motion {
     static let fast = Animation.easeOut(duration: 0.15)
     static let base = Animation.smooth(duration: 0.30)
+    /// A tick box being ticked: a short spring, so it reads as done.
+    static let tick = Animation.spring(duration: 0.30, bounce: 0.30)
+
+    /// The animation, or none when Reduce Motion is on or Visual effects is pinned at Still:
+    /// everything that moves goes through this (or reads `accessibilityReduceMotion` itself).
+    @MainActor static func unlessReduced(_ animation: Animation) -> Animation? {
+      let still = UserDefaults.standard.string(forKey: "effects.pin") == Effects.still.rawValue
+      return UIAccessibility.isReduceMotionEnabled || still ? nil : animation
+    }
   }
 
   enum Font {
@@ -112,6 +121,9 @@ enum Theme {
     var glass: Bool { self < .lean }
     /// The lens's glow, which is the costliest part of drawing it.
     var glow: Bool { self < .lean }
+    /// Ready breathes only at Full: with Low Power Mode on (Calm) or below, a Ready lens is
+    /// drawn once and then costs nothing.
+    var breathes: Bool { self == .full }
     /// Frames a second for the lens: more while something is happening.
     func lensRate(active: Bool) -> Double {
       switch self {

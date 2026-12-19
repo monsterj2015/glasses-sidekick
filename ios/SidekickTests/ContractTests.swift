@@ -380,6 +380,20 @@ final class ContractTests: XCTestCase {
     XCTAssertNotNil(controls.tuning, "The tuning comes with the controls")
   }
 
+  /// The lens's "thinking hard" (Round B.3 Part C): the PC writes these phrases with its own
+  /// verdict, so the phone's copy of the deep tier's rule (ThinkHard) can't drift from it.
+  func testThinkHardAgreesWithThePCOnEveryPhrase() throws {
+    struct Phrase: Decodable {
+      let text: String
+      let deep: Bool
+    }
+    let phrases = try JSONDecoder().decode([Phrase].self, from: try example("think_hard.json"))
+    XCTAssertGreaterThan(phrases.count, 5)
+    for phrase in phrases {
+      XCTAssertEqual(ThinkHard.asked(phrase.text), phrase.deep, phrase.text)
+    }
+  }
+
   /// Brain 2.0, the commitment catcher: a promise caught in a saved note sits in the reminders
   /// list marked as one, with the person it was made to, next to an ordinary reminder.
   func testTheRemindersListMarksAPromise() throws {
@@ -403,7 +417,9 @@ final class ContractTests: XCTestCase {
       list.open[1].story,
       "You said that today at 10:00 AM, to Priya: \u{201C}I told Priya I'd send her the lab report\u{201D}.")
     XCTAssertNil(list.open[0].trigger, "an ordinary reminder waits for nothing")
-    XCTAssertTrue(list.headsUp.isEmpty, "a promise is not something the nightly review found")
+    // The heads-up is what the nightly review found (the passport spot), never a promise.
+    XCTAssertEqual(list.headsUp.map(\.text), ["Save a spot for your passport"])
+    XCTAssertFalse(list.headsUp.contains { $0.promise == true }, "a promise is not something the nightly review found")
   }
 
   /// Brain 2.0, spaced review: the quiz that is due, and the PC's answer to "it was asked".

@@ -1,3 +1,4 @@
+import MWDATMockDeviceTestClient
 import XCTest
 
 @MainActor
@@ -31,6 +32,40 @@ extension XCTestCase {
     shot.name = "Screen after the failure"
     shot.lifetime = .keepAlways
     add(shot)
+  }
+}
+
+/// The app's mock-glasses test server, as the tests reach it.
+@MainActor
+enum MockServer {
+  /// A client for the server once the app has written its port. `MockDeviceTestClient` reads
+  /// the port file once, when it is made: made before the app wrote it (run 50519316627, after
+  /// a 60-second idle stall at launch) it kept port 0 and could never connect, however long it
+  /// waited. So the port is read here, and the client is made with it. Nil, with a line in the
+  /// test's log, when no port came within the time limit.
+  static func client(portFile: String, timeout: TimeInterval = 30) -> MockDeviceTestClient? {
+    let written = XCTNSPredicateExpectation(
+      predicate: NSPredicate { _, _ in MockServer.port(in: portFile) != nil }, object: nil)
+    guard XCTWaiter().wait(for: [written], timeout: timeout) == .completed, let port = port(in: portFile) else {
+      XCTContext.runActivity(named: "The app wrote no server port in \(Int(timeout)) s") { _ in }
+      return nil
+    }
+    return MockDeviceTestClient(port: port)
+  }
+
+  /// Removes the last app's port before a launch: a test that launches the app again (the
+  /// tour does, four times) would otherwise read a server that has gone.
+  nonisolated static func forget(_ file: String) {
+    // No file is the usual case, and nothing to do.
+    try? FileManager.default.removeItem(atPath: file)
+  }
+
+  /// The port in the file, once there is one (not 0, and not a file caught half-written).
+  nonisolated static func port(in file: String) -> UInt16? {
+    // No file yet is the normal case before the app has started its server.
+    guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { return nil }
+    guard let port = UInt16(text.trimmingCharacters(in: .whitespacesAndNewlines)), port > 0 else { return nil }
+    return port
   }
 }
 

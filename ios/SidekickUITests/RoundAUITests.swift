@@ -35,8 +35,9 @@ final class RoundAUITests: XCTestCase {
     app.launchEnvironment["SIDEKICK_BACKEND_URL"] = "http://localhost:8787"
     app.launchEnvironment["SIDEKICK_TOKEN"] = "ci-token"
     app.launchEnvironment["SIDEKICK_SOURCE"] = source
+    MockServer.forget(portFilePath)
     app.launch()
-    mockClient = MockDeviceTestClient(portFilePath: portFilePath)
+    mockClient = MockServer.client(portFile: portFilePath) ?? MockDeviceTestClient(portFilePath: portFilePath)
     let reachable = await mockClient.waitForServer(timeout: 15)
     XCTAssertTrue(reachable, "The mock device test server should be running")
   }

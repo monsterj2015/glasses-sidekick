@@ -16,17 +16,64 @@ final class OrbSim {
   private(set) var blue = 0.66
   private(set) var levels = [Double](repeating: 0, count: OrbSim.ticks)
   private(set) var time = 0.0
+  /// The thinking arc's angle. Integrated, not worked out from the time, so slowing it for a
+  /// "think hard" question doesn't make it jump.
+  private(set) var spin = 0.0
+  /// 0 to 1: how much of "thinking hard" is showing (a slower spin, a deeper glow).
+  private(set) var depth = 0.0
   private var last: Date?
+  private var pulseKind: Pulse?
+  private var pulseAt: Double?
+  private var pulseWaiting: Pulse?
+
+  /// One ring sent out from the lens when a reply lands: mint, or amber when it was kept for
+  /// the PC because the PC can't be reached.
+  enum Pulse: Equatable { case reply, offline }
+  static let pulseLength = 0.9
+  /// How long after a change the lens keeps drawing at full rate before it may stop: the
+  /// blend (time constant 0.15 s) and a pulse are both over by then.
+  static let settle = 1.5
+  /// One turn of the thinking arc, in seconds; thinking hard turns at half that speed.
+  static let turn = 1.6
+
+  /// The pulse for a change of state, if any: a reply arriving, or a command kept for later.
+  static func pulse(from before: SidekickState, to now: SidekickState) -> Pulse? {
+    switch (before, now) {
+    case (.thinking, .speaking), (.thinking, .idle): return .reply
+    case (.thinking, .offline), (.listening, .offline): return .offline
+    default: return nil
+    }
+  }
+
+  /// Starts a pulse on the next frame.
+  func pulse(_ kind: Pulse) { pulseWaiting = kind }
+
+  /// The pulse being shown, and how far through it it is (0 to 1); nil when none is.
+  var pulseNow: (kind: Pulse, progress: Double)? {
+    guard let kind = pulseKind, let at = pulseAt else { return nil }
+    let progress = (time - at) / Self.pulseLength
+    return progress < 1 ? (kind: kind, progress: max(0, progress)) : nil
+  }
 
   func weight(_ state: SidekickState) -> Double { weights[state] ?? 0 }
 
   /// Moves everything one step toward `state`. With `snap` (reduced motion) it arrives at once.
-  func step(to state: SidekickState, mic: Double, at date: Date, snap: Bool = false) {
+  /// `deep`: the question being answered is a "think hard" one.
+  func step(to state: SidekickState, mic: Double, at date: Date, snap: Bool = false, deep: Bool = false) {
     let dt = min(0.25, max(0, last.map { date.timeIntervalSince($0) } ?? 0))
     let first = last == nil
     last = date
     time += dt
     let k = snap || first ? 1 : 1 - exp(-dt / Self.follow)
+    if let waiting = pulseWaiting {
+      pulseKind = waiting
+      pulseAt = time
+      pulseWaiting = nil
+    }
+    // Reduce Motion: nothing is sent out from the lens.
+    if snap { pulseKind = nil }
+    depth += ((deep && state == .thinking ? 1.0 : 0.0) - depth) * k
+    spin += dt * 2 * .pi / (Self.turn * (1 + depth))
     for each in SidekickState.allCases {
       let goal = each == state ? 1.0 : 0.0
       let now = weights[each] ?? 0
@@ -59,7 +106,13 @@ final class OrbSim {
 struct StateOrb: View {
   let state: SidekickState
   var size: CGFloat = 236
+  /// A "think hard" question is being answered: the arc turns slower and the glow deepens.
+  var deep = false
   @State private var sim = OrbSim()
+  /// Until when the lens keeps drawing after a change, even in a state that doesn't move.
+  @State private var settleUntil = Date.distantPast
+  /// Drawn only while on screen: another tab, or the app in the background, costs nothing.
+  @State private var visible = false
   @EnvironmentObject private var effects: EffectsMonitor
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.colorSchemeContrast) private var contrast
@@ -70,13 +123,30 @@ struct StateOrb: View {
   var body: some View {
     let level = effects.level
     let still = level == .still
-    TimelineView(
-      .animation(minimumInterval: 1 / level.lensRate(active: state.isActive), paused: scenePhase != .active)
-    ) { timeline in
+    // Listening, thinking and speaking move all the time; Ready only breathes at the Full
+    // level; every other state is drawn until it has settled, and then not at all.
+    let breathes = level.breathes && state == .idle
+    let schedule = LensSchedule(
+      fast: 1 / level.lensRate(active: true), slow: breathes ? 1 / level.lensRate(active: false) : nil,
+      busyUntil: state.isActive ? .distantFuture : settleUntil, paused: scenePhase != .active || !visible)
+    TimelineView(schedule) { timeline in
       Canvas { context, box in
-        sim.step(to: state, mic: LevelMeter.shared.mic, at: timeline.date, snap: still)
-        draw(&context, box, still: still, glow: level.glow)
+        sim.step(to: state, mic: LevelMeter.shared.mic, at: timeline.date, snap: still, deep: deep)
+        draw(&context, box, still: still, glow: level.glow, breathes: level.breathes)
       }
+    }
+    // A new schedule starts a new timeline, so a stopped lens wakes up for the next change.
+    .id(schedule)
+    .onChange(of: state) { before, now in
+      settleUntil = Date().addingTimeInterval(OrbSim.settle)
+      // A pulse nobody sees is not sent: it would be caught half-way when the lens is back.
+      if !still, visible, scenePhase == .active, let kind = OrbSim.pulse(from: before, to: now) { sim.pulse(kind) }
+    }
+    .onChange(of: deep) { _, _ in settleUntil = Date().addingTimeInterval(OrbSim.settle) }
+    // Back on screen or in the foreground: draw until settled, so a change made while hidden
+    // is finished instead of being left half-blended on one frame.
+    .onChange(of: scenePhase) { _, phase in
+      if phase == .active { settleUntil = Date().addingTimeInterval(OrbSim.settle) }
     }
     .frame(width: canvas, height: canvas)
     .overlay {
@@ -90,6 +160,12 @@ struct StateOrb: View {
     .accessibilityLabel("Sidekick is \(state.word.lowercased())")
     .accessibilityAddTraits(.updatesFrequently)
     .accessibilityIdentifier("state_orb")
+    // On the outermost view, whose identity never changes (the timeline's does).
+    .onAppear {
+      visible = true
+      settleUntil = Date().addingTimeInterval(OrbSim.settle)
+    }
+    .onDisappear { visible = false }
   }
 
   private func point(_ center: CGPoint, _ radius: Double, _ angle: Double) -> CGPoint {
@@ -107,7 +183,7 @@ struct StateOrb: View {
     return path
   }
 
-  private func draw(_ g: inout GraphicsContext, _ box: CGSize, still: Bool, glow: Bool) {
+  private func draw(_ g: inout GraphicsContext, _ box: CGSize, still: Bool, glow: Bool, breathes: Bool) {
     let k = Double(box.width) / 300
     let c = CGPoint(x: box.width / 2, y: box.height / 2)
     let t = sim.time
@@ -119,7 +195,11 @@ struct StateOrb: View {
     let paused = sim.weight(.paused)
     let offline = sim.weight(.offline)
     let failed = sim.weight(.error)
-    let breath = still ? 0.5 : 0.5 + 0.5 * sin(2 * .pi * t / 4)
+    // Ready breathes only at the Full level: below it the lens stops drawing once settled.
+    let breath = still || !breathes ? 0.5 : 0.5 + 0.5 * sin(2 * .pi * t / 4)
+    // Thinking hard: a slower swell (five seconds) on top of a deeper glow.
+    let depth = sim.depth * thinking
+    let swell = still ? 0.5 : 0.5 + 0.5 * sin(2 * .pi * t / 5)
     let mic = LevelMeter.shared.mic
     // There is no level for the reply's audio yet, so the speaking ring moves on a fixed curve.
     let talk = still ? 0.5 : 0.5 + 0.5 * sin(6.2 * t) * sin(1.7 * t)
@@ -134,15 +214,24 @@ struct StateOrb: View {
           Gradient(colors: [Theme.Palette.accent.opacity((0.08 + 0.12 * breath) * idle), Theme.Palette.accent.opacity(0)]),
           center: c, startRadius: 60 * k, endRadius: 148 * k))
       var alpha = 0.13 + 0.10 * idle * breath + 0.20 * listening * mic + 0.14 * speaking * talk + 0.10 * thinking
+      alpha += depth * (0.10 + 0.14 * swell)
       alpha *= max(0, 1 - 0.65 * paused - 0.75 * offline - 0.3 * failed)
       g.fill(
         circle(c, 148 * k),
         with: .radialGradient(
           Gradient(colors: [color.opacity(alpha), color.opacity(0)]), center: c, startRadius: 60 * k, endRadius: 148 * k))
+      if depth > 0.01 {
+        // The deeper glow starts closer in, so the whole lens seems lit from inside.
+        g.fill(
+          circle(c, 148 * k),
+          with: .radialGradient(
+            Gradient(colors: [color.opacity(depth * (0.12 + 0.12 * swell)), color.opacity(0)]), center: c,
+            startRadius: 30 * k, endRadius: 148 * k))
+      }
     }
 
     // Bezel ticks. While listening each one is a meter bar; while thinking a comet runs round.
-    let head = t * 2 * .pi / 1.6
+    let head = sim.spin
     for index in 0..<OrbSim.ticks {
       let major = index % 6 == 0
       let angle = top + Double(index) / Double(OrbSim.ticks) * 2 * .pi
@@ -175,6 +264,7 @@ struct StateOrb: View {
     }
 
     // Idle halo.
+    // Without breathing (below Full) the halo holds still at its middle size.
     if idle > 0.01, !still {
       g.stroke(
         circle(c, (84 + 5 * breath) * k), with: .color(Theme.Palette.accent.opacity((0.20 + 0.40 * breath) * idle)),
@@ -193,7 +283,7 @@ struct StateOrb: View {
           style: StrokeStyle(lineWidth: 3 * k, lineCap: .round))
       }
       g.fill(circle(point(c, 90 * k, lead), 3.2 * k), with: .color(color.opacity(thinking)))
-      let other = still ? top + .pi : -t * 2 * .pi / 2.6
+      let other = still ? top + .pi : -sim.spin * OrbSim.turn / 2.6
       g.stroke(
         arc(c, 98 * k, from: other, to: other + 0.7), with: .color(color.opacity(0.45 * thinking)),
         style: StrokeStyle(lineWidth: 2 * k, lineCap: .round))
@@ -242,7 +332,9 @@ struct StateOrb: View {
 
     // Main ring. Dotted when offline; with a gap at the lower right after an error.
     var ringPath = circle(c, 76 * k)
-    var style = StrokeStyle(lineWidth: (contrast == .increased ? 3.5 : 2.5) * k, lineCap: .round)
+    // While listening the ring itself follows your voice, thickening as you speak up.
+    let width = (contrast == .increased ? 3.5 : 2.5) + 3 * mic * listening
+    var style = StrokeStyle(lineWidth: width * k, lineCap: .round)
     if offline > 0.5 {
       style.dash = [CGFloat(3 * k), CGFloat(9 * k)]
     } else if failed > 0.5 {
@@ -255,5 +347,45 @@ struct StateOrb: View {
     } else {
       g.stroke(ringPath, with: .color(color), style: style)
     }
+
+    // A reply landing: one ring goes out from the lens and fades (amber when kept for the PC).
+    if let pulse = sim.pulseNow {
+      let p = pulse.progress
+      let tint = pulse.kind == .reply ? Theme.Palette.accent : Theme.Palette.warn
+      let out = 1 - pow(1 - p, 3)
+      g.stroke(
+        circle(c, (78 + 60 * out) * k), with: .color(tint.opacity(0.85 * (1 - p))), lineWidth: (3.5 - 2 * p) * k)
+      if glow {
+        g.fill(
+          circle(c, 148 * k),
+          with: .radialGradient(
+            Gradient(colors: [tint.opacity(0.26 * (1 - p)), tint.opacity(0)]), center: c, startRadius: 70 * k,
+            endRadius: 148 * k))
+      }
+    }
+  }
+}
+
+/// When the lens draws: every `fast` seconds until `busyUntil`, then every `slow` seconds, or
+/// not at all when `slow` is nil. Paused (off screen, app in the background, the always-on
+/// display) it draws one frame and stops. Pure, so it is unit tested.
+struct LensSchedule: TimelineSchedule, Hashable {
+  var fast: TimeInterval
+  var slow: TimeInterval?
+  var busyUntil: Date
+  var paused: Bool
+
+  func entries(from start: Date, mode: TimelineScheduleMode) -> AnySequence<Date> {
+    if paused { return AnySequence([start]) }
+    if case .lowFrequency = mode { return AnySequence([start]) }
+    let fast = fast
+    let slow = slow
+    let end = busyUntil
+    return AnySequence(
+      sequence(first: start) { last in
+        if last < end { return last.addingTimeInterval(fast) }
+        guard let slow else { return nil }
+        return last.addingTimeInterval(slow)
+      })
   }
 }

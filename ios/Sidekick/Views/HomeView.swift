@@ -53,7 +53,7 @@ struct HomeView: View {
         .scrollDismissesKeyboard(.interactively)
         // The newest reply is brought fully into view, clear of the command bar.
         .onChange(of: latestMark) { _, _ in
-          withAnimation(Theme.Motion.base) { scroller.scrollTo("latest_reply", anchor: .bottom) }
+          withAnimation(Theme.Motion.unlessReduced(Theme.Motion.base)) { scroller.scrollTo("latest_reply", anchor: .bottom) }
         }
       }
       .background(Theme.Palette.void.ignoresSafeArea())
@@ -79,6 +79,14 @@ struct HomeView: View {
       .sensoryFeedback(Haptics.picked, trigger: model.attachPhoto)
       .sensoryFeedback(Haptics.picked, trigger: model.selectedSource)
     }
+  }
+
+  /// A "think hard" question the PC's deep tier is answering: the lens slows and glows deeper.
+  private var thinkingHard: Bool {
+    guard state == .thinking, model.backendStatus?.features?.deep == true, let item = model.history.first,
+      item.state == .working
+    else { return false }
+    return ThinkHard.asked(item.transcript)
   }
 
   /// The newest reply's id once it saved something; nil otherwise.
@@ -214,7 +222,7 @@ struct HomeView: View {
         model.setPaused(false)
       }
     } label: {
-      StateOrb(state: state, size: typeSize.isAccessibilitySize ? 140 : 236)
+      StateOrb(state: state, size: typeSize.isAccessibilitySize ? 140 : 236, deep: thinkingHard)
     }
     .buttonStyle(.plain)
     .accessibilityHint(model.speaking ? "Double tap to stop speaking" : (model.micPaused ? "Double tap to resume" : ""))
@@ -258,7 +266,7 @@ struct HomeView: View {
     .foregroundStyle(Theme.Palette.text2)
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity, minHeight: 58, alignment: .top)
-    .animation(Theme.Motion.base, value: state)
+    .animation(Theme.Motion.unlessReduced(Theme.Motion.base), value: state)
   }
 
   // MARK: Cards

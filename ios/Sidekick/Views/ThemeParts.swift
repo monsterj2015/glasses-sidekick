@@ -154,6 +154,7 @@ struct RingGauge: View {
   let fraction: Double
   var side: CGFloat = 112
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var shown: Double = 0
 
   nonisolated static var warnAt: Double { 0.8 }
@@ -196,7 +197,11 @@ struct RingGauge: View {
           .font(.system(size: 26, weight: .bold).width(.expanded)).monospacedDigit()
           .foregroundStyle(fraction >= Self.warnAt ? color : Theme.Palette.text)
           .contentTransition(.numericText())
-        Text("of budget").font(.caption2).foregroundStyle(Theme.Palette.text3)
+        // The ring stays one size, so at the largest text the caption would be cut off: the
+        // card's own words ("of $15.00") say it there, and VoiceOver reads the whole label.
+        if !typeSize.isAccessibilitySize {
+          Text("of budget").font(.caption2).foregroundStyle(Theme.Palette.text3)
+        }
       }
     }
     .frame(width: side, height: side)

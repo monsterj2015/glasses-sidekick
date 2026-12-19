@@ -409,7 +409,8 @@ struct SettingsView: View {
             LabeledContent("Voice", value: "Phone voice only")
           } else {
             Picker("Voice", selection: $model.voiceID) {
-              Text("Backend default").tag("")
+              // The PC picks it (its .env, else its first voice): plain words, as for the phone voice.
+              Text("Automatic").tag("")
               ForEach(model.voices) { Text($0.label).tag($0.id) }
             }
             .accessibilityIdentifier("voice_picker")

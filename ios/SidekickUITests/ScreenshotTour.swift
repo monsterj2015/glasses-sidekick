@@ -244,8 +244,9 @@ final class ScreenshotTour: XCTestCase {
       "SIDEKICK_TOKEN": "ci-token",
       "SIDEKICK_SOURCE": source,
     ].merging(env) { _, new in new }
+    MockServer.forget(portFilePath)
     app.launch()
-    mockClient = MockDeviceTestClient(portFilePath: portFilePath)
+    mockClient = MockServer.client(portFile: portFilePath) ?? MockDeviceTestClient(portFilePath: portFilePath)
     let reachable = await mockClient.waitForServer(timeout: 15)
     XCTAssertTrue(reachable, "The mock device test server should be running")
   }
@@ -370,16 +371,32 @@ final class ScreenshotTour: XCTestCase {
     let byID = element(id)
     let byLabel = app.buttons.matching(NSPredicate(format: "label == %@", id)).firstMatch
     for _ in 0..<12 {
-      if byID.exists, byID.isHittable { return byID }
-      if byLabel.exists, byLabel.isHittable { return byLabel }
+      if clear(byID) { return byID }
+      if clear(byLabel) { return byLabel }
       swipeUp()
     }
     return byID.exists ? byID : byLabel
   }
 
+  /// On screen and clear of the header and the tab bar. `isHittable` alone said yes for a
+  /// Settings row at the largest text that then had no point to tap (run 50519316627,
+  /// testTour7): the row was partly under a bar.
+  private func clear(_ item: XCUIElement) -> Bool {
+    guard item.exists, item.isHittable else { return false }
+    let frame = item.frame
+    let screen = app.frame
+    return frame.height > 0 && frame.minY > screen.minY + 100 && frame.maxY < screen.maxY - 110
+  }
+
+  /// Goes back and waits for the page to have gone, so the next look at the list isn't taken
+  /// in the middle of the slide back.
   private func goBack() {
     let back = app.navigationBars.buttons.element(boundBy: 0)
-    if back.waitForExistence(timeout: 5) { back.tap() }
+    guard back.waitForExistence(timeout: 5) else { return }
+    back.tap()
+    if !waitUntilGone(back, timeout: 5) {
+      XCTContext.runActivity(named: "The page was still there 5 s after Back") { _ in }
+    }
   }
 
   private func waitUntilGone(_ item: XCUIElement, timeout: TimeInterval) -> Bool {

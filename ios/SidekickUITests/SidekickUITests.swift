@@ -40,9 +40,10 @@ final class SidekickUITests: XCTestCase {
     app.launchEnvironment["SIDEKICK_BACKEND_URL"] = backend
     app.launchEnvironment["SIDEKICK_TOKEN"] = "ci-token"
     app.launchEnvironment["SIDEKICK_SOURCE"] = source
+    MockServer.forget(portFilePath)
     app.launch()
     // Create the client after launch so the app has had time to write the port file.
-    mockClient = MockDeviceTestClient(portFilePath: portFilePath)
+    mockClient = MockServer.client(portFile: portFilePath) ?? MockDeviceTestClient(portFilePath: portFilePath)
     let reachable = await mockClient.waitForServer(timeout: 15)
     XCTAssertTrue(reachable, "The mock device test server should be running")
   }
@@ -358,7 +359,11 @@ final class SidekickUITests: XCTestCase {
   func testSettingsListsTheBackendVoices() async throws {
     await launch(source: "testImage")
     app.openTab("Settings")
-    XCTAssertTrue(anyElement(containing: "Backend default").waitForExistence(timeout: 20), "The voice picker should appear")
+    // The picker appears only once the PC has listed its voices; its default reads "Automatic".
+    let picker = app.descendants(matching: .any).matching(identifier: "voice_picker").firstMatch
+    XCTAssertTrue(picker.waitForExistence(timeout: 20), "The voice picker should appear")
+    let shown = [picker.label, picker.value as? String ?? ""].joined(separator: " ")
+    XCTAssertTrue(shown.contains("Automatic"), "Its default is said plainly. It shows: \(shown)")
   }
 
   func testUnreachableBackendQueuesTheCommand() async throws {
