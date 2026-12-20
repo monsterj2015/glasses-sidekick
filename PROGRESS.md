@@ -116,6 +116,8 @@ Older rounds: [docs/history](docs/history). Decisions: [docs/DECISIONS.md](docs/
 
 One policy (`sidekick/policy.py`): routing and quick answers on Haiku 5.5, photo reads on Sonnet 5.5, nightly and weekly batches and plans on Opus 5.5 (new, priced in `config.py` from the pricing page), think hard on Fable 5.2. Every call logs why (`usage.reason`); the reply's route carries it (`data.route.reason`, in the fixtures), the phone card shows "Why this model: …", and `sidekick report` prints it after each model's cost. A quick answer moves up one step only when the fast model passes it up, never once the budget warning is on, and keeps its own answer if the smart model's day is spent. Each model family has a daily cap inside the guards. The nightly review now runs on Opus. Tests: `test_policy.py`, `test_routes.py`, `test_report.py`, `ContractTests`.
 
+CI for Part 0 and 1A: run 50546549188 red (the new cut-text check found "Voice" on Settings at the largest size, and two phone tests counted the old number of deep photo rules), run 50551257979 red on the same tour screen (two unplaced items where the list runs under the tab bar; nothing cut in the screenshot; time box reached, Collan chose to filter those), run 50555824803 green with every test on its first try; `main` promoted to 26789d4.
+
 ## The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |

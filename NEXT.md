@@ -2,7 +2,7 @@
 
 Updated at every stop, so a new session or a compaction starts here. Read CLAUDE.md, then this, then PROGRESS.md.
 
-**Where:** Round C (approved Dec 19; hard stop Dec 24, 6 PM Central: main green with a tested build to sideload before the glasses arrive Dec 25). On `work`: Part 0 (2c2b0b7), the Settings large-text fix from iOS run 50546549188 (52b639b; that run also had two stale deep-rule counts, fixed in 81ce94a), and Part 1A, the model policy (81ce94a). CI on 81ce94a: backend run 50551258007 green; iOS run 50551257979 red on one test only, `testTour7LargestTextAndBoldSettings`, the second run in a row (time box reached, options put to Collan): the audit flagged two unlabelled "Text clipped" items on the first Settings screen at the largest size, where nothing is cut in the screenshot; they sit where the list runs under the tab bar, so the audit likely counts text half-hidden at the screen edge (the first run's "Voice" was likely the same). Collan chose (Dec 19): the tour ignores clipped items at the screen edge or under the tab bar, and items with no element; pushed for a third run. Then `promote.py`, the Part 0 phone test, `tested.py`.
+**Where:** Round C (approved Dec 19; hard stop Dec 24, 6 PM Central). Part 0 and Part 1A are green in iOS run 50555824803 (26789d4, every test on its first try; backend 50555824767), and `main` is promoted to it. Waiting: Collan's Part 0 phone test of that build (`PHONE_TEST.md`); then `py -3.12 scripts/tested.py 50555824803`. The only AUDIT "Text clipped" lines left are the two unplaced items on Settings at the largest size. Next for me: Part 1B.
 
 **Then, in order:** Part 1B, the nightly chief of staff; 1C, self-tuning; Playwright dashboard tests; Part 2.
 
