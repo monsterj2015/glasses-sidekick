@@ -60,12 +60,25 @@ def clashes(g: Grid) -> list[str]:
     return out
 
 
-def solve(g: Grid, limit: int = 2) -> list[Grid]:
-    """Up to `limit` solutions, by backtracking on the cell with the fewest candidates."""
+class TooHard(Exception):
+    """The search ran past its step limit (a request must not hang on one grid)."""
+
+
+MAX_STEPS = 20_000
+
+
+def solve(g: Grid, limit: int = 2, max_steps: int | None = None) -> list[Grid]:
+    """Up to `limit` solutions, by backtracking on the cell with the fewest candidates.
+    Raises TooHard past `max_steps` guesses."""
     work = [row[:] for row in g]
     found: list[Grid] = []
+    steps = 0
 
     def step() -> bool:
+        nonlocal steps
+        steps += 1
+        if steps > (max_steps or MAX_STEPS):
+            raise TooHard
         best = None
         for r in range(9):
             for c in range(9):
@@ -140,19 +153,42 @@ class Sudoku(Puzzle):
                 return Outcome("I can't see a Sudoku. " + self.needs_photo_speech, "No grid.")
             printed = _printed(reading)
             if state.get("givens") != printed:
-                found = solve(printed)
+                try:
+                    found = solve(printed)
+                except TooHard:
+                    say = "That grid is too hard for me to check as I read it. Try another photo."
+                    return Outcome(say, say)
                 if not found:
                     say = "That grid has no solution as I read it; a digit is probably misread."
                     return Outcome(say + " Try another photo.", say)
                 state.update(givens=printed, solution=found[0], unique=len(found) == 1)
                 session.hint_level = 0
+                state.pop("hinted", None)
             state["now"] = parse(reading.rows)
+            hinted = state.get("hinted")
+            if hinted and state["now"][hinted[0]][hinted[1]]:
+                # The hinted cell is filled in: the next hint starts with a nudge again.
+                session.hint_level = 0
+                state.pop("hinted", None)
         if "solution" not in state:
             return Outcome(self.needs_photo_speech, self.needs_photo_speech)
         now, solution, givens = state["now"], state["solution"], state["givens"]
-        wrong = [
-            (r, c) for r in range(9) for c in range(9) if now[r][c] and now[r][c] != solution[r][c]
-        ]
+        if state.get("unique"):
+            wrong = [
+                (r, c)
+                for r in range(9)
+                for c in range(9)
+                if now[r][c] and now[r][c] != solution[r][c]
+            ]
+        else:
+            # More than one answer: a digit off this one solution may fit another, so only
+            # a clash with the row, column or box counts as wrong.
+            wrong = [
+                (r, c)
+                for r in range(9)
+                for c in range(9)
+                if now[r][c] and now[r][c] not in candidates(_without(now, r, c), r, c)
+            ]
         if wrong:
             r, c = wrong[0]
             say = f"The {now[r][c]} in row {r + 1}, column {c + 1} doesn't fit."
@@ -161,8 +197,14 @@ class Sudoku(Puzzle):
             return Outcome(say, say, _grid(givens, now, (r, c)), "Check")
         if all(all(row) for row in now):
             return Outcome("Solved. Every digit fits.", "Solved.", _grid(givens, now), "Solved")
-        level = session.hint_level = min(session.hint_level + 1, 3)
+        if reading is None or session.hint_level == 0:
+            # Asked for a hint (or the first look at a grid): one rung up. A photo alone
+            # repeats the current rung, so checking your work never gives the answer away.
+            session.hint_level = min(session.hint_level + 1, 3)
+        level = session.hint_level
         hint = next_cell(now)
+        if hint is not None:
+            state["hinted"] = [hint[0], hint[1]]
         if level == 3 or hint is None:
             say = "The whole grid is on the screen."
             if not state.get("unique"):
@@ -190,3 +232,9 @@ def _printed(reading: SudokuReading) -> Grid:
 def _grid(givens: Grid, cells: Grid, mark: tuple[int, int] | None = None):
     given = [[bool(givens[r][c]) for c in range(9)] for r in range(9)]
     return grid("Sudoku", cells, given, mark)
+
+
+def _without(g: Grid, r: int, c: int) -> Grid:
+    out = [row[:] for row in g]
+    out[r][c] = 0
+    return out

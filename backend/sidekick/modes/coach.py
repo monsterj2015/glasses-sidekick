@@ -14,12 +14,22 @@ from ..coach import engine as eng
 from .base import CommandContext, Mode, Reply
 
 # Said while a coach session is live, these go to the coach (pipeline.py), not to routing.
+# Puzzle-shaped phrases only: a bare "ways", "people", "double" or "20 percent" turns up in
+# ordinary speech ("two ways to do it", "double check the stove", "20 percent of 80").
+_N = r"(?:\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)"
 FOLLOW_UP = re.compile(
-    r"\b(?:hint|clue|nudge|next step|what now|what next|answer|solution|start over|"
-    r"new (?:cube|puzzle|one)|help is (?:ok|okay|fine|allowed)|next move|check (?:my|it)|"
-    r"\d+(?:\.\d)?\s*(?:%|percent)|ways|people|of us|no tip|tip on|halve|double|triple|"
-    r"for (?:\d+|two|three|four|five|six|eight|ten|twelve)\b(?:\s+(?:people|servings?))?|"
-    r"for (?:an? |\d+ )?(?:hours?|minutes?))\b",
+    r"\b(?:give me a hint|a hint|another hint|hint please|clue|nudge|next step|what now|"
+    r"what next|(?:the|whole) answer|(?:the|whole) solution|all of it|give up|start over|"
+    r"new (?:cube|puzzle|one)|"
+    r"help is (?:ok|okay|fine|allowed)|next move|next face|check (?:my|it)|"
+    rf"(?:split|divide)\b.{{0,20}}\b{_N} ways|{_N} ways instead|"
+    rf"split (?:it|this|the bill|the check) in half|{_N} of us|between {_N}|"
+    rf"{_N} people|\d+(?:\.\d)? ?(?:%|percent) tip|tip (?:of )?\d+|make it \d+(?:\.\d)? ?"
+    r"(?:%|percent)|no tip|tip on|before tax|after tax|halve it|half the recipe|"
+    r"double it|double the recipe|triple it|"
+    rf"(?:make it|make this|scale it|scale this) (?:for|to) {_N}|(?:for|to) {_N} servings?|"
+    rf"\d+ (?:x|times|batch(?:es)?)\b|"
+    rf"(?:park|stay|leave it)\b.{{0,20}}\bfor (?:half an|an?|{_N}) (?:hours?|minutes?))\b",
     re.IGNORECASE,
 )
 

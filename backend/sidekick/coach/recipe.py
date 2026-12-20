@@ -41,9 +41,17 @@ Copy; never convert. If no recipe is in view, say recipe_in_view false.
 VULGAR = {"½": "1/2", "⅓": "1/3", "⅔": "2/3", "¼": "1/4", "¾": "3/4", "⅛": "1/8"}
 WORDS = {"half": Fraction(1, 2), "double": Fraction(2), "triple": Fraction(3)}
 FOR_N = re.compile(r"\b(?:for|to|serves?|feed|feeds)\s+(\d+)\b", re.I)
-TIMES = re.compile(r"\b(\d+(?:\.\d+)?|half|double|triple)\b\s*(?:x|times|the recipe)?", re.I)
+# A number scales only with x, times or batches after it ("1.5 times", "2 and a half times",
+# "3 batches"), so "make it 18 percent" or "1/2 cup" never does.
+TIMES = re.compile(
+    r"\b(\d+(?:\.\d+)?)\s*(and a half)?\s*(?:x|times|batch(?:es)?)\b|"
+    r"\bx\s*(\d+(?:\.\d+)?)\b",
+    re.I,
+)
+HALVE = re.compile(r"\bhalve\b|\bhalf (?:the|this) recipe\b|\bhalf (?:of )?it\b|\bin half\b", re.I)
 NUMBER_WORDS = {
-    "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "eight": 8, "ten": 10, "twelve": 12,
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+    "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
 }  # fmt: skip
 TSP_PER = {"tsp": 1, "tbsp": 3, "cup": 48}  # teaspoons in each
 UNIT_NAMES = {
@@ -116,14 +124,18 @@ def factor(said: str, serves: int | None) -> tuple[Fraction | None, str]:
             )
         n = int(target.group(1))
         return Fraction(n, serves), f"for {n} instead of {serves}"
-    if re.search(r"\bhalve\b|\bhalf\b", lowered):
-        return Fraction(1, 2), "halved"
     times = TIMES.search(lowered)
     if times:
-        word = times.group(1)
-        value = WORDS.get(word) or Fraction(word)
+        word, half = times.group(1) or times.group(3), times.group(2)
+        value = (WORDS.get(word) or Fraction(word)) + (Fraction(1, 2) if half else 0)
         if value > 0:
             return value, f"times {kitchen(value)}"
+    if HALVE.search(lowered):
+        return Fraction(1, 2), "halved"
+    if re.search(r"\bdouble\b", lowered):
+        return Fraction(2), "doubled"
+    if re.search(r"\btriple\b", lowered):
+        return Fraction(3), "tripled"
     return None, "Say how to scale it, like: make this for six, or halve it."
 
 
@@ -165,11 +177,12 @@ class Recipe(Puzzle):
                 continue
             new, unit = spoon_or_cup(value * by, item.unit)
             if not item.unit and re.search(r"\beggs?\b", item.name, re.I):
-                whole = max(1, round(new))
+                whole = max(1, int(new + Fraction(1, 2)))  # a half rounds up, always
                 eggs = eggs or whole != new
                 rows.append((item.name, str(whole)))
                 continue
-            rows.append((item.name, f"{kitchen(new)} {unit}".strip()))
+            shown = kitchen(new)
+            rows.append((item.name, shown if shown == "a pinch" else f"{shown} {unit}".strip()))
         say = f"Here's {recipe.title or 'the recipe'} {how}: {len(rows)} ingredients on the screen."
         if eggs:
             say += " The eggs are rounded to whole ones."

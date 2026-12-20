@@ -259,3 +259,157 @@ def test_the_coach_eval_scores_right_readings_as_passes(deps, fake):
     # And a wrong one fails: the bill's total misread.
     fake.answers = [right[0], right[1].model_copy(update={"total_cents": 3662}), *right[2:]]
     assert [c.ok for c in samples.run_coach_eval(deps.claude)][1] is False
+
+
+# --- Fixes from the review of the puzzles (Dec 19) -----------------------------------------
+
+
+def test_a_half_cent_tip_rounds_up_every_time():
+    bill = BillReading(
+        bill_in_view=True, items=[], subtotal_cents=3350, tax_cents=276, service_cents=None,
+        total_cents=3626,
+    )  # fmt: skip
+    # 15% of $33.50 is $5.025: a cent up, not down to the even $5.02.
+    out = Bill().advance(bill, Session(None, "bill"), "split this two ways with a 15 percent tip")
+    assert "tip of $5.03" in out.speech
+
+
+def test_a_bill_with_only_a_total_still_gets_a_tip():
+    bill = BillReading(
+        bill_in_view=True, items=[], subtotal_cents=None, tax_cents=None, service_cents=None,
+        total_cents=5000,
+    )  # fmt: skip
+    out = Bill().advance(bill, Session(None, "bill"), "split this 2 ways")
+    assert "tip of $10.00" in out.speech
+
+
+def test_a_percent_is_a_tip_only_when_tip_is_said():
+    out = Bill().advance(LUNCH, Session(None, "bill"), "the tax was 8 percent, split this two ways")
+    assert "20 percent tip" in out.speech
+    halves = Bill().advance(LUNCH, Session(None, "bill"), "split the check in half")
+    assert "Each of 2" in halves.speech
+
+
+def test_a_time_limit_ending_before_a_ban_says_the_limit():
+    sign = SignReading(sign_in_view=True, rules=[
+        Rule(kind="time_limit", days=[], start="08:00", end="18:00", limit_minutes=60,
+             permit=None, words="1 hour parking"),
+        Rule(kind="no_parking", days=["mon", "tue", "wed", "thu", "fri"], start="16:00",
+             end="18:00", limit_minutes=None, permit=None, words="No parking 4-6pm"),
+    ])  # fmt: skip
+    out = Parking().check_at(sign, Session(None, "parking"), "can I park here", at(21, 14, 30))
+    assert out.speech == "Yes, for 1 hour: until 3:30 PM."
+    # Staying past the ban's start still says when to move.
+    longer = Parking().check_at(sign, Session(None, "parking"), "can I park here", at(21, 15, 30))
+    assert longer.speech == "Yes, but move by 4:00 PM: No parking 4-6pm."
+
+
+def test_half_an_hour_and_bad_clock_times():
+    from sidekick.coach.parking import _stay
+
+    assert _stay("can I park here for half an hour").total_seconds() == 1800
+    assert _stay("for five hours").total_seconds() == 5 * 3600
+    bad = SIGN.model_copy(deep=True)
+    bad.rules[0].end = "24:59"
+    assert any("not a 24-hour time" in p for p in Parking().problems(bad, Session(None, "parking")))
+
+
+def test_recipe_scaling_needs_times_or_batches_after_a_number():
+    from sidekick.coach.recipe import factor
+
+    assert factor("make it 18 percent", 4)[0] is None
+    assert factor("make it 1 and a half times", 4)[0] == Fraction(3, 2)
+    assert factor("add half a cup more milk then double it", 4)[0] == 2
+    assert factor("make this for seven", 4)[0] == Fraction(7, 4)
+    assert factor("halve this recipe", 4)[0] == Fraction(1, 2)
+    assert factor("x2", 4)[0] == 2
+
+
+def test_a_pinch_has_no_unit_and_half_eggs_round_up():
+    card = RecipeReading(
+        recipe_in_view=True, title="Bake", serves=4,
+        ingredients=[
+            Ingredient(amount="1/8", unit="tsp", name="salt"),
+            Ingredient(amount="5", unit="", name="eggs"),
+        ],
+    )  # fmt: skip
+    out = Recipe().advance(card, Session(None, "recipe"), "make this for one")
+    assert "salt: a pinch tsp" not in out.display and "a pinch" in out.display
+    halved = Recipe().advance(card, Session(None, "recipe"), "halve this recipe")
+    assert "eggs: 3" in halved.display  # 2 1/2 eggs, rounded up
+
+
+def _hand(rows, r, c, d):
+    rows, hand = list(rows), list(NONE_BY_HAND)
+    rows[r] = rows[r][:c] + str(d) + rows[r][c + 1 :]
+    hand[r] = hand[r][:c] + "h" + hand[r][c + 1 :]
+    return rows, hand
+
+
+def test_a_photo_never_climbs_the_sudoku_ladder():
+    session = Session(None, "sudoku", help_ok=True)
+    assert Sudoku().advance(sudoku(), session, "help").speech.startswith("Look at row ")
+    # The same grid again: the same nudge, not the cell.
+    assert Sudoku().advance(sudoku(), session, "check it").speech.startswith("Look at row ")
+    # The hinted cell filled in by hand: a nudge for the next one, never the whole grid.
+    r, c, d, _ = next_cell(parse(PUZZLE))
+    filled = Sudoku().advance(sudoku(*_hand(PUZZLE, r, c, d)), session, "check it")
+    assert filled.speech.startswith("Look at row "), filled.speech
+
+
+def test_a_grid_with_two_answers_accepts_either():
+    solved = solve(parse(PUZZLE))[0]
+    # A rectangle of two digits across two boxes: blanking it leaves two answers.
+    for r1 in range(9):
+        for r2 in range(r1 + 1, 9):
+            for c1 in range(9):
+                for c2 in range(c1 + 1, 9):
+                    a, b = solved[r1][c1], solved[r1][c2]
+                    boxes = {(r // 3, c // 3) for r in (r1, r2) for c in (c1, c2)}
+                    if solved[r2][c1] == b and solved[r2][c2] == a and len(boxes) == 2:
+                        break
+                else:
+                    continue
+                break
+            else:
+                continue
+            break
+        else:
+            continue
+        break
+    rows = ["".join(map(str, row)) for row in solved]
+    for r, c in ((r1, c1), (r1, c2), (r2, c1), (r2, c2)):
+        rows[r] = rows[r][:c] + "." + rows[r][c + 1 :]
+    found = solve(parse(rows))
+    assert len(found) == 2
+    other = found[1][r1][c1]
+    session = Session(None, "sudoku", help_ok=True)
+    out = Sudoku().advance(sudoku(*_hand(rows, r1, c1, other)), session, "check it")
+    assert "doesn't fit" not in out.speech
+
+
+def test_the_sudoku_search_stops_at_its_step_limit(monkeypatch):
+    from sidekick.coach import sudoku as module
+
+    monkeypatch.setattr(module, "MAX_STEPS", 5)
+    out = Sudoku().advance(sudoku(), Session(None, "sudoku", help_ok=True), "help")
+    assert out.speech.startswith("That grid is too hard for me to check")
+
+
+def test_follow_ups_are_puzzle_shaped():
+    from sidekick.coach.engine import HELP_OK
+    from sidekick.modes.coach import FOLLOW_UP
+
+    for ordinary in (
+        "how many people live in Texas", "I waited for 2 hours ago", "double check the stove",
+        "there are two ways to do it", "what's 20 percent of 80", "save this for two weeks",
+    ):  # fmt: skip
+        assert not FOLLOW_UP.search(ordinary), ordinary
+    for puzzle in (
+        "give me a hint", "split it three ways", "make it 18 percent", "for four of us",
+        "double it", "make it for 6", "what's the answer", "next face", "three ways instead",
+        "what if I stay for half an hour",
+    ):  # fmt: skip
+        assert FOLLOW_UP.search(puzzle), puzzle
+    assert not HELP_OK.search("it's fine, help me with this sudoku")
+    assert HELP_OK.search("help is OK") and HELP_OK.search("yes, outside help is fine")

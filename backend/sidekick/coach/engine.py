@@ -47,7 +47,13 @@ NO_HELP = re.compile(
 )
 NO_HELP_SPEECH = "Live help is off for rated games, exams and betting, so I'll sit this one out."
 
-HELP_OK = re.compile(r"\b(?:help is|it's|its|that's)\s+(?:ok|okay|fine|allowed)\b", re.I)
+# Said as an answer to "Is outside help OK here?"; a passing "it's fine" in the opener
+# doesn't count.
+HELP_OK = re.compile(
+    r"\b(?:outside )?help (?:is|'s) (?:ok|okay|fine|allowed)\b|"
+    r"\byes,? (?:outside )?help (?:is )?(?:ok|okay|fine|allowed)\b",
+    re.I,
+)
 HINT = re.compile(r"\b(?:hint|clue|nudge|next step|next move|what next|what now|more)\b", re.I)
 ANSWER = re.compile(
     r"\b(?:answer|solve it|solution|whole thing|all of it|give up|tell me everything)\b", re.I

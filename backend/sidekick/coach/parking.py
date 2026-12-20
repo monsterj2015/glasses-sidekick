@@ -60,15 +60,23 @@ with several panels is several rules. Read only the sign; if none is in view, sa
 sign_in_view false.
 """
 
-HHMM = re.compile(r"^([01]?\d|2[0-4]):([0-5]\d)$")
+HHMM = re.compile(r"^(?:([01]?\d|2[0-3]):([0-5]\d)|(24):(00))$")
 FOR_HOURS = re.compile(
-    r"\bfor\s+(\d+|an?|one|two|three|four)\s*(hours?|hrs?|minutes?|mins?)\b", re.I
+    r"\bfor\s+(half an|\d+|an?|one|two|three|four|five|six|seven|eight|ten|twelve|fifteen|"
+    r"twenty|thirty|forty five|ninety)\s*(hours?|hrs?|minutes?|mins?)\b",
+    re.I,
 )
-SMALL = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4}
+SMALL = {
+    "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "ten": 10, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30,
+    "forty five": 45, "ninety": 90,
+}  # fmt: skip
 
 
 def _minutes(hhmm: str) -> int:
-    h, m = HHMM.match(hhmm).groups()  # type: ignore[union-attr]
+    found = HHMM.match(hhmm)
+    assert found is not None, hhmm  # problems() refused any other form before this runs
+    h, m = (g for g in found.groups() if g is not None)
     return int(h) * 60 + int(m)
 
 
@@ -126,11 +134,12 @@ def verdict(rules: list[Rule], at: datetime, stay: timedelta) -> tuple[bool, str
     leave = at + stay
     if limit is not None:
         leave = min(leave, at + timedelta(minutes=limit))
+    # A ban that starts before you'd have to leave anyway; the limit when it ends first.
     soon = [
         (start, rule)
         for rule in rules
         if rule.kind in BANNED or rule.kind in ("loading_zone", "permit_only")
-        for start in [_next_start(rule, at, stay)]
+        for start in [_next_start(rule, at, leave - at)]
         if start is not None
     ]
     if soon:
@@ -138,7 +147,7 @@ def verdict(rules: list[Rule], at: datetime, stay: timedelta) -> tuple[bool, str
         what = rule.words or rule.kind.replace("_", " ")
         return True, f"Yes, but move by {clock.short(start)}: {what}."
     if limit is not None:
-        return True, f"Yes, for {_span(limit)}: until {clock.short(leave)}."
+        return True, f"Yes, for {_span(limit)}: until {clock.short(at + timedelta(minutes=limit))}."
     return True, "Yes, nothing on the sign stops you now."
 
 
@@ -153,8 +162,11 @@ def _stay(said: str) -> timedelta:
     m = FOR_HOURS.search(said)
     if not m:
         return timedelta(hours=2)
-    n = SMALL.get(m.group(1).lower()) or int(m.group(1))
-    return timedelta(hours=n) if m.group(2).lower().startswith("h") else timedelta(minutes=n)
+    word, unit = m.group(1).lower(), m.group(2).lower()
+    if word == "half an":
+        return timedelta(minutes=30) if unit.startswith("h") else timedelta(seconds=30)
+    n = SMALL.get(word) or int(word)
+    return timedelta(hours=n) if unit.startswith("h") else timedelta(minutes=n)
 
 
 class Parking(Puzzle):

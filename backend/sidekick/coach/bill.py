@@ -47,10 +47,18 @@ NUMBERS = {
 PEOPLE = re.compile(
     r"\b(\d+|two|three|four|five|six|seven|eight|nine|ten|twelve|half)\s*"
     r"(?:ways?|people|of us|persons?|-?way)\b|\bbetween\s+(\d+|two|three|four|five|six|seven|"
-    r"eight|nine|ten|twelve)\b|\b(?:split it|split this|split the bill) in (half)\b",
+    r"eight|nine|ten|twelve)\b|\bsplit (?:it|this|the bill|the check|the tab) in (half)\b",
     re.I,
 )
-TIP = re.compile(r"\b(\d{1,2}(?:\.\d)?)\s*(?:%|percent|per cent)", re.I)
+# A percent only counts as the tip when "tip" is said with it ("20 percent tip", "tip 18%"),
+# so "the tax was 8 percent" doesn't set one.
+TIP = re.compile(
+    r"\b(\d{1,2}(?:\.\d)?)\s*(?:%|percent|per cent)\s*(?:tip|gratuity)\b|"
+    r"\b(?:tip|gratuity)\s+(?:of\s+)?(\d{1,2}(?:\.\d)?)\s*(?:%|percent|per cent)|"
+    r"\bmake it (\d{1,2}(?:\.\d)?)\s*(?:%|percent|per cent)",
+    re.I,
+)
+ON_SUBTOTAL = re.compile(r"\btip on (?:the )?subtotal\b|\bbefore tax\b", re.I)
 NO_TIP = re.compile(r"\b(?:no tip|without (?:a )?tip|tip included)\b", re.I)
 ON_TOTAL = re.compile(r"\btip on (?:the )?total\b|\bafter tax\b", re.I)
 
@@ -117,20 +125,25 @@ class Bill(Puzzle):
             state["people"] = people
         tip = TIP.search(said)
         if tip:
-            state["tip"] = float(tip.group(1))
+            state["tip"] = float(next(g for g in tip.groups() if g))
         if NO_TIP.search(said):
             state["tip"] = 0.0
         if ON_TOTAL.search(said):
             state["tip_on_total"] = True
+        if ON_SUBTOTAL.search(said):
+            state["tip_on_total"] = False
         return self._split(state)
 
     def _split(self, state: dict) -> Outcome:
         bill = BillReading(**state["bill"])
-        subtotal = (
-            bill.subtotal_cents
-            if bill.subtotal_cents is not None
-            else sum(i.cents for i in bill.items)
-        )
+        extras = (bill.tax_cents or 0) + (bill.service_cents or 0)
+        if bill.subtotal_cents is not None:
+            subtotal = bill.subtotal_cents
+        elif bill.items:
+            subtotal = sum(i.cents for i in bill.items)
+        else:
+            # Only a total was read: the subtotal is what's left after tax and service.
+            subtotal = (bill.total_cents or 0) - extras
         total = (
             bill.total_cents
             if bill.total_cents is not None
@@ -140,7 +153,8 @@ class Bill(Puzzle):
         if pct is None:
             pct = 0.0 if bill.service_cents else 20.0
         base = total if state.get("tip_on_total") else subtotal
-        tip = round(base * pct / 100)
+        # Whole cents, a half cent rounded up (float round() rounds halves to even).
+        tip = (base * round(pct * 10) + 500) // 1000
         grand = total + tip
         people = max(1, int(state.get("people") or 1))
         each, extra = divmod(grand, people)
