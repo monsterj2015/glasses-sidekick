@@ -373,7 +373,7 @@ final class SidekickUITests: XCTestCase {
     // One calm card (Round B): no rules have come from the PC, so the command is kept.
     XCTAssertTrue(text("1 note waits here until the PC is back.").waitForExistence(timeout: 60), "The command should be queued")
     XCTAssertFalse(app.staticTexts["last_error"].exists, "An unreachable PC is not an error")
-    // The lens word, once "Saved. I'll send it when the PC is back." has been said.
+    // The lens word, once "Got it. I'll send it once your PC's back." has been said.
     let calm = NSPredicate(format: "label == %@", "PC offline")
     await fulfillment(of: [expectation(for: calm, evaluatedWith: app.staticTexts["state_word"])], timeout: 30)
   }

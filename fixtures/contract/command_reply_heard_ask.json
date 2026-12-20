@@ -1,0 +1,30 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "asking": true,
+    "awaiting_reply": true,
+    "heard": {
+      "how": "context",
+      "meant": "think hard",
+      "said": "bank card"
+    },
+    "mode": "heard",
+    "saved": false,
+    "server_ms": 120,
+    "server_split": {
+      "route": 0
+    },
+    "timings": {
+      "image": 0,
+      "received": 10,
+      "routed": 20,
+      "tts_done": 30,
+      "tts_first": 40
+    }
+  },
+  "display": "Think hard about the lease?",
+  "speech": "Think hard about the lease?"
+}

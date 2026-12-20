@@ -62,7 +62,7 @@ final class Conversation {
   /// The mic is open for a follow-up right now.
   private(set) var windowOpen = false
   /// A command of this conversation was sent and its reply hasn't had its window yet. Only a
-  /// reply to the wearer opens a window: the phone's own lines ("Listening again.", a
+  /// reply to the wearer opens a window: the phone's own lines ("I'm listening again.", a
   /// reminder) never do, so nothing is acted on without the wake word or a trigger.
   private var replyPending = false
 

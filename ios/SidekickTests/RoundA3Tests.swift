@@ -141,8 +141,8 @@ final class RoundA3Tests: XCTestCase {
   }
 
   func testWhatThePhoneSays() {
-    XCTAssertEqual(Outbox.spoken(.keep), "Saved. I'll send it when the PC is back.")
-    XCTAssertEqual(Outbox.spoken(.expire), "I can't reach your PC.")
+    XCTAssertEqual(Outbox.spoken(.keep), "Got it. I'll send it once your PC's back.")
+    XCTAssertEqual(Outbox.spoken(.expire), "I can't reach your PC right now.")
     // Both are kept as audio in the PC's voice, so they can be said while the PC is off.
     XCTAssertTrue(StockPhrases.lines.contains(Outbox.spoken(.keep)))
     XCTAssertTrue(StockPhrases.lines.contains(Outbox.spoken(.expire)))

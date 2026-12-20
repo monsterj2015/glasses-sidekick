@@ -1,4 +1,23 @@
-# Phone test: Round C fixes (steps 6 and 7 again)
+# Phone test: Round C finish (autocorrect and the phone's own lines)
+
+1. Status > Phone test shows these steps. Tap Pass or Fail, and type a note if something's off.
+2. With listening on and the deep tier on, say "Sidekick, think card about whether to refinance". It's answered as a think-hard question, and the Recent card shows "Heard: think card → think hard".
+3. Say "Sidekick, what's the capital of Austria", then within 10 seconds say "Sidekick, what's the capital of Australia". The second one is answered, and the first card says "Said again with the words put right".
+4. With no think-hard answer in the last 5 minutes, say "Sidekick, bank card about whether to refinance" (say "bank" on purpose). It's answered as an ordinary question, with no "Heard" line. Then say "Sidekick, think hard about the lease", and right after its answer say "Sidekick, bank card about the lease": it asks "Think hard about the lease?". Say "yes" and it thinks hard (from then on "bank card" is taken as "think hard" without asking).
+5. Say something, then "Sidekick, no, I said ..." with different words: the new words are answered and the first card is marked.
+6. The phone's own lines: stop `sidekick serve` on the PC, say "Sidekick, save that" and hear "Got it. I'll send it once your PC's back."; start it again. Does that line, and any other the phone says on its own ("I'm listening again.", "Hang on, I'm still on the last one…"), sound like a friend? A note on any that don't helps.
+7. Next morning (after 3 AM, PC on, self-tuning on): if you corrected the same mishearing twice, the dashboard's Tuning page proposes it under "When I hear …". Approving it is optional.
+
+## Later: the coach steps (skipped Dec 20, no cube on hand; not passed)
+
+These are the Round C fixes' steps 2-6, still to do when a cube, a Sudoku and a parking sign are at hand.
+2. Say "can I park here" with a parking sign in view, then "help me with this sudoku" with a printed Sudoku in view: the second answer is about the Sudoku (where to look first), with no question before it. Say "stop coaching": "Okay, coaching's off."
+3. Say "help me solve this cube" holding the cube with green toward the glasses and white on top, and follow the voice through the six faces. Under your usual indoor light, the diagram's colours match the cube.
+4. If a square is wrong (or to try it, make one wrong): tap the cube on Glance. "Fix colours" opens; pick the face, tap the square until it's right, and see the message change; tap Done. After the last fix it says how many moves and the first move.
+5. Follow the moves for a few steps, then show the front and say "check my cube": it says how far along you are.
+6. For the PC test (on the PC, once): take six photos of your cube under warm indoor light, one per face in the order the coach asks, and put them in `data\coach_photos\warm` as F.jpg, R.jpg, B.jpg, L.jpg, U.jpg, D.jpg. I'll write the truth file and run the test.
+
+## Earlier: Round C fixes (build from run 50578940561, Dec 20: 7 and 8 passed; 2-6 skipped, see Later; 9 open)
 
 1. Status > Phone test shows these steps. Tap Pass or Fail, then type a note if something is off (a note typed after the tap is sent when you leave the field). On the PC, `sidekick report --test` shows each step once, with its note.
 2. Say "can I park here" with a parking sign in view, then "help me with this sudoku" with a printed Sudoku in view: the second answer is about the Sudoku (where to look first), with no question before it. Say "stop coaching": "Okay, coaching's off."

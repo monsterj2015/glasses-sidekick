@@ -9,6 +9,7 @@
   {% for p in rows %}
   <tr data-testid="proposal">
     <td>{% if p.kind == "tuning" %}<code>{{ p.key }}</code> = <code>{{ p.value }}</code>
+        {% elif p.kind == "heard_fix" %}When I hear “{{ p.phrase }}”, take it as “{{ p.value }}”
         {% else %}Send commands with “{{ p.phrase }}” to <strong>{{ p.mode }}</strong>{% endif %}</td>
     <td>{{ p.evidence }}{% if p.detail %}<div class="dim">{{ p.detail }}</div>{% endif %}</td>
     <td>{{ p.status }}{% if p.decided_at %} <span class="dim">{{ p.decided_at | when }}</span>{% endif %}</td>
@@ -25,6 +26,8 @@
 </table>
 <h2>Routing rules in use</h2>
 <ul>{% for phrase, mode in rules %}<li>“{{ phrase }}” → {{ mode }}</li>{% else %}<li class="dim">None learned yet; the built-in rules and the routing model decide.</li>{% endfor %}</ul>
+<h2>Mishearing fixes in use</h2>
+<ul>{% for said, meant in fixes %}<li>“{{ said }}” → “{{ meant }}”</li>{% else %}<li class="dim">None yet. A mishearing you correct twice (saying it again, or “no, I said …”) is proposed here.</li>{% endfor %}</ul>
 <h2>Tuning in use</h2>
 <table>
   {% for key, value in tuning.items() %}<tr><td><code>{{ key }}</code></td><td class="dim">{% if value is iterable and value is not string %}{{ value | join(", ") }}{% else %}{{ value }}{% endif %}</td></tr>{% endfor %}

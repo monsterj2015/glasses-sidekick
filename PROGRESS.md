@@ -164,6 +164,12 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
 - **Short replies** (`brevity.py`). Speech is at most `spoken_words` (25) words, in whole sentences, and the rest is on the phone. "Want more?" is said only when there's more, and "tell me more" or "go on" says the next part for free. A streamed reply holds back what's past the limit. Translations, game turns and quiz questions are never cut.
 - **Sidekick's voice.** All six speech prompts share one rule: "talk like a friend who gets to the point". The stiff fixed lines were rewritten (the 10 approved examples and the error lines). A test reads the source and keeps every fixed line within the limit, with no "Sure!" or "I'd be happy to".
 
+### Round C finish: autocorrect and the phone's own lines (2026-12-20)
+
+- **Autocorrect** (`heard.py`, `autocorrect.py`; phone: `Autocorrect.swift`). A heard command close to one of Sidekick's phrases or a Brain name is put right before routing ("thank card" → "think hard", "next fase" → "next face", "Bria" → "Priya"), using the last reply, an open coach session or a game; the fast model only breaks ties. The card says "Heard: thank card → think hard". A loose guess that would think hard or delete is asked about once ("Think hard about the lease?"). Saying it again within 10 seconds with a word put right, or "no, I said …", redoes it and keeps the pair (words only); a pair corrected twice is proposed on the Tuning page. "Bank card about whether to refinance" stays an ordinary question unless the context says think hard.
+- **The recogniser's words.** The PC serves the command phrases, puzzle words and the Brain's names (`/v1/vocabulary`); the phone gives them to both of Apple's recognisers and fetches them again when the Brain changes.
+- **The phone's own lines** are in the new voice ("I'm back.", "Your PC isn't answering, so that didn't save.").
+
 ## The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |
@@ -182,6 +188,7 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
 | B.3, Part C (items 1-12) | 2,283 | 29 | 108 |
 | C, Part 0 | 2,240 | 29 | 108 |
 | C, Parts 1 and 2 | 2,240 | 29 | 108 |
+| C, fixes and finish | 2,296 | 29 | 109 |
 
 `Task.sleep` is down by three: the hold's 50-ms poll, the talk button's 50-ms poll and the background's half-second poll now wait for the event. `try?` is down by three with them. Counted with `grep -c` over `ios/Sidekick`.
 

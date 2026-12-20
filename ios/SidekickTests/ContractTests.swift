@@ -86,13 +86,20 @@ final class ContractTests: XCTestCase {
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
     "coach_sticker_reply.json": [],
+    // Autocorrect (Round C finish): the card shows `heard`; the deep tier's spend is for Status.
+    "command_reply_heard.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.deep_today_usd", "data.deep_cap_usd",
+    ],
+    "command_reply_heard_ask.json": ["data.timings"],
+    "vocabulary.json": [],
   ]
 
   private static let replyExamples = [
     "command_reply_receipt.json", "command_reply_replayed.json", "command_reply_game.json",
     "command_reply_game_ended.json", "command_reply_ignored.json", "command_reply_forget.json",
     "command_reply_glance.json", "command_reply_find.json", "command_reply_note_already.json",
-    "command_reply_coach.json",
+    "command_reply_coach.json", "command_reply_heard.json", "command_reply_heard_ask.json",
   ]
   private static let streamExamples = [
     "command_stream.ndjson", "command_stream_translate.ndjson", "command_stream_error.ndjson",
@@ -365,6 +372,38 @@ final class ContractTests: XCTestCase {
   func testAStreamThatFailsEndsWithAnErrorLine() throws {
     let events = try checkedStream("command_stream_error.ndjson")
     XCTAssertEqual(events, [StreamEvent.failed("The model client stopped unexpectedly.")])
+  }
+
+  /// Autocorrect: "thank card" was taken as "think hard", the card says so, and this command
+  /// put the one before right, so that card is marked.
+  func testAReplyToAMisheardCommandSaysWhatWasHeard() throws {
+    let reply = try checkedReply("command_reply_heard.json")
+    XCTAssertEqual(reply.data.heard, CommandReply.Info.Heard(said: "Thank card", meant: "think hard", how: "rule"))
+    XCTAssertEqual(reply.data.corrects, "contract-heard-0001")
+    var card = HistoryItem(id: "h", transcript: "Thank card about the lease", state: .done)
+    card.apply(heard: reply.data.heard)
+    XCTAssertEqual(card.heard, "Thank card → think hard")
+  }
+
+  /// A costly guess is asked about first, and the reply waits for the yes.
+  func testACostlyGuessIsAskedAboutFirst() throws {
+    let reply = try checkedReply("command_reply_heard_ask.json")
+    XCTAssertEqual(reply.data.asking, true)
+    XCTAssertEqual(reply.data.awaiting_reply, true)
+    XCTAssertEqual(reply.speech, "Think hard about the lease?")
+  }
+
+  /// GET /v1/vocabulary: the recognisers get the Brain's names first, then the phrases.
+  func testTheWordsTheRecognisersAreToldToExpect() throws {
+    let json = try example("vocabulary.json")
+    let words = try JSONDecoder().decode(Vocabulary.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(words)), wire: try Self.tree(json),
+      unread: Self.unread["vocabulary.json"] ?? [], in: "vocabulary.json")
+    XCTAssertEqual(words.hints.first, "Priya")
+    XCTAssertTrue(words.hints.contains("save that"))
+    XCTAssertLessThanOrEqual(words.hints.count, Vocabulary.most)
+    XCTAssertFalse(words.version.isEmpty)
   }
 
   /// Every field of `CommandReply.Info` is set in at least one example. A field added to the

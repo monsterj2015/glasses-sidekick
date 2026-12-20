@@ -58,7 +58,7 @@ final class ConversationTests: XCTestCase {
     XCTAssertTrue(talk.takeWindow(), "the reply to the command")
     XCTAssertTrue(talk.isFollowUp(woken: false))
     XCTAssertFalse(talk.windowOpen, "one utterance per window")
-    XCTAssertFalse(talk.takeWindow(), "the phone's own line (\"Listening again.\") opens nothing")
+    XCTAssertFalse(talk.takeWindow(), "the phone's own line (\"I'm listening again.\") opens nothing")
     XCTAssertEqual(talk.followUp("and tomorrow", level: -20), .command)
     XCTAssertTrue(talk.takeWindow(), "the follow-up's reply gets its own window")
   }

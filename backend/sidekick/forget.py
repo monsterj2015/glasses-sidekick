@@ -8,7 +8,7 @@ import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from . import review
+from . import heard, review
 from .coach import engine as coach_engine
 from .config import Settings
 from .db import now_iso, transaction
@@ -64,6 +64,8 @@ def _delete_rows(conn: sqlite3.Connection, capture_id: str) -> None:
         _delete_rows(conn, quoting)
     # The rest of its reply, kept for "tell me more".
     conn.execute("DELETE FROM more_parts WHERE capture_id = ?", one)
+    # A mishearing it corrected (autocorrect).
+    conn.execute("DELETE FROM heard_pairs WHERE capture_id = ?", one)
     conn.execute(
         "DELETE FROM receipt_items WHERE receipt_id IN"
         " (SELECT id FROM receipts WHERE capture_id = ?)",
@@ -154,6 +156,9 @@ def forget_today(conn: sqlite3.Connection, settings: Settings, skip: str) -> int
     conn.execute("DELETE FROM logs WHERE received_at >= ?", (since,))
     conn.execute("DELETE FROM coach_sessions WHERE updated_at >= ?", (since,))
     conn.execute("DELETE FROM more_parts WHERE created_at >= ?", (since,))
+    conn.execute("DELETE FROM heard_pairs WHERE created_at >= ?", (since,))
+    _forget_heard_fixes(conn, settings, since)
+    conn.execute("DELETE FROM settings_kv WHERE key = 'heard_pending'")
     tidy(conn)
     return len(rows)
 
@@ -197,14 +202,39 @@ def forget_everything(conn: sqlite3.Connection, settings: Settings, skip: str) -
         delete_capture(conn, settings, row["id"])
     with transaction(conn):
         _delete_everything_else(conn, skip)
+    _forget_heard_fixes(conn, settings, None)
     tidy(conn)
     return len(rows)
+
+
+def _forget_heard_fixes(conn: sqlite3.Connection, settings: Settings, since: str | None) -> None:
+    """Mishearing fixes hold words the wearer said (names too): proposed or approved since
+    `since` (or ever), they go, from the Tuning page and from data/heard_fixes.json."""
+    rows = conn.execute(
+        "SELECT phrase, value FROM tuning_proposals WHERE kind = 'heard_fix'"
+        " AND (? IS NULL OR created_at >= ?)",
+        (since, since),
+    ).fetchall()
+    gone = {(r["phrase"], r["value"]) for r in rows}
+    conn.execute(
+        "DELETE FROM tuning_proposals WHERE kind = 'heard_fix' AND (? IS NULL OR created_at >= ?)",
+        (since, since),
+    )
+    conn.commit()
+    kept = heard.load_fixes(settings.data_dir)
+    if since is None:
+        left: list[tuple[str, str]] = []
+    else:
+        left = [fix for fix in kept if fix not in gone]
+    if len(left) != len(kept):
+        heard.save_fixes(settings.data_dir, left)
 
 
 def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
     for table in (
         "coach_sessions",
         "more_parts",
+        "heard_pairs",
         "receipt_items",
         "receipts",
         "inventory_items",
@@ -224,6 +254,7 @@ def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
         conn.execute(f"DELETE FROM {table}")
     conn.execute("DELETE FROM search WHERE capture_id != ?", (skip,))
     conn.execute("DELETE FROM settings_kv WHERE key = ?", (PENDING_KEY,))
+    conn.execute("DELETE FROM settings_kv WHERE key = 'heard_pending'")
 
 
 def run_retention(conn: sqlite3.Connection, settings: Settings, dry_run: bool = False) -> int:

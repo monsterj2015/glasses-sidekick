@@ -44,6 +44,7 @@ def run_once(deps: Deps) -> dict:
         if own.settings.self_tuning:
             try:
                 done["tuning_proposed"] = selftune.collect(own.conn, own.claude)
+                done["heard_proposed"] = selftune.propose_heard_fixes(own.conn)
                 if has_data and not over and selftune.due_tonight(own.conn):
                     done["tuning_queued"] = selftune.submit(own.conn, own.claude, own.tuning)
             except (ClaudeError, sqlite3.Error, OSError) as e:

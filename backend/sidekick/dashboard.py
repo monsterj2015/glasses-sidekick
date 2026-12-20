@@ -512,6 +512,7 @@ def create_dashboard(deps: Deps) -> APIRouter:
             rows=rows,
             on=deps.settings.self_tuning,
             rules=deps.route_rules,
+            fixes=deps.heard_fixes,
             tuning=deps.tuning.as_json(),
         )
 
@@ -531,6 +532,8 @@ def create_dashboard(deps: Deps) -> APIRouter:
                 deps.tuning = applied.tuning
             if applied.rules is not None:
                 deps.route_rules = applied.rules
+            if applied.fixes is not None:
+                deps.heard_fixes = applied.fixes
         return RedirectResponse("/tuning", status_code=303)
 
     @router.get("/coach", response_class=HTMLResponse, dependencies=auth)

@@ -97,6 +97,9 @@ class Tuning:
     followup_s: float = 8.0
     # The most words a spoken reply has; the rest goes on Glance.
     spoken_words: int = 25
+    # A command said again this soon with a word or two changed is the wearer correcting a
+    # mishearing (autocorrect): it is redone and the pair kept for self-tuning.
+    repeat_s: float = 10.0
 
     def as_json(self) -> dict[str, Any]:
         """The values as JSON numbers and arrays, for /v1/controls."""
@@ -119,6 +122,7 @@ _FLOATS: dict[str, tuple[float, float]] = {
     "earcon_gain": (0.25, 2.0),
     "coach_idle_minutes": (1.0, 120.0),
     "followup_s": (2.0, 30.0),
+    "repeat_s": (3.0, 30.0),
 }
 _INTS: dict[str, tuple[int, int]] = {
     "fragment_min_words": (1, 10),

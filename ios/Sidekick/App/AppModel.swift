@@ -785,7 +785,9 @@ final class AppModel: ObservableObject {
         $0.seconds = Date().timeIntervalSince($0.date)
         $0.photoID = reply.data.photo_capture_id
         $0.cards = reply.data.cards
+        $0.apply(heard: reply.data.heard)
       }
+      if let old = reply.data.corrects { update(old) { $0.correctedBy = command.id } }
       Log.info(
         "command", "reply", "\(reply.speech.count) characters",
         ["id": command.id, "mode": reply.data.mode ?? ""])
@@ -1082,7 +1084,7 @@ final class AppModel: ObservableObject {
       // What was heard is never written to disk, so a "save that" cannot wait in the queue.
       // The text stays on the phone for two minutes: say it again once the PC is back.
       fail(command.id, "\(why) The last two minutes were not saved. Say \u{201C}save that\u{201D} again once your PC is back.", event: "save_that_unsent")
-      if silent { buzz(2) } else { speaker.say("I can't reach your PC, so that wasn't saved.") }
+      if silent { buzz(2) } else { speaker.say("Your PC isn't answering, so that didn't save.") }
       return
     }
     let kind = command.offline ?? .keep
@@ -1405,6 +1407,7 @@ final class AppModel: ObservableObject {
   private func loadControls() async {
     guard !savingControls, let client, let bundle = try? await client.controls() else { return }
     if let tuning = bundle.tuning { adoptTuning(tuning) }
+    await VocabularyStore.refresh(bundle.vocabulary_version, from: client, persist: !options.uiTesting)
     if bundle != controlsBundle { adopt(bundle) }
   }
 
@@ -1720,7 +1723,7 @@ final class AppModel: ObservableObject {
         stopCamera("the phone's battery is under 20%", force: true)
         controls.detach()
         glasses.closeStream()
-        if !silent, !micPaused { speaker.say("Battery low. Only the wake word is on.") }
+        if !silent, !micPaused { speaker.say("Your phone's battery is low, so I'm only listening for my name.") }
       }
     }
     logPocketDrain(level: level, now: now)
@@ -1744,7 +1747,7 @@ final class AppModel: ObservableObject {
       pocketReturns += 1
       Log.info("pocket", "back", "")
       if !micPaused {
-        if silent { buzz(1) } else { speaker.say("Sidekick is back") }
+        if silent { buzz(1) } else { speaker.say("I'm back.") }
       }
     }
 
@@ -1987,7 +1990,7 @@ final class AppModel: ObservableObject {
     guard !busy else {
       // One command at a time. Said, so a "save that" is not lost without a word.
       Log.info("listen", "busy_dropped", "\(words.count) characters")
-      if silent { buzz(2) } else { speaker.say("Still working on the last one. Say it again in a moment.") }
+      if silent { buzz(2) } else { speaker.say("Hang on, I'm still on the last one. Try again in a sec.") }
       return
     }
     if !followUp { conversation.start(level: listener.lastLevel) }
@@ -2175,12 +2178,12 @@ final class AppModel: ObservableObject {
         guard let client else { throw CaptureError.failed("The backend isn't set up yet.") }
         let checked = try await FaceBlur.processOffMain(photo)
         try await client.sendFrame(checked.jpeg, labels: "gesture")
-        if silent { buzz(1) } else { speaker.say("Saved the photo.") }
+        if silent { buzz(1) } else { speaker.say("Got the photo.") }
         Log.info("controls", "photo_kept", "\(checked.jpeg.count) bytes", ["faces_blurred": "\(checked.faces)"])
       } catch {
         controlNote = "Photo to memory failed. \(error.localizedDescription)"
         Log.error("controls", "photo_failed", error.localizedDescription)
-        if silent { buzz(2) } else { speaker.say("I couldn't save the photo.") }
+        if silent { buzz(2) } else { speaker.say("That photo didn't save.") }
       }
     }
   }
@@ -2234,7 +2237,7 @@ final class AppModel: ObservableObject {
     }
     Task { await listenUpkeep() }
     if pocketOn { Task { await pocketUpkeep() } }
-    if silent { buzz(1) } else { speaker.say(paused ? "Paused." : "Listening again.") }
+    if silent { buzz(1) } else { speaker.say(paused ? "Paused." : "I'm listening again.") }
     Log.info("talk", paused ? "paused" : "resumed")
   }
 

@@ -14,10 +14,13 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
+from . import autocorrect as hearing
 from . import brain_job, brevity, budget, forget, live, promises, routes
 from .claude_client import Backend, Claude, ClaudeError
+from .coach import engine as coach_engine
 from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
+from .heard import Outcome, hold, load_fixes
 from .images import load_image, store_image
 from .modes import CommandContext, Reply, active
 from .modes.coach import follows_up as coach_follows_up
@@ -57,6 +60,8 @@ class Deps:
     tuning: Tuning = field(default_factory=Tuning)
     # Routing rules approved through self-tuning (data/route_rules.json), as (pattern, mode).
     route_rules: tuple[tuple[str, str], ...] = ()
+    # Mishearing fixes approved through self-tuning (data/heard_fixes.json), as (said, meant).
+    heard_fixes: tuple[tuple[str, str], ...] = ()
 
 
 def build_deps(settings: Settings, backend: Backend) -> Deps:
@@ -67,6 +72,7 @@ def build_deps(settings: Settings, backend: Backend) -> Deps:
         claude=Claude(backend, settings, conn),
         tuning=load_tuning(settings.data_dir),
         route_rules=load_rules(settings.data_dir),
+        heard_fixes=load_fixes(settings.data_dir),
     )
 
 
@@ -83,6 +89,7 @@ def session(deps: Deps) -> Iterator[Deps]:
             running=deps.running,
             tuning=deps.tuning,
             route_rules=deps.route_rules,
+            heard_fixes=deps.heard_fixes,
         )
     finally:
         conn.close()
@@ -255,6 +262,42 @@ def _handle(
     modes = active(settings)
     game = active_game(conn)
     translating = "translate" in modes and session_language(conn) is not None
+    # Autocorrect: a misheard command is put right before anything else looks at it ("thank
+    # card" -> "think hard"), or asked about first when it would be costly or risky.
+    said_as = transcript
+    fixing = Outcome(transcript)
+    if heard and not images and not translating:
+        fixing = hearing.before_routing(
+            conn,
+            transcript,
+            modes,
+            game=game is not None,
+            coach_live=coach_engine.current(conn, None, deps.tuning.coach_idle_minutes) is not None,
+            # Read each time, so a fix forgotten or undone stops at once.
+            fixes=load_fixes(settings.data_dir),
+            claude=None if before.blocked else deps.claude,
+            capture_id=capture_id,
+        )
+        transcript = fixing.transcript
+        if fixing.ask is not None and match_keywords(said_as, modes) == fixing.fix.mode:
+            # The words as heard already reach that mode by its own rule ("thank card about"
+            # is a near-miss the deep tier lists): nothing to ask.
+            fixing.ask = None
+        if fixing.ask is not None and fixing.fix is not None:
+            hold(conn, said_as, transcript, fixing.fix)
+            spans.mark("routed")
+            return Reply(
+                fixing.ask,
+                fixing.ask,
+                {
+                    "mode": "heard",
+                    "asking": True,
+                    "heard": fixing.fix.shown(),
+                    "awaiting_reply": True,
+                    "saved": False,
+                    "timings": spans.ms,
+                },
+            )
     # A fragment heard by the always-on listener ("or", "game") is dropped before anything is
     # stored or a model is asked. A game waiting for an answer and a translate session take
     # every word; a photo means the wearer meant it.
@@ -266,6 +309,16 @@ def _handle(
         and fragment(transcript, modes, deps.tuning)
     ):
         return ignored(transcript, spans)
+    if heard and not images and not fixing.checked:
+        # The same command again within a few seconds, a word or two changed: the wearer
+        # putting a mishearing right. It runs as said now, and the pair is kept.
+        again = hearing.repeat_of(conn, said_as, deps.tuning.repeat_s)
+        if again is not None:
+            fixing.corrects, fixing.pair, fixing.keep = again.capture_id, again.pair, again.keep
+            fixing.pair_how = "repeat"
+            if again.keep and fixing.fix is not None:
+                # The wearer said again the words Sidekick had "corrected": they run as said.
+                transcript, fixing.fix = said_as, None
     # "Forget everything" asked "are you sure?". Only a plain yes, said next, answers it;
     # any other command drops the question.
     pending = forget.confirm_pending(conn)
@@ -466,6 +519,10 @@ def _handle(
     spans.mark("stored")
     # Stages in milliseconds since the command arrived. The API adds the speech stages.
     reply.data["timings"] = spans.ms
+    if fixing.fix is not None:
+        reply.data["heard"] = fixing.fix.shown()
+    if fixing.corrects is not None:
+        reply.data["corrects"] = fixing.corrects
     if (after.warn or after.blocked) and "refused" not in reply.data:
         reply.speech = f"{reply.speech} {after.warning()}"
         reply.display = f"{reply.display}\n\n{after.warning()}"
@@ -477,6 +534,12 @@ def _handle(
     if conn.execute("SELECT 1 FROM captures WHERE id = ?", (capture_id,)).fetchone():
         text = " ".join(part for part in (transcript, reply.search_text) if part)
         conn.execute("INSERT INTO search (capture_id, text) VALUES (?, ?)", (capture_id, text))
+        if fixing.pair is not None:
+            hearing.remember(conn, capture_id, *fixing.pair, fixing.pair_how)
+        if fixing.keep:
+            hearing.keep_as_said(conn, capture_id, fixing.keep)
+        if fixing.corrects is not None:
+            hearing.mark_corrected(conn, fixing.corrects, capture_id)
     conn.commit()
     return reply
 

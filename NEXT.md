@@ -2,9 +2,9 @@
 
 Updated at every stop, so a new session or a compaction starts here. Read CLAUDE.md, then this, then PROGRESS.md.
 
-**Where:** Round C fixes from the Dec 19 phone test (hard stop Dec 24, 6 PM Central). All seven items are built and on main as 899fea4: backend run 50578940577 and iOS run 50578940561 both green, no retries. Push 1 was 8fcd554 (fixes 1-4); its iOS compile error was fixed in 295c465.
+**Where:** Round C finish (hard stop Dec 24, 6 PM Central). Collan retested run 50578940561 on Dec 20: short replies and conversation mode pass; the coach steps are skipped (no cube), listed under "Later" in PHONE_TEST.md; tagged `tested-50578940561`. Built on Dec 20 and not yet committed when this was written: autocorrect for misheard commands (`heard.py`, `autocorrect.py`, `/v1/vocabulary`, `Autocorrect.swift`), learning from repeats, `heard_fix` proposals, and the phone's own lines in the new voice. Backend 897 passed; real-model check of the tie-break $0.00006.
 
-**Then:** Collan phone-tests the new build with PHONE_TEST.md's top section (9 steps; steps 2-5 are the old 6 and 7 again, 7-8 are conversation mode and short replies), then `scripts/tested.py <iOS run id>`. When his six warm photos are in `data\coach_photos\warm`, write `truth.json` by looking at them (stickers and corners per face) and run `test_a_real_cube_under_warm_light_is_read_right` on his PC only. A small real-model check of the new voice (ask and live prompts, about a cent) is still to do. The round's cost line and the three counts go into PROGRESS at the end.
+**Then:** the reviewer's 7 findings are fixed (DECISIONS, Dec 20); one commit and push to `work`, both CI runs green, `scripts/promote.py`. Collan phone-tests PHONE_TEST.md's top section (7 steps), then `scripts/tested.py <iOS run id>`. Still waiting on his six warm cube photos (`data\coach_photos\warm`). At the round's end: the cost line (`sidekick report --cost --since 2026-12-19`, `scripts/ci_minutes.py --since 2026-12-19`) in PROGRESS; the three counts are in (AppModel 2,296, Task.sleep 29, try? 109).
 
 **Plan of the rest:** Real-model checks under 25 cents in all for Round C (none spent on 1B/1C: both were built and tested with FakeClaude; the first real nights cost about 3¢ for the chief and under 1¢ for tuning once Collan turns them on).
 

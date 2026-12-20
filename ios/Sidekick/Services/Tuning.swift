@@ -33,6 +33,9 @@ struct Tuning: Codable, Equatable {
   var followup_s: Double = 8
   /// The most words in a spoken reply. Used on the PC only; kept for Status.
   var spoken_words: Int = 25
+  /// A command said again this soon with a word changed corrects a mishearing. Used on the
+  /// PC only; kept for Status.
+  var repeat_s: Double = 10
 
   static let builtInShortCommands = [
     "again", "and then", "camera off", "camera on", "cancel", "continue", "forget that", "forget today", "go on",
@@ -47,7 +50,7 @@ struct Tuning: Codable, Equatable {
   enum CodingKeys: String, CodingKey {
     case end_silence_s, hold_quiet_s, hold_min_s, hold_max_s, wake_alone_s, fragment_min_words, short_commands
     case pc_voice_wait_s, mic_retry_s, earcon_gain, quick_ask_max_words
-    case coach_idle_minutes, followup_s, spoken_words
+    case coach_idle_minutes, followup_s, spoken_words, repeat_s
   }
 
   /// A key the PC leaves out (an older or newer backend) keeps its built-in value, and a value
@@ -79,6 +82,7 @@ struct Tuning: Codable, Equatable {
     coach_idle_minutes = number(.coach_idle_minutes, base.coach_idle_minutes, 1...120)
     followup_s = number(.followup_s, base.followup_s, 2...30)
     spoken_words = whole(.spoken_words, base.spoken_words, 8...80)
+    repeat_s = number(.repeat_s, base.repeat_s, 3...30)
   }
 }
 

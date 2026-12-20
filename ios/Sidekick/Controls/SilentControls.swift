@@ -105,6 +105,8 @@ struct ControlsBundle: Codable, Equatable {
   var conflicts: [String]
   /// Numbers the PC tunes (backend/sidekick/tuning.py). GET only; older backends leave it out.
   var tuning: Tuning?
+  /// The version of the recognisers' word list; a new one is fetched when it changes.
+  var vocabulary_version: String?
 
   static let storageKey = "controlsBundle"
 

@@ -19,7 +19,7 @@ final class GlassesWarningsTests: XCTestCase {
     var gate = WarningGate()
     let warning = gate.consider(.battery(percent: 15, charging: false), at: at(0))
     XCTAssertEqual(warning?.kind, .batteryLow)
-    XCTAssertEqual(warning?.text, "Your glasses battery is at 15 percent.")
+    XCTAssertEqual(warning?.text, "Your glasses are at 15 percent.")
     XCTAssertEqual(warning?.at, at(0))
   }
 
@@ -29,7 +29,7 @@ final class GlassesWarningsTests: XCTestCase {
     XCTAssertNil(gate.consider(.battery(percent: 11, charging: false), at: at(60)))
     XCTAssertNil(gate.consider(.battery(percent: 10, charging: false), at: at(599)))
     let again = gate.consider(.battery(percent: 9, charging: false), at: at(600))
-    XCTAssertEqual(again?.text, "Your glasses battery is at 9 percent.")
+    XCTAssertEqual(again?.text, "Your glasses are at 9 percent.")
   }
 
   func testFivePercentIsItsOwnLevelSoItIsSaidSoonAfterFifteen() {
@@ -37,7 +37,7 @@ final class GlassesWarningsTests: XCTestCase {
     XCTAssertEqual(gate.consider(.battery(percent: 14, charging: false), at: at(0))?.kind, .batteryLow)
     let critical = gate.consider(.battery(percent: 5, charging: false), at: at(120))
     XCTAssertEqual(critical?.kind, .batteryCritical)
-    XCTAssertTrue(critical?.text.hasPrefix("Your glasses battery is at 5 percent.") ?? false)
+    XCTAssertTrue(critical?.text.hasPrefix("Your glasses are down to 5 percent.") ?? false)
     XCTAssertNil(gate.consider(.battery(percent: 4, charging: false), at: at(180)))
   }
 
@@ -54,7 +54,7 @@ final class GlassesWarningsTests: XCTestCase {
     XCTAssertEqual(gate.consider(.thermal(.severe), at: at(1))?.kind, .hot)
     let tooHot = gate.consider(.thermal(.critical), at: at(2))
     XCTAssertEqual(tooHot?.kind, .tooHot)
-    XCTAssertEqual(tooHot?.text, "Your glasses are too hot. The camera is off until they cool down.")
+    XCTAssertEqual(tooHot?.text, "Your glasses are too hot. The camera's off till they cool down.")
   }
 
   func testACameraStoppedForHeatAfterTheCriticalLevelIsNotSaidTwice() {

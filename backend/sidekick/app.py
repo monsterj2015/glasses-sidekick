@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from . import (
     __version__,
+    autocorrect,
     budget,
     controls,
     forget,
@@ -28,6 +29,7 @@ from . import (
 )
 from .coach import engine as coach_engine
 from .db import now_iso, parse_time
+from .heard import load_fixes
 from .modes import active
 from .modes import coach as coach_mode
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
@@ -299,6 +301,18 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
         """Rules the phone applies itself to decide whether a command needs a photo."""
         return photo_rules(active(deps.settings), deps.route_rules)
 
+    @app.get("/v1/vocabulary", dependencies=auth)
+    def vocabulary() -> dict:
+        """The words the phone's recogniser is told to expect: Sidekick's command phrases,
+        puzzle words, the names and places in the Brain and the approved mishearing fixes."""
+        with deps.lock:
+            return autocorrect.vocabulary(
+                deps.conn,
+                active(deps.settings),
+                load_fixes(deps.settings.data_dir),
+                deps.tuning.short_commands,
+            )
+
     @app.post("/v1/speak", dependencies=auth)
     def speak(req: SpeakRequest) -> dict:
         """Audio for a fixed phrase such as "On it", which the phone keeps."""
@@ -373,6 +387,9 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             doc = controls.bundle(deps.conn)
         # Tunable numbers (silence timing, fragment rule, retries...), from data/tuning.json.
         doc["tuning"] = deps.tuning.as_json()
+        # The recogniser's word list changes with the Brain; the phone fetches it again when
+        # this differs from the one it has (autocorrect).
+        doc["vocabulary_version"] = vocabulary()["version"]
         return doc
 
     @app.put("/v1/controls", dependencies=auth)

@@ -1,0 +1,52 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "awaiting_reply": false,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-heard-0002",
+    "corrects": "contract-heard-0001",
+    "cost_usd": 0.0042,
+    "deep_cap_usd": 0.75,
+    "deep_today_usd": 0.032,
+    "heard": {
+      "how": "rule",
+      "meant": "think hard",
+      "said": "Thank card"
+    },
+    "mode": "deep",
+    "route": {
+      "calls": 1,
+      "escalated": false,
+      "label": "Thought hard, Fable 5.2",
+      "models": [
+        "claude-fable-5-2"
+      ],
+      "reason": "thinking hard",
+      "step": "deep"
+    },
+    "server_ms": 120,
+    "server_split": {
+      "model": 0,
+      "route": 10,
+      "voice": 20
+    },
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "received": 30,
+      "routed": 40,
+      "stored": 50,
+      "tts_done": 60,
+      "tts_first": 70
+    }
+  },
+  "display": "Probably.",
+  "speech": "Probably."
+}

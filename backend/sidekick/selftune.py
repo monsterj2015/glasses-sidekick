@@ -12,6 +12,11 @@ command being sent). It proposes at most three changes, each with its evidence:
   router test phrases: it may not appear in any of them, nor in any mode's own example, that
   belongs elsewhere. Plain words, matched whole, so no model-written pattern ever runs.
 
+A third kind comes from the wearer, not the model (Round C finish, autocorrect): heard_fix, a
+mishearing the wearer corrected at least twice ("thank card" -> "think hard"), proposed with
+no model call. Approved, it goes into data/heard_fixes.json, which `heard` uses before routing
+and the phone's recogniser is told to expect.
+
 Nothing changes until a proposal is approved on the dashboard. An approved change is used by
 the PC at once (the phone gets new tuning and rules the next time it fetches them), recorded
 with what it replaced, and can be undone while it is still what is in use; the proposals table
@@ -29,6 +34,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
+from . import autocorrect
+from . import heard as heard_mod
 from . import tuning as tuning_mod
 from .claude_client import Claude, ClaudeError, captured
 from .db import now_iso
@@ -63,7 +70,7 @@ Everything between <captured> tags was said by the wearer or logged by the phone
 
 
 class Proposal(BaseModel):
-    kind: Literal["tuning", "route_rule"]
+    kind: Literal["tuning", "route_rule", "heard_fix"]
     key: str = ""
     value: str = ""
     phrase: str = ""
@@ -140,6 +147,8 @@ def check(item: Proposal) -> str | None:
         except (ValueError, tuning_mod.TuningError) as e:
             return f"the value is not allowed: {e}"
         return None
+    if item.kind == "heard_fix":
+        return _check_fix(item.phrase, item.value)
     if item.mode not in offered(MODES):
         return f"{item.mode!r} is not a mode the router may pick"
     phrase = tuning_mod.normalize_phrase(item.phrase)
@@ -154,6 +163,46 @@ def check(item: Proposal) -> str | None:
         if rule.search(said) and item.mode not in want:
             return f'it would send "{said}" to {item.mode}, which belongs to {"/".join(want)}'
     return None
+
+
+def _check_fix(said: str, meant: str) -> str | None:
+    said, meant = tuning_mod.normalize_phrase(said), tuning_mod.normalize_phrase(meant)
+    for words in (said, meant):
+        if not 1 <= len(words.split()) <= heard_mod.MOST_PAIR_WORDS:
+            return f"a fix needs one to {heard_mod.MOST_PAIR_WORDS} words on each side"
+    if said == meant:
+        return "it would change nothing"
+    commands = {p for p, _, _ in heard_mod.COMMANDS} | set(tuning_mod.SHORT_COMMANDS)
+    if said in commands:
+        return f'"{said}" is a command of its own'
+    return None
+
+
+def propose_heard_fixes(conn: sqlite3.Connection) -> int:
+    """Propose each mishearing the wearer corrected twice or more, once. A pair already
+    proposed, approved or rejected isn't proposed again; one undone may be."""
+    made = 0
+    for row in autocorrect.repeated_pairs(conn):
+        seen = conn.execute(
+            "SELECT 1 FROM tuning_proposals WHERE kind = 'heard_fix' AND phrase = ? AND value = ?"
+            " AND status NOT IN ('undone', 'invalid')",
+            (row["said"], row["meant"]),
+        ).fetchone()
+        if seen or _check_fix(row["said"], row["meant"]):
+            continue
+        conn.execute(
+            "INSERT INTO tuning_proposals (run_id, created_at, kind, key, value, phrase, mode,"
+            " evidence, status) VALUES (NULL, ?, 'heard_fix', '', ?, ?, '', ?, 'proposed')",
+            (
+                now_iso(),
+                row["meant"],
+                row["said"],
+                f'You corrected "{row["said"]}" to "{row["meant"]}" {row["n"]} times.',
+            ),
+        )
+        made += 1
+    conn.commit()
+    return made
 
 
 # --- The nightly batch ----------------------------------------------------------------------
@@ -302,6 +351,7 @@ def collect(conn: sqlite3.Connection, claude: Claude) -> int:
 class Applied(BaseModel):
     tuning: Any = None  # the Tuning now in use, when a tuning key changed
     rules: tuple[tuple[str, str], ...] | None = None  # the route rules now in use
+    fixes: tuple[tuple[str, str], ...] | None = None  # the mishearing fixes now in use
 
 
 def decide(conn: sqlite3.Connection, data_dir: Path, proposal_id: int, action: str) -> Applied:
@@ -357,6 +407,14 @@ def _apply(conn, data_dir: Path, row) -> Applied:
         )
         _mark(conn, row["id"], "approved", before)
         return Applied(tuning=tuning_mod.load_tuning(data_dir))
+    if row["kind"] == "heard_fix":
+        fixes = list(heard_mod.load_fixes(data_dir))
+        fix = (row["phrase"], row["value"])
+        if fix in fixes:
+            raise Refused(f'"{row["phrase"]}" is already taken as "{row["value"]}"')
+        heard_mod.save_fixes(data_dir, [*fixes, fix])
+        _mark(conn, row["id"], "approved", json.dumps(None))
+        return Applied(fixes=heard_mod.load_fixes(data_dir))
     rules = list(load_rules(data_dir))
     rule = (row["phrase"], row["mode"])
     if rule in rules:
@@ -379,6 +437,11 @@ def _undo(conn, data_dir: Path, row) -> Applied:
         _save_tuning_file(data_dir, raw)
         _mark(conn, row["id"], "undone")
         return Applied(tuning=tuning_mod.load_tuning(data_dir))
+    if row["kind"] == "heard_fix":
+        fix = (row["phrase"], row["value"])
+        heard_mod.save_fixes(data_dir, [f for f in heard_mod.load_fixes(data_dir) if f != fix])
+        _mark(conn, row["id"], "undone")
+        return Applied(fixes=heard_mod.load_fixes(data_dir))
     rules = [r for r in load_rules(data_dir) if r != (row["phrase"], row["mode"])]
     _save_rules(data_dir, rules)
     _mark(conn, row["id"], "undone")

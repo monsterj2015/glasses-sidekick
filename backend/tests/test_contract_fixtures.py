@@ -76,6 +76,9 @@ MADE_HERE = (
     "command_reply_note_already.json",
     "command_reply_coach.json",
     "coach_sticker_reply.json",
+    "command_reply_heard.json",
+    "command_reply_heard_ask.json",
+    "vocabulary.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json", "phone_test_result.json")
 
@@ -340,6 +343,47 @@ def test_a_streamed_deep_answer_opens_with_a_warning_that_it_takes_a_bit(deps, f
     assert events[0]["text"] == "Thinking hard, this takes a bit."
     assert events[-1]["reply"]["data"]["route"]["step"] == "deep"
     check("command_stream_deep.ndjson", events)
+
+
+def _deep_api(deps, fake) -> TestClient:
+    settings = replace(deps.settings, deep=True)
+    on = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
+    return TestClient(create_app(on, ShortVoice()))
+
+
+def test_a_reply_to_a_misheard_command_says_what_was_heard(deps, fake):
+    """Autocorrect: "thank card" was put right to "think hard" before routing, and the
+    command said again a moment later with a word changed corrects the one before."""
+    api = _deep_api(deps, fake)
+    fake.answers = [AskAnswer(speech="Probably not.", full="Probably not.")]
+    send(api, "think hard about the least", "contract-heard-0001", heard="true")
+    fake.answers = [AskAnswer(speech="Probably.", full="Probably.")]
+    reply = send(api, "Thank card about the lease", "contract-heard-0002", heard="true")
+    assert reply["data"]["heard"] == {"said": "Thank card", "meant": "think hard", "how": "rule"}
+    assert reply["data"]["corrects"] == "contract-heard-0001"
+    check("command_reply_heard.json", reply)
+
+
+def test_a_costly_guess_is_asked_about_first(deps, fake):
+    api = _deep_api(deps, fake)
+    fake.answers = [AskAnswer(speech="Probably not.", full="Probably not.")]
+    send(api, "think hard about whether to refinance", "contract-heard-0004", heard="true")
+    reply = send(api, "bank card about the lease", "contract-heard-0005", heard="true")
+    assert reply["data"]["asking"] is True and reply["speech"] == "Think hard about the lease?"
+    check("command_reply_heard_ask.json", reply)
+
+
+def test_the_words_the_recogniser_is_told_to_expect(deps):
+    """GET /v1/vocabulary: command phrases, puzzle words and the Brain's names."""
+    deps.conn.execute(
+        "INSERT INTO reminders (source, kind, text, created_at, who) VALUES (?,?,?,?,?)",
+        ("promise", "promise", "Send the lab report", FIXED_TIME, "Priya"),
+    )
+    deps.conn.commit()
+    api = TestClient(create_app(deps, ShortVoice()))
+    words = api.get("/v1/vocabulary", headers=AUTH).json()
+    assert words["names"] == ["Priya"] and "save that" in words["phrases"]
+    check("vocabulary.json", words)
 
 
 def test_a_stream_that_fails_ends_with_an_error_line(api, fake):

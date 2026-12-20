@@ -228,6 +228,19 @@ struct ReplyCard: View {
           }
           .font(.footnote)
           .foregroundStyle(Theme.Palette.text3)
+          if let heard = item.heard {
+            Text("Heard: \(heard)")
+              .font(.footnote)
+              .foregroundStyle(Theme.Palette.text3)
+              .fixedSize(horizontal: false, vertical: true)
+              .accessibilityIdentifier("reply_heard")
+          }
+          if item.correctedBy != nil {
+            Text("Said again with the words put right")
+              .font(.footnote)
+              .foregroundStyle(Theme.Palette.text3)
+              .accessibilityIdentifier("reply_corrected")
+          }
           if let why = item.routeReason {
             Text("Why this model: \(why)")
               .font(.footnote)

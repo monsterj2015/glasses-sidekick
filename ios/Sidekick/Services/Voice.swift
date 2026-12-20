@@ -512,6 +512,7 @@ final class PushToTalk: ObservableObject {
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true
     request.requiresOnDeviceRecognition = true
+    request.contextualStrings = VocabularyStore.current.hints
     self.request = request
     latest = ""
     partial = ""

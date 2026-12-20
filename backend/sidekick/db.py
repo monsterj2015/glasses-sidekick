@@ -224,6 +224,18 @@ CREATE TABLE IF NOT EXISTS more_parts (
     parts_json   TEXT NOT NULL
 );
 
+-- Autocorrect (Round C finish): a misheard command the wearer corrected, as words only
+-- ("thank card" -> "think hard"). Linked to the capture that corrected it, so forgetting it
+-- forgets the pair.
+CREATE TABLE IF NOT EXISTS heard_pairs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at   TEXT NOT NULL,
+    capture_id   TEXT,
+    said         TEXT NOT NULL,
+    meant        TEXT NOT NULL,
+    how          TEXT NOT NULL          -- 'repeat', 'said' or 'asked'
+);
+
 -- Self-tuning (Round C): the nightly proposals and what became of them (the change log)
 CREATE TABLE IF NOT EXISTS tuning_runs (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -237,7 +249,7 @@ CREATE TABLE IF NOT EXISTS tuning_proposals (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     run_id       INTEGER,
     created_at   TEXT NOT NULL,
-    kind         TEXT NOT NULL,         -- 'tuning' or 'route_rule'
+    kind         TEXT NOT NULL,         -- 'tuning', 'route_rule' or 'heard_fix'
     key          TEXT,
     value        TEXT,
     phrase       TEXT,                  -- a route rule's words, matched whole

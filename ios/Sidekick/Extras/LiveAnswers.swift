@@ -108,7 +108,7 @@ enum LiveRules {
   }
 
   static let pcNeeded =
-    "That needs a live lookup through your PC, and I can't reach it right now. Weather and the time still work."
+    "I'd need your PC to look that up, and it isn't answering. I can still do the weather and the time."
 }
 
 /// A weather forecast from Open-Meteo, a free service that needs no key. The phone asks it

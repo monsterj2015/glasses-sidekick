@@ -471,6 +471,16 @@ final class AnalyzerSession {
       throw ListenError.unsupported
     }
     let analyzer = SpeechAnalyzer(modules: [transcriber])
+    // Sidekick's words (autocorrect). Apple doesn't say whether SpeechTranscriber uses them
+    // (reports say only DictationTranscriber does); the PC's autocorrect is the safety net.
+    let context = AnalysisContext()
+    context.contextualStrings[.general] = VocabularyStore.current.hints
+    do {
+      try await analyzer.setContext(context)
+    } catch {
+      // Listening matters more than the word list: carry on without it.
+      Log.warn("listen", "vocabulary_not_set", error.localizedDescription)
+    }
     // A small queue: if the analyzer falls behind, the oldest audio is dropped rather than
     // piling up in memory.
     let (stream, continuation) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingNewest(64))
@@ -950,6 +960,7 @@ final class Listener {
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = true
     request.requiresOnDeviceRecognition = true
+    request.contextualStrings = VocabularyStore.current.hints
     feed.use(request: request)
     task = recognizer.recognitionTask(with: request) { [weak self] result, error in
       let text = result?.bestTranscription.formattedString

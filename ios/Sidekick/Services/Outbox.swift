@@ -158,8 +158,8 @@ final class Outbox {
   /// What the phone says when a command couldn't be sent.
   static func spoken(_ kind: OfflineKind) -> String {
     switch kind {
-    case .keep: return "Saved. I'll send it when the PC is back."
-    case .expire: return "I can't reach your PC."
+    case .keep: return "Got it. I'll send it once your PC's back."
+    case .expire: return "I can't reach your PC right now."
     }
   }
 }

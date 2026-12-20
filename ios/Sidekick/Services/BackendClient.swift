@@ -58,6 +58,12 @@ struct CommandReply: Codable, Equatable {
     var server_ms: Int?
     /// That time split: "route", "model", "voice".
     var server_split: [String: Int]?
+    /// Autocorrect: a misheard command the PC put right ("thank card" → "think hard").
+    var heard: Heard?
+    /// The PC asks before a costly or risky guess ("Think hard about refinancing?").
+    var asking: Bool?
+    /// This command said the one before again with a word put right: that card's ID.
+    var corrects: String?
   }
 
   /// Spoken reply made by the backend. Absent when the backend has no voice set up.
@@ -351,6 +357,12 @@ struct BackendClient {
   func photoRules() async throws -> PhotoRules {
     let data = try await send(request("v1/router", method: "GET", timeout: 10))
     return try JSONDecoder().decode(PhotoRules.self, from: data)
+  }
+
+  /// GET /v1/vocabulary: the words the recognisers are told to expect (autocorrect).
+  func vocabulary() async throws -> Vocabulary {
+    let data = try await send(request("v1/vocabulary", method: "GET", timeout: 10))
+    return try JSONDecoder().decode(Vocabulary.self, from: data)
   }
 
   /// GET /v1/controls: the silent-controls mapping and the lists an editor needs.

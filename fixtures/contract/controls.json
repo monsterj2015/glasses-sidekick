@@ -956,6 +956,7 @@
     ],
     "pc_voice_wait_s": 0.8,
     "quick_ask_max_words": 15,
+    "repeat_s": 10.0,
     "short_commands": [
       "again",
       "and then",
@@ -1006,5 +1007,6 @@
     ],
     "spoken_words": 25,
     "wake_alone_s": 6.0
-  }
+  },
+  "vocabulary_version": "e9a3cbfff60e"
 }

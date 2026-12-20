@@ -27,6 +27,10 @@ struct HistoryItem: Identifiable, Equatable {
   var photoID: String?
   /// Cards the reply can show on the Glance tab.
   var cards: [GlanceCard]?
+  /// Autocorrect: "thank card → think hard" when the PC put a mishearing right.
+  var heard: String?
+  /// The command said again straight after, with the words put right.
+  var correctedBy: String?
 
   /// A reply's cards on the Glance tab: its own glance cards, or, for "where are my keys?",
   /// the photo of the spot.
