@@ -404,6 +404,13 @@ final class AppModel: ObservableObject {
     show(again)
   }
 
+  /// The Visual Coach's cube after a square was fixed: the same deck, new cards, no tab change.
+  func updateDeck(speech: String, cards: [GlanceCard]) {
+    guard let now = (deck ?? lastDeck)?.replacing(speech: speech, cards: cards) else { return }
+    if deck != nil { deck = now }
+    lastDeck = now
+  }
+
   func showOnGlance(_ item: HistoryItem) {
     if let deck = item.glanceDeck { show(deck) }
   }

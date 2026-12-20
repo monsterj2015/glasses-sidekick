@@ -6,6 +6,7 @@ it isn't installed (Windows without one) the tests that need it are skipped, and
 from __future__ import annotations
 
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -96,7 +97,7 @@ def test_six_photos_are_scanned_then_solved_with_a_diagram(deps, fake, photo, so
     coach = on(deps, fake)
     fake.answers = [reading(STATE, "F")]
     first = handle_command(coach, "help me solve this cube", [photo])
-    assert "front face (1 of 6)" in first.speech and "quarter to the left" in first.speech
+    assert "front, 1 of 6" in first.speech and "quarter to the left" in first.speech
     assert fake.calls[0].model == coach.settings.smart_model
     assert eng.NEVER_PEOPLE in fake.calls[0].system
     for f, _ in cube_mod.SCAN[1:]:
@@ -180,25 +181,38 @@ def test_a_failed_rules_check_is_read_again_by_fable(deps, fake, photo):
     coach = on(deps, fake)
     fake.answers = [reading(STATE, "F")]
     handle_command(coach, "help me solve this cube", [photo])
-    front_centre = STANDARD[cm.face(STATE, "F")[4]]
-    bad = reading(STATE, "F")  # the front again, where the right face was wanted
+    bad = reading(STATE, "R")
+    bad.stickers = bad.stickers[:8]  # a sticker missed
     fake.answers = [bad, reading(STATE, "R")]
     reply = handle_command(coach, "next face", [photo])
     assert fake.calls[-2].model == coach.settings.smart_model
     assert fake.calls[-1].model == coach.settings.deep_model
-    assert "broke these rules" in fake.calls[-1].text and front_centre in fake.calls[-1].text
-    assert "right face (2 of 6)" in reply.speech
+    assert "broke these rules" in fake.calls[-1].text and "nine stickers" in fake.calls[-1].text
+    assert "right, 2 of 6" in reply.speech
     reasons = [r[0] for r in coach.conn.execute("SELECT reason FROM usage ORDER BY id")]
     assert reasons[-1] == "a second read after a failed rules check"
 
 
-def test_colours_that_dont_add_up_start_the_scan_again(deps, fake, photo):
+def test_colours_that_dont_add_up_name_faces_and_a_tap_fixes_them(deps, fake, photo, solver):
+    from sidekick.modes.coach import FixRefused, fix_sticker
+
     coach = on(deps, fake)
     broken = list(STATE)
     broken[0] = "U" if broken[0] != "U" else "R"  # one sticker read wrong
     reply = scan(coach, fake, photo, "".join(broken))
-    assert "don't add up" in reply.speech and "each should be 9" in reply.speech
-    assert "faces" not in eng.current(coach.conn, "cube").state
+    assert "don't add up" in reply.speech and "Tap the cube on Glance" in reply.speech
+    session = eng.current(coach.conn, "cube")
+    assert "faces" in session.state and len(session.state["rescan"]) == 2  # the scan is kept
+    card = reply.data["cards"][0]
+    assert len(card["stickers"]) == 54 and card["stickers"][0] == STANDARD[broken[0]]
+    # The phone's tap: square 0 to its real colour. The cube is checked again and solved.
+    with pytest.raises(FixRefused):
+        fix_sticker(coach.conn, coach.settings.data_dir, 10.0, 4, "red")  # a centre
+    fixed = fix_sticker(coach.conn, coach.settings.data_dir, 10.0, 0, STANDARD[STATE[0]])
+    assert "moves to solve" in fixed["speech"], fixed["speech"]
+    assert fixed["cards"][0]["stickers"][0] == STANDARD[STATE[0]]
+    plan = eng.current(coach.conn, "cube").state["solution"]
+    assert cm.apply(STATE, plan) == cm.SOLVED
 
 
 def test_without_the_solver_it_says_so(deps, fake, photo, monkeypatch):
@@ -262,3 +276,133 @@ def test_a_hint_in_a_trivia_game_stays_the_games_with_the_coach_on(deps, fake, p
     fake.answers = [turn("It starts with P.")]
     reply = handle_command(coach, "give me a hint")
     assert reply.data["mode"] == "games" and "game_ended" not in reply.data
+
+
+def test_warm_light_misreads_are_fixed_by_the_photos_own_colours(deps, fake, solver):
+    """Dec 19 phone test, step 7: under indoor light the reader said orange for red and yellow
+    for white. The six centres show what the light does; the pixels decide."""
+    import io
+
+    from sidekick.coach.samples import cube_photo
+
+    swap = {"red": "orange", "white": "yellow"}
+    coach = on(deps, fake)
+    said = "help me solve this cube"
+    for n, (f, _) in enumerate(cube_mod.SCAN):
+        truth = [STANDARD[s] for s in cm.face(STATE, f)]
+        img, corners = cube_photo(truth, exposure=0.8 + 0.05 * n)
+        shot = io.BytesIO()
+        img.save(shot, format="JPEG", quality=92)
+        misread = [swap.get(c, c) if i != 4 else c for i, c in enumerate(truth)]
+        fake.answers = [CubeFace(cube_in_view=True, stickers=misread, corners=corners)]
+        reply = handle_command(coach, said, [shot.getvalue()])
+        said = "next face"
+    assert "moves to solve" in reply.speech, reply.speech
+    plan = eng.current(coach.conn, "cube").state["solution"]
+    assert cm.apply(STATE, plan) == cm.SOLVED
+
+
+def _scan_photos(coach, fake, faces_said, faces_shown, **photo):
+    """Six photos through the coach: `faces_shown[f]` is drawn, `faces_said[f]` is what the
+    fake reader says (with the face's corners)."""
+    import io
+
+    from sidekick.coach.samples import cube_photo
+
+    said = "help me solve this cube"
+    reply = None
+    for n, (f, _) in enumerate(cube_mod.SCAN):
+        img, corners = cube_photo(faces_shown[f], exposure=0.8 + 0.05 * n, **photo)
+        shot = io.BytesIO()
+        img.save(shot, format="JPEG", quality=92)
+        fake.answers = [CubeFace(cube_in_view=True, stickers=faces_said[f], corners=corners)]
+        reply = handle_command(coach, said, [shot.getvalue()])
+        said = "next face"
+    return reply
+
+
+def test_a_real_cubes_orange_red_keeps_its_centre_and_its_stickers(deps, fake, solver):
+    """The review's case: a red that leans orange, under (1, .85, .6) light. The fit of the
+    light isn't exact, so a re-read centre could turn orange and the count could never add
+    up (and a tap can't change a centre). Centres are known; stickers match the real centres."""
+    from sidekick.coach.samples import REAL_CUBE
+
+    truth = {f: [STANDARD[s] for s in cm.face(STATE, f)] for f, _ in cube_mod.SCAN}
+    reply = _scan_photos(coach := on(deps, fake), fake, truth, truth,
+                         warm=(1.0, 0.85, 0.6), palette=REAL_CUBE)  # fmt: skip
+    assert "moves to solve" in reply.speech, reply.speech
+    assert cm.apply(STATE, eng.current(coach.conn, "cube").state["solution"]) == cm.SOLVED
+
+
+def test_turning_the_wrong_way_is_caught_by_the_centres(deps, fake, solver):
+    """The review's case: turned right instead of left, the left (orange) face is shown when
+    the right (red) one is asked for, and the reader calls its centre red under warm light."""
+    truth = {f: [STANDARD[s] for s in cm.face(STATE, f)] for f, _ in cube_mod.SCAN}
+    shown = {**truth, "R": truth["L"], "L": truth["R"]}
+    said = {
+        **truth,
+        "R": [*truth["L"][:4], "red", *truth["L"][5:]],
+        "L": [*truth["R"][:4], "orange", *truth["R"][5:]],
+    }
+    reply = _scan_photos(on(deps, fake), fake, said, shown)
+    assert "look swapped" in reply.speech, reply.speech
+    assert "Show me the red side" in reply.speech
+
+
+def test_a_face_at_the_edge_of_the_photo_is_sampled_safely():
+    from PIL import Image as PILImage
+
+    from sidekick.coach import colour as px
+
+    img = PILImage.new("RGB", (400, 300), (20, 20, 20))
+    corners = [[0.95, 0.2], [1.05, 0.2], [1.05, 0.32], [0.95, 0.32]]
+    assert px.corners_ok(corners)
+    samples = px.face_samples(img, corners)  # no crash
+    assert len(samples) == 9 and all(s is None for s in samples)  # dark: says nothing
+    assert px.merge(["red"] * 9, [None] * 9) == (["red"] * 9, [])
+
+
+def test_the_light_is_worked_out_from_the_centres():
+    from sidekick.coach import colour as px
+    from sidekick.coach.draw import RGB
+    from sidekick.coach.samples import WARM
+
+    centres = [
+        (tuple(v * k * 0.9 for v, k in zip(RGB[c], WARM, strict=True)), c)
+        for c in ("green", "red", "blue", "orange", "white", "yellow")
+    ]
+    g = px.light(centres)
+    # Undoing the warm light: blue raised most, red least.
+    assert g[2] > g[1] > g[0]
+    for measured, known in centres:
+        assert px.classify(tuple(v * k for v, k in zip(measured, g, strict=True))).colour == known
+
+
+REAL = Path(__file__).resolve().parents[2] / "data" / "coach_photos" / "warm"
+
+
+@pytest.mark.skipif(
+    not (REAL / "truth.json").is_file(), reason="Collan's own cube photos: his PC only"
+)
+def test_a_real_cube_under_warm_light_is_read_right():
+    """Six photos of Collan's cube under indoor light, scanned as the coach says (data/ is
+    never committed). truth.json: for each face letter, its nine colours and its corners."""
+    import json
+
+    from PIL import Image as PILImage
+
+    from sidekick.coach import colour as px
+
+    truth = json.loads((REAL / "truth.json").read_text(encoding="utf-8"))
+    raw = {}
+    for f in cm.FACES:
+        with PILImage.open(REAL / f"{f}.jpg") as img:
+            raw[f] = px.face_samples(img.convert("RGB"), truth[f]["corners"])
+    seen = px.read_all(raw, STANDARD)
+    wrong = [
+        f"{f}{i}: {s.colour} (is {truth[f]['stickers'][i]})"
+        for f in cm.FACES
+        for i, s in enumerate(seen[f])
+        if s.colour != truth[f]["stickers"][i]
+    ]
+    assert not wrong, wrong

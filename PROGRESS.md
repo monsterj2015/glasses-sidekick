@@ -149,6 +149,18 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
 
 **The cube solver** (kociemba) needs a C compiler to install; Collan installed Microsoft's Build Tools on Dec 19, so it runs on his PC as well as in CI, and the solver-agreement test runs on both.
 
+### Round C fixes after the Dec 19 phone test (steps 6 and 7, results)
+
+- **Coach sessions switch.** Step 6's "sudoku" was misheard three times, and the open parking session answered. A photo with no puzzle named is now looked at first (fast model). A new puzzle ends the old session, as do 10 idle minutes (`coach_idle_minutes`) and "stop coaching".
+- **No confirmation step.** "Is outside help OK here?" is gone. The refusal stays for clear phrases only ("my test", "for money", "rated", "tournament").
+- **Cube colours.**
+  - The cube is held the standard way, so each centre's colour is known.
+  - The photo's own pixels decide the colours under the room's light, worked out from all six centres.
+  - Tapping the cube on Glance opens "Fix colours". A tap changes a square, and the PC checks the cube again and solves it.
+  - A count that doesn't add up names the faces to show again.
+  - Tests: drawn faces under warm light (CI), and Collan's own photos in `data\coach_photos\warm` (his PC only).
+- **Phone-test results.** The PC drops a repeated answer. A note typed after the tap is now sent.
+
 ## The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |

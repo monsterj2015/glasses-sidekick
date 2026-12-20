@@ -4,6 +4,7 @@ import SwiftUI
 struct PhoneTestView: View {
   @EnvironmentObject private var model: AppModel
   @StateObject private var test = PhoneTest()
+  @FocusState private var editing: Int?
 
   var body: some View {
     ScrollView {
@@ -12,7 +13,7 @@ struct PhoneTestView: View {
           Text(plan.round).font(.headline).foregroundStyle(Theme.Palette.text)
           Text(test.summary).font(.footnote).foregroundStyle(Theme.Palette.text3)
             .accessibilityIdentifier("phone_test_summary")
-          Text("When something is off, type a note first, then tap Pass or Fail.")
+          Text("When something is off, add a note, before or after tapping Pass or Fail.")
             .font(.footnote).foregroundStyle(Theme.Palette.text3)
           if plan.steps.isEmpty {
             Text("No steps yet: the PC's PHONE_TEST.md has none.").foregroundStyle(Theme.Palette.text3)
@@ -27,6 +28,9 @@ struct PhoneTestView: View {
       .padding(16)
     }
     .background(Theme.Palette.void.ignoresSafeArea())
+    // Leaving a note field (another field, a button, or the screen) sends a note typed late.
+    .onChange(of: editing) { left, _ in if let left { test.noteDone(left) } }
+    .onDisappear { if let step = editing { test.noteDone(step) } }
     .navigationTitle("Phone test")
     .themedNavigationBar()
     .task {
@@ -40,10 +44,12 @@ struct PhoneTestView: View {
       VStack(alignment: .leading, spacing: 8) {
         Text("\(step.n). \(step.text)").font(.subheadline).foregroundStyle(Theme.Palette.text)
           .fixedSize(horizontal: false, vertical: true)
-        // The note goes with the Pass or Fail tapped after it; the line under the summary says so.
+        // The note goes with the next Pass or Fail, or on its own once typed after one.
         TextField("Note (optional)", text: Binding(get: { test.notes[step.n] ?? "" }, set: { test.notes[step.n] = $0 }))
           .fieldTextSize()
           .textFieldStyle(.roundedBorder)
+          .focused($editing, equals: step.n)
+          .onSubmit { test.noteDone(step.n) }
           .accessibilityIdentifier("phone_test_note_\(step.n)")
         HStack(spacing: 8) {
           choice(step.n, .pass, "Pass", Theme.Palette.ok)

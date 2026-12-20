@@ -49,6 +49,41 @@ def cube_face() -> Sample:
     return Sample("cube face", "cube", _as_photo(img, 1), {"stickers": colours})
 
 
+# A warm indoor bulb: red kept, green and blue cut. White comes out yellowish and red drifts
+# toward orange, as on Collan's real cube on Dec 19.
+WARM = (1.0, 0.72, 0.38)
+
+
+# A real cube's plastic, not ideal colours: its red leans orange (the review's case).
+REAL_CUBE = {**RGB, "red": (235, 95, 45), "orange": (250, 150, 40), "white": (230, 228, 220)}
+
+
+def cube_photo(
+    colours: list[str],
+    warm: tuple[float, float, float] = WARM,
+    exposure: float = 1.0,
+    palette: dict[str, tuple[int, int, int]] | None = None,
+) -> tuple[Image.Image, list[list[float]]]:
+    """A face of nine stickers under a coloured light, and where its corners are (fractions of
+    the photo, top left, top right, bottom right, bottom left)."""
+    img = Image.new("RGB", (900, 900), (120, 116, 108))
+    draw = ImageDraw.Draw(img)
+    draw.rounded_rectangle((150, 150, 750, 750), radius=40, fill=(18, 18, 18))
+    for i, name in enumerate(colours):
+        x, y = 175 + (i % 3) * 190, 175 + (i // 3) * 190
+        draw.rounded_rectangle((x, y, x + 170, y + 170), radius=22, fill=(palette or RGB)[name])
+    lit = Image.merge(
+        "RGB",
+        [
+            band.point(lambda v, k=k: min(255, int(v * k * exposure)))
+            for band, k in zip(img.split(), warm, strict=True)
+        ],
+    )
+    side = [150 / 900, 750 / 900]
+    corners = [[side[0], side[0]], [side[1], side[0]], [side[1], side[1]], [side[0], side[1]]]
+    return lit.filter(ImageFilter.GaussianBlur(1.0)), corners
+
+
 def bill() -> Sample:
     lines = [
         ("CORNER BISTRO", ""),

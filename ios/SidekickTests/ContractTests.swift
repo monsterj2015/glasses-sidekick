@@ -85,6 +85,7 @@ final class ContractTests: XCTestCase {
     "phone_test_result.json": [],
     // The app writes this one, so it must match the example exactly.
     "logs_upload.json": [],
+    "coach_sticker_reply.json": [],
   ]
 
   private static let replyExamples = [
@@ -514,6 +515,27 @@ final class ContractTests: XCTestCase {
     XCTAssertEqual(list.triggers[0].say, "You're at Costco: Buy batteries.")
     XCTAssertEqual(list.triggers[1].say, "There's a bicycle: Pump the tires.")
     XCTAssertTrue(TriggerWatcher.matches(list.triggers[1].value, labels: ["bicycle"]))
+  }
+
+  func testACubeSquareFixedOnGlance() throws {
+    let json = try example("coach_sticker_reply.json")
+    let reply = try JSONDecoder().decode(StickerFixReply.self, from: json)
+    assertSameFields(
+      app: try Self.tree(JSONEncoder().encode(reply)), wire: try Self.tree(json),
+      unread: Self.unread["coach_sticker_reply.json"] ?? [], in: "coach_sticker_reply.json")
+    let card = try XCTUnwrap(reply.cards.first)
+    XCTAssertEqual(card.stickers?.count, 54)
+    XCTAssertEqual(card.capture_id, "diagram-fix-contract")
+    // The PC numbers squares as the app does: the front's first square is number 18.
+    XCTAssertEqual(CubeFix.index(face: "F", square: 0), 18)
+    XCTAssertEqual(CubeFix.index(face: "B", square: 8), 53)
+    XCTAssertEqual(CubeFix.next(after: "green"), "white")
+    XCTAssertFalse(CubeFix.canFix(square: 4))
+    // A refusal shows the PC's reason; anything else says the PC couldn't be reached.
+    XCTAssertEqual(
+      CubeFix.problem(BackendError.rejected(409, #"{"detail":"No cube is being scanned."}"#)),
+      "No cube is being scanned.")
+    XCTAssertTrue(CubeFix.problem(BackendError.unreachable("off")).hasPrefix("Couldn't reach"))
   }
 
   func testTheMorningBrief() throws {

@@ -56,6 +56,24 @@ final class PhoneTestOutboxTests: XCTestCase {
     XCTAssertEqual(test.waiting, [])
   }
 
+  /// Dec 19 (fixes): every note arrived empty. A note typed after Fail is sent when the field
+  /// is left, as a newer answer; leaving it unchanged sends nothing more.
+  @MainActor
+  func testANoteTypedAfterTheTapIsSent() async {
+    var sent: [LogEntry] = []
+    let test = PhoneTest(store: fresh())
+    await test.load({ self.plan }, send: { sent += $0 })
+    test.answer(2, .fail)
+    await test.deliver()
+    test.notes[2] = "  heard the parking answer  "
+    test.noteDone(2)
+    await test.deliver()
+    test.noteDone(2)  // left again, nothing new
+    await test.deliver()
+    XCTAssertEqual(sent.map { $0.data["note"] }, ["", "heard the parking answer"])
+    XCTAssertEqual(sent.last?.data["result"], "fail")
+  }
+
   /// The logger's retry sends from its own outbox; the screen's steps follow.
   @MainActor
   func testAStepStopsWaitingWhenAnotherSendDeliversIt() async {

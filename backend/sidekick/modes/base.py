@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from ..claude_client import Claude
 from ..config import Settings
 from ..timing import Spans
+from ..tuning import Tuning
 
 # Words that mean the question is about something in view. A command that matches no keyword
 # rule is only given a photo if it has one of these: "what is this?" does, "how many calories
@@ -43,6 +44,8 @@ class CommandContext:
     # audio can be made while the rest is still being written. None when nobody is listening.
     on_speech: Callable[[str], None] | None = None
     spans: Spans | None = None
+    # data/tuning.json (the coach's idle time, the spoken-reply length); defaults if None.
+    tuning: Tuning | None = None
 
     def mark(self, stage: str) -> None:
         if self.spans is not None:

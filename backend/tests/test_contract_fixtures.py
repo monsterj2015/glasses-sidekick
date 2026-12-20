@@ -75,6 +75,7 @@ MADE_HERE = (
     "think_hard.json",
     "command_reply_note_already.json",
     "command_reply_coach.json",
+    "coach_sticker_reply.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json", "phone_test_result.json")
 
@@ -622,6 +623,32 @@ def test_a_phone_test_answer_is_read_back_by_the_report(deps, tmp_path):
     assert lines[2].startswith(" 2. FAIL") and lines[2].endswith("(said it once)")
 
 
+def test_a_resent_phone_test_answer_is_stored_once(deps, tmp_path, monkeypatch):
+    """Dec 19 phone test: step 2's queued Pass arrived three times (a send that timed out on
+    the phone after it had arrived). The same tap is kept once; a note sent after the tap,
+    as a newer answer, is what the report shows."""
+    from datetime import UTC, datetime, timedelta
+
+    steps = tmp_path / "PHONE_TEST.md"
+    steps.write_text("# Phone test: Round C\n\n1. One.\n2. Two.\n", encoding="utf-8")
+    monkeypatch.setattr(phone_test, "STEPS_FILE", steps)
+    api = TestClient(create_app(deps, ShortVoice()))
+    tap = {"round": "Round C", "step": "2", "result": "pass", "note": ""}
+    line = {"ts": "2026-12-20T02:41:54Z", "level": "info", "source": "phone_test",
+            "event": "result", "message": "", "data": tap}  # fmt: skip
+    for _ in range(2):
+        assert api.post("/v1/logs", json={"entries": [line]}, headers=AUTH).status_code == 200
+    # Two copies in one batch (the review's catch) are one too.
+    api.post("/v1/logs", json={"entries": [line, line]}, headers=AUTH)
+    stored = deps.conn.execute("SELECT COUNT(*) FROM logs WHERE source = 'phone_test'")
+    assert stored.fetchone()[0] == 1
+    later = {**line, "ts": "2026-12-20T02:42:10Z", "data": {**tap, "note": "worked offline"}}
+    api.post("/v1/logs", json={"entries": [later]}, headers=AUTH)
+    now = datetime.now(UTC)
+    lines = phone_test.results(deps.conn, now - timedelta(minutes=1), now + timedelta(minutes=1))
+    assert lines[2].startswith(" 2. PASS") and lines[2].endswith("(worked offline)")
+
+
 def test_the_think_hard_phrases_the_phone_must_read_as_the_pc_does():
     """The phone shows "thinking hard" on its lens from the command's words, with its own copy
     of the deep tier's rule (ThinkHard.swift); these phrases keep the two the same."""
@@ -669,3 +696,39 @@ def test_a_coach_reply_with_a_diagram_card(deps, fake, photo):
     reply = send(api, "help me solve this cube", "contract-coach-0001", photo)
     assert reply["data"]["cards"][0]["capture_id"] == "diagram-contract-coach-0001"
     check("command_reply_coach.json", reply)
+
+
+def test_a_cube_square_fixed_on_glance(deps, fake, photo, monkeypatch):
+    """Round C fixes, item 3: a tap on Glance's "Fix colours" sends one square; the PC answers
+    with the speech and the new cards (the cube's 54 colours on the image card)."""
+    from dataclasses import replace
+
+    from sidekick.claude_client import Claude
+    from sidekick.coach import cube as cube_mod
+    from sidekick.coach import cubemodel as cm
+    from sidekick.coach.cube import CubeFace
+    from sidekick.coach.draw import STANDARD
+    from sidekick.pipeline import Deps
+
+    settings = replace(deps.settings, coach=True)
+    coach = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
+    api = TestClient(create_app(coach, ShortVoice()))
+    state = cm.apply(cm.SOLVED, cm.scramble(20, seed=7))
+    for n, (f, _) in enumerate(cube_mod.SCAN):
+        faces = [STANDARD[s] for s in cm.face(state, f)]
+        if f == "U":  # two squares misread, so one fix still leaves the count off
+            faces[0] = "blue" if faces[0] != "blue" else "green"
+            faces[2] = "blue" if faces[2] != "blue" else "green"
+        fake.answers = [CubeFace(cube_in_view=True, stickers=faces)]
+        send(api, "help me solve this cube" if n == 0 else "next face", f"contract-cube-{n}", photo)
+    got = api.post(
+        "/v1/coach/sticker", json={"index": 0, "colour": STANDARD[state[0]]}, headers=AUTH
+    )
+    assert got.status_code == 200, got.text
+    reply = got.json()
+    card = reply["cards"][0]
+    assert len(card["stickers"]) == 54 and card["stickers"][0] == STANDARD[state[0]]
+    card["capture_id"] = "diagram-fix-contract"  # a fresh id each time; fixed for the file
+    check("coach_sticker_reply.json", reply)
+    refused = api.post("/v1/coach/sticker", json={"index": 4, "colour": "red"}, headers=AUTH)
+    assert refused.status_code == 409

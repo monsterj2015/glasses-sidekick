@@ -86,6 +86,13 @@ class Tuning:
     earcon_gain: float = 1.0
     # A plain question up to this many words skips the routing call.
     quick_ask_max_words: int = 15
+    # A Visual Coach session ends after this many minutes without a command.
+    coach_idle_minutes: float = 10.0
+    # Conversation mode: after a reply, speech starting within this many seconds is a
+    # follow-up (no wake word needed).
+    followup_s: float = 8.0
+    # The most words a spoken reply has; the rest goes on Glance.
+    spoken_words: int = 25
 
     def as_json(self) -> dict[str, Any]:
         """The values as JSON numbers and arrays, for /v1/controls."""
@@ -106,10 +113,13 @@ _FLOATS: dict[str, tuple[float, float]] = {
     "wake_alone_s": (1.0, 30.0),
     "pc_voice_wait_s": (0.0, 5.0),
     "earcon_gain": (0.25, 2.0),
+    "coach_idle_minutes": (1.0, 120.0),
+    "followup_s": (2.0, 30.0),
 }
 _INTS: dict[str, tuple[int, int]] = {
     "fragment_min_words": (1, 10),
     "quick_ask_max_words": (1, 60),
+    "spoken_words": (8, 80),
 }
 _RETRY_STEP = (0.1, 600.0)
 _RETRY_COUNT = (1, 10)

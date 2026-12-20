@@ -1,4 +1,14 @@
-# Phone test: Round C, Parts 1 and 2
+# Phone test: Round C fixes (steps 6 and 7 again)
+
+1. Status > Phone test shows these steps. Tap Pass or Fail, then type a note if something is off (a note typed after the tap is sent when you leave the field). On the PC, `sidekick report --test` shows each step once, with its note.
+2. Say "can I park here" with a parking sign in view, then "help me with this sudoku" with a printed Sudoku in view: the second answer is about the Sudoku (where to look first), with no question before it. Say "stop coaching": "Okay, coaching's off."
+3. Say "help me solve this cube" holding the cube with green toward the glasses and white on top, and follow the voice through the six faces. Under your usual indoor light, the diagram's colours match the cube.
+4. If a square is wrong (or to try it, make one wrong): tap the cube on Glance. "Fix colours" opens; pick the face, tap the square until it's right, and see the message change; tap Done. After the last fix it says how many moves and the first move.
+5. Follow the moves for a few steps, then show the front and say "check my cube": it says how far along you are.
+6. For the PC test (on the PC, once): take six photos of your cube under warm indoor light, one per face in the order the coach asks, and put them in `data\coach_photos\warm` as F.jpg, R.jpg, B.jpg, L.jpg, U.jpg, D.jpg. I'll write the truth file and run the test.
+7. Next morning (after 3 AM with the PC on), the last round's step 9: the dashboard's Chief page shows two briefs side by side; tap "This one was better" on one.
+
+## Earlier: Round C, Parts 1 and 2 (build from run 50567851286, Dec 19: 1-5 and 8 passed, 6 and 7 failed, 9 next morning)
 
 1. Status > Phone test shows these steps. Answer each one here; when something is off, type a note first, then tap Pass or Fail. Each step should say "On the PC" a moment after you tap it.
 2. On the PC, in `.env`: `SIDEKICK_COACH=1`, `SIDEKICK_CHIEF=1`, `SIDEKICK_SELF_TUNING=1`; restart `sidekick serve`. Turn Wi-Fi off on the phone, tap Pass on this step, and see "Waiting to reach the PC"; turn Wi-Fi back on and open this screen again: it says "On the PC".

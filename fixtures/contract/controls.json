@@ -940,8 +940,10 @@
     "version": 2
   },
   "tuning": {
+    "coach_idle_minutes": 10.0,
     "earcon_gain": 1.0,
     "end_silence_s": 1.0,
+    "followup_s": 8.0,
     "fragment_min_words": 3,
     "hold_max_s": 1.2,
     "hold_min_s": 0.4,
@@ -990,6 +992,7 @@
       "yep",
       "yes"
     ],
+    "spoken_words": 25,
     "wake_alone_s": 6.0
   }
 }

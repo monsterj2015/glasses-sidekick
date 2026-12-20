@@ -20,6 +20,10 @@ struct GlanceCard: Codable, Equatable, Identifiable {
   var budget_percent: Double?
   // The morning brief's card.
   var lines: [String]?
+  // The Visual Coach's cube: all 54 squares' colours (nil where not scanned yet), in the PC's
+  // order (top, right, front, bottom, left, back; nine each, row by row), and the unsure ones.
+  var stickers: [String?]?
+  var unsure: [Int]?
 
   var id: String { "\(type)|\(title)|\(body ?? "")|\((items ?? []).joined(separator: ","))" }
 }
@@ -37,6 +41,21 @@ struct GlanceDeck: Equatable {
   static func opensItself(mode: String?) -> Bool {
     mode == "glance" || mode == "coach"
   }
+
+  /// The same deck with new words and cards (a cube square fixed); nil when there are no cards.
+  func replacing(speech: String, cards: [GlanceCard]) -> GlanceDeck? {
+    guard !cards.isEmpty else { return nil }
+    var next = self
+    next.speech = speech
+    next.cards = cards
+    return next
+  }
+}
+
+/// POST /v1/coach/sticker's answer: what to show after a square was fixed.
+struct StickerFixReply: Decodable, Equatable {
+  var speech: String
+  var cards: [GlanceCard]
 }
 
 struct NowDeck: Decodable, Equatable {

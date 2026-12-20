@@ -26,6 +26,13 @@ struct Tuning: Codable, Equatable {
   var earcon_gain: Double = 1.0
   /// The PC's quick-question limit. Used on the PC only; kept here so Status can show it.
   var quick_ask_max_words: Int = 15
+  /// The Visual Coach's idle time, in minutes. Used on the PC only; kept for Status.
+  var coach_idle_minutes: Double = 10
+  /// Conversation mode: after a reply, speech starting within this many seconds is a
+  /// follow-up, with no wake word.
+  var followup_s: Double = 8
+  /// The most words in a spoken reply. Used on the PC only; kept for Status.
+  var spoken_words: Int = 25
 
   static let builtInShortCommands = [
     "again", "camera off", "camera on", "cancel", "forget that", "forget today", "go on", "help", "keep that",
@@ -39,6 +46,7 @@ struct Tuning: Codable, Equatable {
   enum CodingKeys: String, CodingKey {
     case end_silence_s, hold_quiet_s, hold_min_s, hold_max_s, wake_alone_s, fragment_min_words, short_commands
     case pc_voice_wait_s, mic_retry_s, earcon_gain, quick_ask_max_words
+    case coach_idle_minutes, followup_s, spoken_words
   }
 
   /// A key the PC leaves out (an older or newer backend) keeps its built-in value, and a value
@@ -67,6 +75,9 @@ struct Tuning: Codable, Equatable {
     mic_retry_s = (retries?.isEmpty == false ? retries : nil) ?? base.mic_retry_s
     earcon_gain = number(.earcon_gain, base.earcon_gain, 0.25...2)
     quick_ask_max_words = whole(.quick_ask_max_words, base.quick_ask_max_words, 1...60)
+    coach_idle_minutes = number(.coach_idle_minutes, base.coach_idle_minutes, 1...120)
+    followup_s = number(.followup_s, base.followup_s, 2...30)
+    spoken_words = whole(.spoken_words, base.spoken_words, 8...80)
   }
 }
 

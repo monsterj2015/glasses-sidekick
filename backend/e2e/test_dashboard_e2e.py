@@ -86,7 +86,10 @@ def coach_command(deps) -> None:
 
     deps.claude.backend.responder = None
     deps.claude.backend.answers = [
-        CubeFace(cube_in_view=True, stickers=["green", "red", "white"] * 3)
+        CubeFace(
+            cube_in_view=True,
+            stickers=["red", "white", "blue", "orange", "green", "yellow", "green", "red", "white"],
+        )
     ]
     blank = io.BytesIO()
     Image.new("RGB", (300, 300), "white").save(blank, format="JPEG")

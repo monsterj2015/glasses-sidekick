@@ -334,6 +334,8 @@ def connect(db_path: Path | str) -> sqlite3.Connection:
     # Columns added after a table first shipped. CREATE TABLE IF NOT EXISTS leaves old tables as
     # they were, so add what is missing.
     added = [
+        # A Visual Coach session ended by another puzzle or "stop coaching" (Round C fixes).
+        ("coach_sessions", "ended_at", "TEXT"),
         ("shopping_list", "capture_id", "TEXT"),
         # Every capture a nightly-review finding was based on, so forgetting any one removes it.
         ("reminders", "sources_json", "TEXT"),

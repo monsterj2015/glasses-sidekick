@@ -468,6 +468,19 @@ struct BackendClient {
     try await get("v1/stats/days", query: [URLQueryItem(name: "days", value: String(days))], as: DayStats.self)
   }
 
+  /// The Visual Coach: one square of the cube fixed on Glance (`index` 0-53, the PC's order).
+  func fixSticker(index: Int, colour: String) async throws -> StickerFixReply {
+    struct Body: Encodable {
+      var index: Int
+      var colour: String
+    }
+    var req = request("v1/coach/sticker", method: "POST", timeout: 15)
+    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    req.httpBody = try JSONEncoder().encode(Body(index: index, colour: colour))
+    let data = try await send(req) { Outbound.shared.note(.coachFix, bytes: req.httpBody?.count ?? 0) }
+    return try JSONDecoder().decode(StickerFixReply.self, from: data)
+  }
+
   func nowDeck() async throws -> NowDeck {
     try await get("v1/glance/now", as: NowDeck.self)
   }

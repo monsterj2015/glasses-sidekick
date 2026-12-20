@@ -40,6 +40,7 @@ PURPOSE_JOB = {
     "review": ("instant", "fast", "writing a review quiz"),
     "receipt": ("photo_read", "smart", "reading a receipt"),
     "coach": ("photo_read", "smart", "reading a puzzle"),
+    "coach_kind": ("photo_read", "fast", "telling which puzzle a photo shows"),
     "brain": ("batch", "plan", "the nightly review"),
     "chief": ("batch", "plan", "the nightly chief of staff"),
     "tuning": ("batch", "plan", "the nightly tuning proposals"),

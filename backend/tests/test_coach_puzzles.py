@@ -180,7 +180,7 @@ def test_the_grid_is_solved_exactly_and_uniquely():
 
 
 def test_hints_climb_from_where_to_look_to_the_whole_grid():
-    session = Session(None, "sudoku", help_ok=True)
+    session = Session(None, "sudoku")
     first = Sudoku().advance(sudoku(), session, "help me with this sudoku")
     assert first.speech.startswith("Look at row ")
     second = Sudoku().advance(None, session, "hint")
@@ -195,7 +195,7 @@ def test_a_wrong_handwritten_digit_is_pointed_out():
     rows[0] = "531.7...."  # the 1 in row 1, column 3 is the wearer's, and wrong (it's a 4)
     hand = list(NONE_BY_HAND)
     hand[0] = "..h......"
-    out = Sudoku().advance(sudoku(rows, hand), Session(None, "sudoku", help_ok=True), "check it")
+    out = Sudoku().advance(sudoku(rows, hand), Session(None, "sudoku"), "check it")
     assert out.speech == "The 1 in row 1, column 3 doesn't fit."
 
 
@@ -206,22 +206,80 @@ def test_a_grid_read_with_a_repeat_is_read_again():
     assert "row 1 has two 5s" in problems
 
 
-def test_sudoku_asks_once_whether_outside_help_is_ok(deps, fake, photo):
+def _coach(deps, fake, **tuning):
     from dataclasses import replace
 
     from sidekick.claude_client import Claude
-    from sidekick.pipeline import Deps, handle_command
+    from sidekick.pipeline import Deps
+    from sidekick.tuning import Tuning
 
     settings = replace(deps.settings, coach=True)
-    coach = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
-    asked = handle_command(coach, "help me with this sudoku", [photo])
-    assert asked.speech.startswith("Is outside help OK here?") and fake.calls == []
-    fake.answers = [sudoku()]
-    helped = handle_command(coach, "help is OK, here's the sudoku", [photo])
-    assert helped.speech.startswith("Look at row ")
-    fake.answers = [sudoku()]
-    again = handle_command(coach, "check my sudoku", [photo])
-    assert not again.speech.startswith("Is outside help OK")
+    return Deps(
+        settings=settings,
+        conn=deps.conn,
+        claude=Claude(fake, settings, deps.conn),
+        tuning=Tuning(**tuning),
+    )
+
+
+def test_a_misheard_sudoku_after_parking_switches_to_sudoku(deps, fake, photo):
+    """Phone test, Dec 19 step 6: "sudoku" was heard as something else three times and the
+    open parking session answered each time. The photo now says which puzzle it is."""
+    from sidekick.coach.engine import PuzzleKind
+    from sidekick.pipeline import handle_command
+
+    coach = _coach(deps, fake)
+    fake.answers = [SIGN]
+    parked = handle_command(coach, "can I park here", [photo])
+    assert parked.data.get("coach") == "parking"
+    from sidekick.modes import active
+    from sidekick.router import intent_schema
+
+    routed = intent_schema(active(coach.settings))(mode="coach")  # as Haiku routed it that night
+    fake.answers = [routed, PuzzleKind(kind="sudoku"), sudoku()]
+    switched = handle_command(coach, "help me with this sue doe coo", [photo])
+    assert switched.data.get("coach") == "sudoku", switched.speech
+    assert switched.speech.startswith("Look at row ")  # no "Is outside help OK?" first
+    # Named outright, no look needed: straight back to a new parking session.
+    fake.answers = [SIGN]
+    assert handle_command(coach, "can I park here", [photo]).data.get("coach") == "parking"
+    assert fake.answers == []
+
+
+def test_stop_coaching_and_the_idle_time_end_a_session(deps, fake, photo):
+    from sidekick.coach import engine as eng
+    from sidekick.modes.coach import follows_up
+    from sidekick.pipeline import handle_command
+
+    coach = _coach(deps, fake, coach_idle_minutes=10.0)
+    fake.answers = [LUNCH]
+    handle_command(coach, "split this bill three ways", [photo])
+    assert follows_up(deps.conn, "make it 18 percent")
+    assert handle_command(coach, "stop coaching").speech == "Okay, coaching's off."
+    assert not follows_up(deps.conn, "make it 18 percent")
+    # A session left alone past coach_idle_minutes is over too.
+    fake.answers = [LUNCH]
+    handle_command(coach, "split this bill three ways", [photo])
+    deps.conn.execute("UPDATE coach_sessions SET updated_at = '2026-01-01T00:00:00+00:00'")
+    assert eng.current(deps.conn, None, 10.0) is None
+
+
+def test_refusals_need_a_clear_phrase():
+    from sidekick.coach.engine import NO_HELP
+
+    for refused in (
+        "help me, this is my test", "we're playing for money", "it's a rated game",
+        "solve this, it's a tournament", "I placed a bet on this", "during the exam",
+    ):  # fmt: skip
+        assert NO_HELP.search(refused), refused
+    for fine in (
+        "let me test this cube", "what game is this", "I bet the next face is blue",
+        "help me with this sudoku", "a test of my parking skills",
+        "what's my final move on this cube", "is this my final answer",
+        "this sudoku is rated hard", "our test kitchen recipe, scale it for 6",
+        "during the quiz night split the bill 4 ways", "I bet on the red side",
+    ):  # fmt: skip
+        assert not NO_HELP.search(fine), fine
 
 
 def test_the_coach_eval_scores_right_readings_as_passes(deps, fake):
@@ -347,7 +405,7 @@ def _hand(rows, r, c, d):
 
 
 def test_a_photo_never_climbs_the_sudoku_ladder():
-    session = Session(None, "sudoku", help_ok=True)
+    session = Session(None, "sudoku")
     assert Sudoku().advance(sudoku(), session, "help").speech.startswith("Look at row ")
     # The same grid again: the same nudge, not the cell.
     assert Sudoku().advance(sudoku(), session, "check it").speech.startswith("Look at row ")
@@ -383,7 +441,7 @@ def test_a_grid_with_two_answers_accepts_either():
     found = solve(parse(rows))
     assert len(found) == 2
     other = found[1][r1][c1]
-    session = Session(None, "sudoku", help_ok=True)
+    session = Session(None, "sudoku")
     out = Sudoku().advance(sudoku(*_hand(rows, r1, c1, other)), session, "check it")
     assert "doesn't fit" not in out.speech
 
@@ -392,12 +450,11 @@ def test_the_sudoku_search_stops_at_its_step_limit(monkeypatch):
     from sidekick.coach import sudoku as module
 
     monkeypatch.setattr(module, "MAX_STEPS", 5)
-    out = Sudoku().advance(sudoku(), Session(None, "sudoku", help_ok=True), "help")
+    out = Sudoku().advance(sudoku(), Session(None, "sudoku"), "help")
     assert out.speech.startswith("That grid is too hard for me to check")
 
 
 def test_follow_ups_are_puzzle_shaped():
-    from sidekick.coach.engine import HELP_OK
     from sidekick.modes.coach import FOLLOW_UP
 
     for ordinary in (
@@ -411,5 +468,3 @@ def test_follow_ups_are_puzzle_shaped():
         "what if I stay for half an hour",
     ):  # fmt: skip
         assert FOLLOW_UP.search(puzzle), puzzle
-    assert not HELP_OK.search("it's fine, help me with this sudoku")
-    assert HELP_OK.search("help is OK") and HELP_OK.search("yes, outside help is fine")

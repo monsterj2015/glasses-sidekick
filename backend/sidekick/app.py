@@ -29,6 +29,7 @@ from . import (
 from .coach import engine as coach_engine
 from .db import now_iso, parse_time
 from .modes import active
+from .modes import coach as coach_mode
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
 from .router import photo_rules
 from .speech_stream import leftover, split_sentences
@@ -58,6 +59,11 @@ class LogEntry(BaseModel):
 class SpeakRequest(BaseModel):
     text: str = Field(min_length=1, max_length=600)
     voice: str | None = None
+
+
+class StickerFix(BaseModel):
+    index: int  # 0-53: U R F D L B, nine each, row by row (kociemba's order)
+    colour: str
 
 
 class LogBatch(BaseModel):
@@ -388,12 +394,19 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     def logs(batch: LogBatch) -> dict:
         received = now_iso()
         with deps.lock:
+            # A phone-test answer the PC already has (same tap time and data: a send that
+            # timed out on the phone after arriving here) isn't stored twice.
+            entries = []
+            for e in batch.entries:
+                twin = any(e.ts == o.ts and e.data == o.data for o in entries)
+                if not twin and not phone_test.already_have(deps.conn, e.source, e.ts, e.data):
+                    entries.append(e)
             deps.conn.executemany(
                 "INSERT INTO logs (received_at, ts, level, source, event, message, data_json)"
                 " VALUES (?,?,?,?,?,?,?)",
                 [
                     (received, e.ts, e.level, e.source, e.event, e.message, json.dumps(e.data))
-                    for e in batch.entries
+                    for e in entries
                 ],
             )
             deps.conn.commit()
@@ -448,6 +461,21 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
             if not phone_views.set_done(deps.conn, reminder_id, done):
                 raise HTTPException(404, "No such reminder")
             return phone_views.reminders(deps.conn, stories=deps.settings.stories)
+
+    @app.post("/v1/coach/sticker", dependencies=auth)
+    def coach_sticker(fix: StickerFix) -> dict:
+        """Glance's "Fix colours": one tapped square of the cube being scanned. Returns the
+        speech to show and the new cards."""
+        if not deps.settings.coach:
+            raise HTTPException(404, "The Visual Coach is off (SIDEKICK_COACH)")
+        with deps.lock:
+            try:
+                return coach_mode.fix_sticker(
+                    deps.conn, deps.settings.data_dir, deps.tuning.coach_idle_minutes,
+                    fix.index, fix.colour,
+                )  # fmt: skip
+            except coach_mode.FixRefused as e:
+                raise HTTPException(409, str(e)) from e
 
     @app.get("/v1/stats/days", dependencies=auth)
     def stats_days(days: int = 14) -> dict:

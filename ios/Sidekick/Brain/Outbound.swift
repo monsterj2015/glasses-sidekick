@@ -33,6 +33,8 @@ final class Outbound: @unchecked Sendable {
     case maps
     /// The phone's position, to Apple, for the address in "where am I".
     case geocode
+    /// A cube square fixed on Glance: its number and colour, to the PC.
+    case coachFix
   }
 
   struct Count: Codable, Equatable {
@@ -143,6 +145,7 @@ final class Outbound: @unchecked Sendable {
     (.weather, "Requests to the weather service while the PC was off", "Open-Meteo", false),
     (.maps, "Place searches for \u{201C}next time\u{201D} reminders", "Apple Maps", false),
     (.geocode, "Your position, for the address in \u{201C}where am I\u{201D}", "Apple", false),
+    (.coachFix, "Cube squares fixed on Glance (a number and a colour)", "your PC", false),
   ]
 
   /// The card's rows: every kind, also those with nothing, so "0" is something you can see. Pure.

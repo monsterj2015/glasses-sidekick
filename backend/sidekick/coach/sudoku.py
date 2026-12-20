@@ -128,7 +128,6 @@ class Sudoku(Puzzle):
     kind = "sudoku"
     title = "Sudoku"
     words = r"\bsudoku\b"
-    competitive = True
     schema = SudokuReading
     reader_prompt = READER
     needs_photo_speech = "Show me the Sudoku and ask again."

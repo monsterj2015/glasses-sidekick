@@ -479,15 +479,19 @@ private struct GlanceImageCard: View {
   let card: GlanceCard
   @State private var photo: UIImage?
   @State private var gone = false
+  @State private var fixing = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 20) {
-      Label(card.title, systemImage: "photo").font(.system(size: 28, weight: .semibold))
+      Label(card.title, systemImage: card.stickers == nil ? "photo" : "hand.tap").font(.system(size: 28, weight: .semibold))
         .foregroundStyle(Theme.Palette.accent).lineLimit(1)
       if let photo {
         Image(uiImage: photo).resizable().scaledToFit()
           .frame(maxWidth: .infinity, maxHeight: 330)
           .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+          // The coach's cube: a tap opens "Fix colours" (the diagram itself is a picture).
+          .onTapGesture { if card.stickers != nil { fixing = true } }
+          .accessibilityIdentifier(card.stickers == nil ? "glance.image" : "glance.cubeDiagram")
       } else if gone {
         Text("The photo is gone, but here\u{2019}s what I saved.").font(.system(size: 30))
           .foregroundStyle(Theme.Palette.text2)
@@ -498,6 +502,7 @@ private struct GlanceImageCard: View {
         .minimumScaleFactor(0.7)
       Spacer(minLength: 0)
     }
+    .sheet(isPresented: $fixing) { CubeFixView(card: card).environmentObject(model) }
     // Keyed by the capture: a new deck with a photo card in the same place loads its own photo.
     .task(id: card.capture_id) {
       photo = nil

@@ -39,6 +39,8 @@ final class PhoneTest: ObservableObject {
 
   private let outbox: PhoneTestOutbox
   private var send: Send?
+  /// The note each step's last answer carried, so a note finished after the tap is sent.
+  private var sentNotes: [Int: String] = [:]
   private var watching: NSObjectProtocol?
 
   init(store: UserDefaults = .standard) {
@@ -73,9 +75,20 @@ final class PhoneTest: ObservableObject {
     guard let plan else { return }
     answers[step] = answer
     let data = Self.logData(round: plan.round, step: step, answer: answer, note: notes[step])
+    sentNotes[step] = data["note"] ?? ""
     outbox.add(LogEntry(ts: BackendClient.isoNow(), level: "info", source: "phone_test", event: "result", message: "", data: data))
     refreshWaiting()
     Task { await deliver() }
+  }
+
+  /// The note field was left (or Return pressed). On Dec 19 every note was empty on the PC:
+  /// notes typed after Pass or Fail were never sent. A changed note on an answered step now
+  /// goes as a newer answer, which is the one `report --test` shows.
+  func noteDone(_ step: Int) {
+    guard let answer = answers[step] else { return }
+    let note = Self.logData(round: plan?.round ?? "", step: step, answer: answer, note: notes[step])["note"] ?? ""
+    guard note != (sentNotes[step] ?? "") else { return }
+    self.answer(step, answer)
   }
 
   /// Sends every answer still waiting, oldest first. A failure keeps them for the next try.

@@ -289,7 +289,11 @@ def _handle(
     elif game is not None and keyword == "games":
         # Mid-game: the next answer or guess, or a game command.
         mode_name = "games"
-    elif keyword is None and "coach" in modes and coach_follows_up(conn, transcript):
+    elif (
+        keyword is None
+        and "coach" in modes
+        and coach_follows_up(conn, transcript, deps.tuning.coach_idle_minutes)
+    ):
         # A Visual Coach session is live: "hint", "the answer", "make it 18 percent".
         mode_name = "coach"
     elif (
@@ -367,6 +371,7 @@ def _handle(
             buffer=buffer,
             on_speech=on_speech,
             spans=spans,
+            tuning=deps.tuning,
         )
         if on_speech is not None and game_ended:
             on_speech(GAME_ENDED)

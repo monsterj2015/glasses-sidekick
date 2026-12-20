@@ -49,6 +49,24 @@ def load(path: Path | None = None) -> dict:
     return parse(path.read_text(encoding="utf-8"))
 
 
+def already_have(conn: sqlite3.Connection, source: str, ts: str, data: dict) -> bool:
+    """True for a phone-test answer stored before: the same round, step, answer and note,
+    tapped at the same moment."""
+    if source != SOURCE or "step" not in data:
+        return False
+    rows = conn.execute(
+        "SELECT data_json FROM logs WHERE source = ? AND ts = ?", (SOURCE, ts)
+    ).fetchall()
+    return any(_same(row[0], data) for row in rows)
+
+
+def _same(stored: str, data: dict) -> bool:
+    try:
+        return json.loads(stored) == data
+    except json.JSONDecodeError:
+        return False
+
+
 def _iso(when: datetime) -> str:
     return when.astimezone(UTC).isoformat(timespec="seconds")
 
