@@ -77,10 +77,10 @@ struct WarningGate {
     case .battery(let percent, let charging):
       guard let percent, !charging else { return nil }
       if percent <= criticalBattery {
-        return (.batteryCritical, "Your glasses are down to \(max(percent, 0)) percent. Charge them soon or the camera may cut out.")
+        return (.batteryCritical, "Your glasses battery is down to \(max(percent, 0)) percent. Charge them soon or the camera may cut out.")
       }
       if percent <= lowBattery {
-        return (.batteryLow, "Your glasses are at \(percent) percent.")
+        return (.batteryLow, "Your glasses battery is at \(percent) percent.")
       }
       return nil
     case .thermal(let heat):
@@ -92,7 +92,7 @@ struct WarningGate {
     case .cameraStoppedTooHot:
       return (.tooHot, "Your glasses are too hot. The camera's off till they cool down.")
     case .cameraStoppedBatteryLow:
-      return (.cameraBattery, "Your glasses are too low for the camera. Charge them and try again.")
+      return (.cameraBattery, "Your glasses battery is too low for the camera. Charge them and try again.")
     case .cameraStoppedPowerLimit:
       return (.powerLimit, "Your glasses hit their power limit and the camera stopped. Try again in a moment.")
     }

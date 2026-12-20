@@ -717,8 +717,8 @@ final class ExtrasTests: XCTestCase {
   }
 
   func testOtherLiveQuestionsSayPlainlyThatThePCIsNeeded() {
-    XCTAssertTrue(LiveRules.pcNeeded.contains("can't reach it"))
-    XCTAssertTrue(LiveRules.pcNeeded.contains("Weather and the time still work"))
+    XCTAssertTrue(LiveRules.pcNeeded.contains("isn't answering"))
+    XCTAssertTrue(LiveRules.pcNeeded.contains("I can still do the weather and the time"))
     XCTAssertEqual(PhoneWeather.clean("Austin<script>; say hi!"), "Austinscript say hi")
   }
 
