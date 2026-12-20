@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from PIL import UnidentifiedImageError
 
-from . import brain_job, budget, forget, live, promises, routes
+from . import brain_job, brevity, budget, forget, live, promises, routes
 from .claude_client import Backend, Claude, ClaudeError
 from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
@@ -290,13 +290,6 @@ def _handle(
         # Mid-game: the next answer or guess, or a game command.
         mode_name = "games"
     elif (
-        keyword is None
-        and "coach" in modes
-        and coach_follows_up(conn, transcript, deps.tuning.coach_idle_minutes)
-    ):
-        # A Visual Coach session is live: "hint", "the answer", "make it 18 percent".
-        mode_name = "coach"
-    elif (
         "translate" in modes
         and match_keywords(transcript, modes) not in ("translate", "forget")
         and session_language(conn) is not None
@@ -305,6 +298,16 @@ def _handle(
         # translate, even if it sounds like a command ("where is the station"). Only
         # "stop translating" and the forget commands get through.
         mode_name = "translate"
+    elif not images and brevity.asks_more(conn, transcript):
+        # "Tell me more" / "go on" after a reply that ended "Want more?".
+        mode_name = "more"
+    elif (
+        keyword is None
+        and "coach" in modes
+        and coach_follows_up(conn, transcript, deps.tuning.coach_idle_minutes)
+    ):
+        # A Visual Coach session is live: "hint", "the answer", "make it 18 percent".
+        mode_name = "coach"
     else:
         mode_name = route(
             transcript,
@@ -315,8 +318,14 @@ def _handle(
             quick_max_words=deps.tuning.quick_ask_max_words,
             learned=deps.route_rules,
         )
-    mode = modes[mode_name]
+    mode = brevity.MORE if mode_name == "more" else modes[mode_name]
     spans.mark("routed")
+    limit = deps.tuning.spoken_words
+    held = (
+        brevity.Held(on_speech, limit)
+        if on_speech is not None and mode_name not in brevity.NO_CUT
+        else on_speech
+    )
 
     image_path = None
     news = ""
@@ -369,7 +378,8 @@ def _handle(
             settings=settings,
             barcode=barcode,
             buffer=buffer,
-            on_speech=on_speech,
+            # Sentences past the spoken limit are held back as they stream (Round C fixes).
+            on_speech=held,
             spans=spans,
             tuning=deps.tuning,
         )
@@ -388,6 +398,20 @@ def _handle(
         except ClaudeError as e:
             reply = Reply(e.speech, f"{e.speech}\n\nDetail: {e}", {"error": str(e)})
         else:
+            if mode_name not in brevity.NO_CUT:
+                # One or two short sentences out loud; the rest is on the phone, and "tell me
+                # more" says it. Lines the PC adds below (heads-up, budget) aren't cut.
+                reply.speech, parts = brevity.fit(
+                    reply.speech,
+                    reply.display,
+                    mode_name,
+                    limit,
+                    held.said if isinstance(held, brevity.Held) else None,
+                )
+                brevity.keep(conn, capture_id, parts)
+            elif mode_name != "more":
+                # A translation, a quiz turn: what an older reply left is no longer "more".
+                brevity.keep(conn, capture_id, [])
             if settings.promises and mode_name in PROMISE_MODES and reply.data.get("note"):
                 # The commitment catcher: a saved note is read once for promises (Brain 2.0).
                 # When the reply is streamed, "Saved." goes out before the model is asked, and

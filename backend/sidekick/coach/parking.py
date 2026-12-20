@@ -148,7 +148,7 @@ def verdict(rules: list[Rule], at: datetime, stay: timedelta) -> tuple[bool, str
         return True, f"Yes, but move by {clock.short(start)}: {what}."
     if limit is not None:
         return True, f"Yes, for {_span(limit)}: until {clock.short(at + timedelta(minutes=limit))}."
-    return True, "Yes, nothing on the sign stops you now."
+    return True, "Yep, you're good to park here right now."
 
 
 def _span(minutes: int) -> str:
@@ -204,7 +204,7 @@ class Parking(Puzzle):
         if reading is not None:
             assert isinstance(reading, SignReading)
             if not reading.sign_in_view:
-                return Outcome("I can't see a sign. " + self.needs_photo_speech, "No sign.")
+                return Outcome("I don't see a sign. " + self.needs_photo_speech, "No sign.")
             state["sign"] = reading.model_dump()
         if "sign" not in state:
             return Outcome(self.needs_photo_speech, self.needs_photo_speech)

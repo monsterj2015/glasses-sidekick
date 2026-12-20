@@ -182,7 +182,7 @@ final class SidekickUITests: XCTestCase {
     try await glasses.services.input.capture(pressType: .doublePress)
 
     XCTAssertTrue(text("save that").waitForExistence(timeout: 30), "The double press should send \"save that\"")
-    XCTAssertTrue(text("I had nothing to save.").waitForExistence(timeout: 30), "The backend's reply should be shown")
+    XCTAssertTrue(text("I didn't catch anything to save.").waitForExistence(timeout: 30), "The backend's reply should be shown")
     XCTAssertFalse(
       text("What is this?").exists,
       "The short press inside the double press must not be acted on as a short press")

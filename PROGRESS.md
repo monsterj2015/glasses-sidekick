@@ -160,6 +160,9 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
   - A count that doesn't add up names the faces to show again.
   - Tests: drawn faces under warm light (CI), and Collan's own photos in `data\coach_photos\warm` (his PC only).
 - **Phone-test results.** The PC drops a repeated answer. A note typed after the tap is now sent.
+- **Conversation mode** (`Conversation.swift`, its own type). After each reply, a soft earcon and the lens ring show the mic is open for `followup_s` (8 s), and a follow-up needs no wake word. Silence, "thanks", "that's all", "stop" or a new wake word ends the conversation. A follow-up much quieter than the first command is taken for another voice, which ends it too. Only a loudness number is kept, never audio.
+- **Short replies** (`brevity.py`). Speech is at most `spoken_words` (25) words, in whole sentences, and the rest is on the phone. "Want more?" is said only when there's more, and "tell me more" or "go on" says the next part for free. A streamed reply holds back what's past the limit. Translations, game turns and quiz questions are never cut.
+- **Sidekick's voice.** All six speech prompts share one rule: "talk like a friend who gets to the point". The stiff fixed lines were rewritten (the 10 approved examples and the error lines). A test reads the source and keeps every fixed line within the limit, with no "Sure!" or "I'd be happy to".
 
 ## The three counts
 

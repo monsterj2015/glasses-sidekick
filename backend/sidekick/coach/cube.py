@@ -29,21 +29,21 @@ COLOURS = ("white", "yellow", "red", "orange", "blue", "green")
 # (face, what to say to get it in view), in scanning order. Held the standard way, so each
 # face's centre colour is known: green front, red right, blue back, orange left, white top.
 SCAN = (
-    ("F", "Hold the cube with the green centre facing me and white on top, and say: next face."),
-    ("R", "Turn it a quarter to the left, so red faces me, white still on top: next face."),
-    ("B", "Another quarter left, so blue faces me: next face."),
-    ("L", "Another quarter left, so orange faces me: next face."),
-    ("U", "Green toward me again, then tilt the white top toward me: next face."),
-    ("D", "Green toward me again, then tilt the yellow bottom toward me: next face."),
+    ("F", "Hold it green side to me, white on top, and say next face."),
+    ("R", "Turn it a quarter left, red facing me, and say next face."),
+    ("B", "Another quarter left, blue facing me, and say next face."),
+    ("L", "Another quarter left, orange facing me, and say next face."),
+    ("U", "Green toward me again, tip the white top toward me, and say next face."),
+    ("D", "Green toward me again, tip the yellow bottom toward me, and say next face."),
 )  # fmt: skip
 # The same, said on its own (a rescan of one face, not in the walk).
 ALONE = {
-    "F": "Show me the green side, white on top, and say: next face.",
-    "R": "Show me the red side, white on top, and say: next face.",
-    "B": "Show me the blue side, white on top, and say: next face.",
-    "L": "Show me the orange side, white on top, and say: next face.",
-    "U": "Show me the white top, with the green side nearest you, and say: next face.",
-    "D": "Show me the yellow bottom, with the green side farthest from you, and say: next face.",
+    "F": "Show me the green side, white on top, and say next face.",
+    "R": "Show me the red side, white on top, and say next face.",
+    "B": "Show me the blue side, white on top, and say next face.",
+    "L": "Show me the orange side, white on top, and say next face.",
+    "U": "Show me the white top, green side nearest you, and say next face.",
+    "D": "Show me the yellow bottom, green side farthest, and say next face.",
 }
 # A centre read as one of these instead of the expected colour is the light, not the wrong side.
 NEIGHBOURS = {frozenset(("red", "orange")), frozenset(("white", "yellow"))}
@@ -128,7 +128,7 @@ class Cube(Puzzle):
             assert isinstance(reading, CubeFace)
             photo = state.pop("photo", None)
             if not reading.cube_in_view:
-                return Outcome("I can't see the cube. " + _ask_for(session), "No cube in view.")
+                return Outcome("I don't see the cube. " + _ask_for(session), "No cube in view.")
             if state.get("solution") is not None:
                 return self._track(reading, session)
             want = _wanted(session)
@@ -186,10 +186,7 @@ class Cube(Puzzle):
             for f in (a, b):
                 state["faces"].pop(f, None)
                 state.get("raw", {}).pop(f, None)
-            say = (
-                f"The {cm.FACE_WORDS[a]} and {cm.FACE_WORDS[b]} look swapped, so the cube was "
-                "probably turned the other way. " + ALONE[a]
-            )
+            say = f"The {cm.FACE_WORDS[a]} and {cm.FACE_WORDS[b]} look swapped. " + ALONE[a]
             return Outcome(say, say, cube_net(_partial(state)), "Scan again", card=_card(state))
         colours, unsure = _colours(state)
         state["unsure"] = unsure
@@ -202,14 +199,14 @@ class Cube(Puzzle):
             again = _suspects(faces, unsure, off)
             state["rescan"] = again
             say = (
-                "The colours don't add up: "
-                + ", ".join(f"{c} {counts[c]}" for c in off)
-                + ". Tap the cube on Glance to fix a square, or "
+                "Colours are off. Fix a square on Glance, or "
                 + ALONE[again[0]][0].lower()
                 + ALONE[again[0]][1:]
             )
+            counted = ", ".join(f"{c} {counts[c]}" for c in off)
             return Outcome(
-                say, say, cube_net(colours), "Check the colours",
+                say, f"Colours are off ({counted}). " + say[len("Colours are off. ") :],
+                cube_net(colours), "Check the colours",
                 caption="Tap to fix a square", card=_card(state),
             )  # fmt: skip
         solver = _solver()
@@ -220,8 +217,8 @@ class Cube(Puzzle):
             moves = solver.solve(stickers).split()
         except ValueError:
             say = (
-                "That can't be solved as read: usually a sticker misread, or the cube turned "
-                "between photos. Tap the cube on Glance to fix a square, or say start over."
+                "That won't solve, so a square's probably misread. "
+                "Fix it on Glance, or say start over."
             )
             return Outcome(
                 say, say, cube_net(colours), "Check the colours",

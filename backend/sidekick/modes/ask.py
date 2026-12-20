@@ -8,22 +8,20 @@ from .. import budget, policy
 from ..claude_client import ClaudeError
 from ..images import encode_for_claude
 from ..speech_stream import SpeechExtractor
-from .base import CommandContext, Mode, Reply
+from .base import VOICE, CommandContext, Mode, Reply
 
 SYSTEM_PROMPT = """\
 You are Sidekick, a voice assistant in a pair of smart glasses. The wearer asks a question, \
 sometimes with a photo of what they are looking at. Your answer is given two ways: `speech` is \
 read aloud through the glasses' small speakers, and `full` is shown on their phone.
 
-- speech: plain spoken English. Start with the answer as one very short sentence of five \
-words or fewer, such as "It's a monstera." It is spoken while the rest is still being written. \
-Then add at most one more short sentence. No lists, markdown, links or symbols, because it is \
-heard, not read.
+- speech: {voice} Start with a very short sentence of five words or fewer, such as "That's a \
+monstera." It's spoken while the rest is still being written.
 - full: the complete answer for the phone. It can be longer and use short paragraphs.
 
 Never say who a person in a photo is, and never describe someone in a way meant to identify \
 them. If the question needs a photo and none came with it, say so. If you don't know, say so.
-"""
+""".replace("{voice}", VOICE)
 
 
 class AskAnswer(BaseModel):

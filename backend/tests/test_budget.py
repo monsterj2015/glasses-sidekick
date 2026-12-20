@@ -39,7 +39,7 @@ def test_a_model_with_no_price_is_never_called(deps, fake):
     odd = with_settings(deps, fast_model="claude-haiku-9")
     with pytest.raises(ClaudeError) as e:
         odd.claude.ask(purpose="ask", tier="fast", system="s", text="hello")
-    assert "won't call it" in e.value.speech
+    assert "won't use it" in e.value.speech
     assert fake.calls == []
 
 

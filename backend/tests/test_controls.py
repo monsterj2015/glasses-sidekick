@@ -264,7 +264,7 @@ def test_a_clip_with_no_words_saves_nothing(api, deps):
         data={"transcript": "save that", "id": "note-0003"},
         files={"clip": ("clip.m4a", M4A, "audio/mp4")},
     ).json()
-    assert sent["data"]["saved"] is False and sent["speech"] == "I had nothing to save."
+    assert sent["data"]["saved"] is False and sent["speech"] == "I didn't catch anything to save."
 
 
 def test_there_is_no_way_to_fetch_audio(api, deps):

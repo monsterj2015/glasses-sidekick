@@ -63,6 +63,15 @@ class Reply:
         return {"speech": self.speech, "display": self.display, "data": self.data}
 
 
+# How Sidekick talks (Round C fixes, item 7). Every model prompt that writes speech uses it.
+VOICE = (
+    "Talk like a friend who gets to the point. Answer first, in one or two short sentences "
+    "(25 words at most), with contractions and everyday words. Never open with 'Sure', 'Great "
+    "question' or 'I'd be happy to', and don't repeat the question back. No lists, markdown, "
+    "links or symbols: it's heard, not read. Say numbers, times, prices and amounts exactly."
+)
+
+
 class Mode:
     """Base class for a mode. A new mode is one file here plus one line in the registry."""
 

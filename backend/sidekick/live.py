@@ -273,8 +273,8 @@ def weather_reply(transcript: str, spot: Spot, data: dict, metric: bool = False)
     if re.search(r"\btomorrow\b", transcript, re.IGNORECASE) and "Tomorrow" in by_name:
         d = by_name["Tomorrow"]
         speech = (
-            f"According to {SOURCE}, tomorrow {where} will be {d['sky']}, "
-            f"with a high of {d['high']} and a low of {d['low']}."
+            f"According to {SOURCE}, {d['sky']} tomorrow {where}, "
+            f"high {d['high']} and low {d['low']}."
         )
         if d["rain"] is not None and d["rain"] >= 30:
             speech += f" There's a {d['rain']}% chance of {wet(d['sky'])}."

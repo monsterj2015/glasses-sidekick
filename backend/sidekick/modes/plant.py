@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from ..db import now_iso
 from ..images import encode_for_claude
-from .base import CommandContext, Mode, Reply
+from .base import VOICE, CommandContext, Mode, Reply
 from .util import key, plural, tidy, today
 
 SYSTEM_PROMPT = """\
@@ -28,10 +28,10 @@ soil, leggy growth, pests or spots. Say what you see and its likely cause. Empty
 - care_steps: at most four short, specific things to do next, most important first.
 - water_in_days: how many days until it likely needs water, judged from the soil and leaves you \
 can see and the species. 0 means water it now. Null if you cannot judge.
-- speech: at most two short spoken sentences: what it is and the one thing that matters most.
+- speech: what it is and the one thing that matters most. {voice}
 
 Base everything on what is visible. If the photo is too dark, blurred or far away, say so.
-"""
+""".replace("{voice}", VOICE)
 
 NAME = re.compile(
     r"\b(?:check|look at|how(?:'s| is))\s+(?:on\s+)?(?:my|the|our)\s+(?P<name>.+?)\W*$",

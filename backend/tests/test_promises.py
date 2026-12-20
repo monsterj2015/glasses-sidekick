@@ -315,7 +315,7 @@ def test_what_did_i_promise_lists_the_open_ones_for_free(on, fake):
     reply = say(on, "what did I promise?")
     assert reply.data["mode"] == "promise"
     assert reply.speech.startswith("3 open promises: Send the lab report (Priya), due ")
-    assert "Sam promised: pay back the forty dollars" in reply.speech
+    assert "Sam promised: pay back the forty dollars" in reply.speech  # one sentence, said whole
     assert "said today at" in reply.display
     assert len(fake.calls) == 5
 

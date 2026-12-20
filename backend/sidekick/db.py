@@ -217,6 +217,13 @@ CREATE TABLE IF NOT EXISTS coach_sessions (
     help_ok      INTEGER                -- competitive puzzles: NULL until asked
 );
 
+-- Short replies (Round C fixes): what's left of the newest reply, for "tell me more". One row.
+CREATE TABLE IF NOT EXISTS more_parts (
+    capture_id   TEXT PRIMARY KEY,
+    created_at   TEXT NOT NULL,
+    parts_json   TEXT NOT NULL
+);
+
 -- Self-tuning (Round C): the nightly proposals and what became of them (the change log)
 CREATE TABLE IF NOT EXISTS tuning_runs (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,

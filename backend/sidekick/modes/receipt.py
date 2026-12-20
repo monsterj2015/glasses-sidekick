@@ -163,7 +163,7 @@ class ReceiptMode(Mode):
         r, _ = extract(ctx.claude, ctx.images[0], ctx.capture_id)
         if not r.is_receipt:
             return Reply(
-                "That doesn't look like a receipt. Try again.",
+                "That doesn't look like a receipt. Try another photo?",
                 "The photo doesn't show a receipt, so nothing was saved.",
                 {"saved": False, "reason": "not_a_receipt"},
             )
@@ -171,7 +171,7 @@ class ReceiptMode(Mode):
         if total is None:
             note = r.unreadable_note or "The total wasn't readable."
             return Reply(
-                "I couldn't read the total. Please retake the photo.",
+                "I can't make out the total. Try another photo?",
                 f"{note} Nothing was saved. Retake the photo with the whole receipt in view.",
                 {"saved": False, "reason": "total_unreadable"},
             )

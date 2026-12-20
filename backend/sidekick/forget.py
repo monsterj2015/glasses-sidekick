@@ -62,6 +62,8 @@ def _delete_rows(conn: sqlite3.Connection, capture_id: str) -> None:
     # Spaced review: its quiz goes, and so does any reply that quoted the quiz.
     for quoting in review.forgetting(conn, capture_id):
         _delete_rows(conn, quoting)
+    # The rest of its reply, kept for "tell me more".
+    conn.execute("DELETE FROM more_parts WHERE capture_id = ?", one)
     conn.execute(
         "DELETE FROM receipt_items WHERE receipt_id IN"
         " (SELECT id FROM receipts WHERE capture_id = ?)",
@@ -151,6 +153,7 @@ def forget_today(conn: sqlite3.Connection, settings: Settings, skip: str) -> int
     # Older app versions logged what was said, without a command ID to find the lines by.
     conn.execute("DELETE FROM logs WHERE received_at >= ?", (since,))
     conn.execute("DELETE FROM coach_sessions WHERE updated_at >= ?", (since,))
+    conn.execute("DELETE FROM more_parts WHERE created_at >= ?", (since,))
     tidy(conn)
     return len(rows)
 
@@ -201,6 +204,7 @@ def forget_everything(conn: sqlite3.Connection, settings: Settings, skip: str) -
 def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
     for table in (
         "coach_sessions",
+        "more_parts",
         "receipt_items",
         "receipts",
         "inventory_items",

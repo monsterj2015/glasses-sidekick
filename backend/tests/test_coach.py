@@ -97,7 +97,7 @@ def test_six_photos_are_scanned_then_solved_with_a_diagram(deps, fake, photo, so
     coach = on(deps, fake)
     fake.answers = [reading(STATE, "F")]
     first = handle_command(coach, "help me solve this cube", [photo])
-    assert "front, 1 of 6" in first.speech and "quarter to the left" in first.speech
+    assert "front, 1 of 6" in first.speech and "quarter left" in first.speech
     assert fake.calls[0].model == coach.settings.smart_model
     assert eng.NEVER_PEOPLE in fake.calls[0].system
     for f, _ in cube_mod.SCAN[1:]:
@@ -200,7 +200,8 @@ def test_colours_that_dont_add_up_name_faces_and_a_tap_fixes_them(deps, fake, ph
     broken = list(STATE)
     broken[0] = "U" if broken[0] != "U" else "R"  # one sticker read wrong
     reply = scan(coach, fake, photo, "".join(broken))
-    assert "don't add up" in reply.speech and "Tap the cube on Glance" in reply.speech
+    assert "Colours are off" in reply.speech and "Fix a square on Glance" in reply.speech
+    assert "Want more?" not in reply.speech  # the whole instruction is said
     session = eng.current(coach.conn, "cube")
     assert "faces" in session.state and len(session.state["rescan"]) == 2  # the scan is kept
     card = reply.data["cards"][0]

@@ -161,7 +161,7 @@ class Recipe(Puzzle):
         if reading is not None:
             assert isinstance(reading, RecipeReading)
             if not reading.recipe_in_view:
-                return Outcome("I can't see a recipe. " + self.needs_photo_speech, "No recipe.")
+                return Outcome("I don't see a recipe. " + self.needs_photo_speech, "No recipe.")
             state["recipe"] = reading.model_dump()
         if "recipe" not in state:
             return Outcome(self.needs_photo_speech, self.needs_photo_speech)

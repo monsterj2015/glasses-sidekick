@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from .. import budget, live, routes
 from ..fake_claude import FakeBackend
-from .base import CommandContext, Mode, Reply
+from .base import VOICE, CommandContext, Mode, Reply
 from .compare import site
 
 SEARCH_PROMPT = """\
@@ -23,8 +23,8 @@ guess a figure, a score, a time or a price. If the search does not answer the qu
 
 Write exactly two parts, with these labels:
 
-SPEECH: one or two short spoken sentences. Name where the answer comes from in the first one, \
-for example "According to Reuters, ...". Plain words only: no links, lists or symbols.
+SPEECH: name where the answer comes from in the first sentence, for example "Reuters says \
+...". {voice}
 DETAIL: the fuller answer for the phone screen, in a few short lines, with dates and figures. \
 Do not write links here; the pages you used are listed for the reader separately.
 
@@ -35,7 +35,7 @@ If asked for that, give the figures and say you don't give trade advice.
 
 If the question depends on where the wearer is, their rough location (a city-sized area) is \
 given after the question.
-"""
+""".replace("{voice}", VOICE)
 
 
 class Spoken(BaseModel):
@@ -159,8 +159,8 @@ class LiveMode(Mode):
         spent = budget.purpose_today(ctx.conn, self.name)
         if cap > 0 and spent >= cap:
             said = (
-                f"Today's {cents(cap)} limit for live lookups is used up, "
-                "so I can't search the web until tomorrow. Weather and the time still work."
+                f"Today's {cents(cap)} limit for live lookups is used up, so no searching "
+                "till tomorrow. Weather and the time still work."
             )
             return Reply(said, said, {"live": live.WEB, "refused": "live_cap"})
         ask = ctx.transcript

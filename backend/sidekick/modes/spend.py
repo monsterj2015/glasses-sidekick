@@ -233,7 +233,7 @@ class SpendMode(Mode):
             (now.isoformat(),),
         ).fetchall()
         if not rows:
-            said = "No receipt I have shows a return date that is still open."
+            said = "None of your receipts has a return window still open."
             return Reply(said, said, {"mode_query": True, "returns": 0})
         lines = [
             f"{r['merchant'] or 'Unnamed store'}"

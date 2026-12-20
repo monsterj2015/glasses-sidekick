@@ -149,17 +149,20 @@ class Sudoku(Puzzle):
         if reading is not None:
             assert isinstance(reading, SudokuReading)
             if not reading.grid_in_view:
-                return Outcome("I can't see a Sudoku. " + self.needs_photo_speech, "No grid.")
+                return Outcome("I don't see a Sudoku. Point me at it and ask again.", "No grid.")
             printed = _printed(reading)
             if state.get("givens") != printed:
                 try:
                     found = solve(printed)
                 except TooHard:
-                    say = "That grid is too hard for me to check as I read it. Try another photo."
+                    say = "That grid's too hard to check as I read it. Try another photo?"
                     return Outcome(say, say)
                 if not found:
-                    say = "That grid has no solution as I read it; a digit is probably misread."
-                    return Outcome(say + " Try another photo.", say)
+                    say = (
+                        "That grid doesn't work out. I probably misread a digit, "
+                        "so try another photo?"
+                    )
+                    return Outcome(say, say)
                 state.update(givens=printed, solution=found[0], unique=len(found) == 1)
                 session.hint_level = 0
                 state.pop("hinted", None)

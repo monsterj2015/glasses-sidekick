@@ -143,7 +143,7 @@ def test_inside_the_ban_it_says_no_and_until_when():
 
 def test_the_weekend_and_the_evening_are_free():
     assert check("can I park here", at(26, 16, 30)).startswith("Yes, for 2 hours")
-    assert check("can I park here", at(21, 19)) == "Yes, nothing on the sign stops you now."
+    assert check("can I park here", at(21, 19)) == "Yep, you're good to park here right now."
 
 
 def test_a_sign_read_with_a_bad_time_is_read_again():
@@ -451,7 +451,7 @@ def test_the_sudoku_search_stops_at_its_step_limit(monkeypatch):
 
     monkeypatch.setattr(module, "MAX_STEPS", 5)
     out = Sudoku().advance(sudoku(), Session(None, "sudoku"), "help")
-    assert out.speech.startswith("That grid is too hard for me to check")
+    assert out.speech.startswith("That grid's too hard to check")
 
 
 def test_follow_ups_are_puzzle_shaped():

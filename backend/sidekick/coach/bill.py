@@ -113,7 +113,7 @@ class Bill(Puzzle):
         if reading is not None:
             assert isinstance(reading, BillReading)
             if not reading.bill_in_view:
-                return Outcome("I can't see a bill. " + self.needs_photo_speech, "No bill in view.")
+                return Outcome("I don't see a bill. " + self.needs_photo_speech, "No bill in view.")
             state["bill"] = reading.model_dump()
             state.setdefault("people", 1)
             state.setdefault("tip", None)

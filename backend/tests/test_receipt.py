@@ -122,7 +122,7 @@ def test_unreadable_total_asks_for_a_retake_and_saves_nothing(deps, fake, photo)
     fake.answers = [receipt(total=None, unreadable_note="The total is covered by a stain.")]
     reply = handle_command(deps, "log this receipt", [photo])
 
-    assert reply.speech == "I couldn't read the total. Please retake the photo."
+    assert reply.speech == "I can't make out the total. Try another photo?"
     assert "covered by a stain" in reply.display
     assert reply.data["saved"] is False
     assert deps.conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 0
@@ -165,7 +165,7 @@ def test_refusal_is_reported_not_raised(deps, fake, photo):
     fake.answers = [ClaudeReply(model="claude-sonnet-5-5", usage=Usage(900, 0), refused=True)]
     reply = handle_command(deps, "log this receipt", [photo])
 
-    assert reply.speech == "I couldn't process that one."
+    assert reply.speech == "I couldn't do that one."
     assert deps.conn.execute("SELECT COUNT(*) FROM receipts").fetchone()[0] == 0
     # The declined call is still counted against the budget.
     assert deps.conn.execute("SELECT COUNT(*) FROM usage").fetchone()[0] == 1

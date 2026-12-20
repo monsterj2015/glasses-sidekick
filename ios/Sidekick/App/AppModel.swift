@@ -109,6 +109,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var liveWords = ""
   /// The wake word was heard and Sidekick is taking down the command.
   @Published private(set) var hearing = false
+  /// Conversation mode: after a reply the mic stays open for a follow-up (Conversation.swift).
+  let conversation = Conversation()
   var appActive = true
   /// The app has been on screen since launch (see MicWant).
   var everActive = false
@@ -303,6 +305,7 @@ final class AppModel: ObservableObject {
       if !talking, self?.speaker.isQuiet == true { self?.checkWaits.speakerQuiet.resolve(true) }
       // Sidekick does not listen to its own voice.
       self?.listener.muted = talking
+      if !talking { self?.openFollowUp() }
     }
     controls.titles = Dictionary(
       (controlsBundle?.inputs ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
@@ -1271,6 +1274,7 @@ final class AppModel: ObservableObject {
     playEarcon("listening")
     if listener.running {
       // The listener already has the microphone: the next thing said is the command.
+      conversation.closeWindow()
       listener.armOnce()
       return
     }
@@ -1804,6 +1808,17 @@ final class AppModel: ObservableObject {
       self?.hearing = true
       self?.playEarcon("listening")
     }
+    listener.onOpenExpired = { [weak self] in
+      guard let self, self.conversation.windowOpen else { return }
+      // Nothing said in the follow-up window: the conversation is over.
+      self.hearing = false
+      self.conversation.windowExpired()
+    }
+    listener.onStopped = { [weak self] in
+      // Paused, a call, the background: no window may outlive the microphone.
+      if self?.conversation.windowOpen == true { self?.hearing = false }
+      self?.conversation.end("listener_stopped")
+    }
     listener.onLive = { [weak self] words in
       guard let self else { return }
       if self.liveWords != words { self.liveWords = words }
@@ -1943,15 +1958,30 @@ final class AppModel: ObservableObject {
 
   /// A command heard by the listener: after the wake word, or after a button armed it.
   private func heardCommand(_ words: String, lastWord: Date, woken: Bool) {
+    // Conversation mode: was this said in a follow-up window? (The window closes either way.)
+    let followUp = conversation.isFollowUp(woken: woken)
+    if followUp { hearing = false }
     guard !micPaused else { return }
     // "Sidekick, pause" is handled here: the microphone goes off until "resume".
     if let pause = ListeningRules.pauseCommand(words) {
       if pause { setPaused(true) }
       return
     }
+    // A follow-up needs no wake word, but must sound like the wearer; "thanks" or "that's
+    // all" ends the conversation. Anything else (a wake word, a button) starts one, below.
+    if followUp {
+      switch conversation.followUp(words, level: listener.lastLevel) {
+      case .end:
+        if !silent { playEarcon("done") }
+        return
+      case .ignore: return
+      case .command: break
+      }
+    }
     // A word or two overheard ("game", "or") is not a command. Dropped without a sound.
     if isFragment(words) {
       Log.info("listen", "fragment_ignored", "\(words.count) characters")
+      if followUp { conversation.end("fragment") }
       return
     }
     guard !busy else {
@@ -1960,12 +1990,28 @@ final class AppModel: ObservableObject {
       if silent { buzz(2) } else { speaker.say("Still working on the last one. Say it again in a moment.") }
       return
     }
+    if !followUp { conversation.start(level: listener.lastLevel) }
     Log.info("listen", woken ? "wake_command" : "armed_command", "\(words.count) characters")
     let timer = CommandTimer()
     timer.kind = woken ? "wake word" : "gesture"
     timer.leadMs = max(0, Int(Date().timeIntervalSince(lastWord) * 1000))
     if !silent { playEarcon("release") }
-    Task { await send(words, timer: timer) }
+    Task {
+      await send(words, timer: timer)
+      openFollowUp()
+    }
+  }
+
+  /// After a reply in a conversation, once Sidekick has stopped talking: a soft earcon, the
+  /// lens's listening ring, and the mic open for `followup_s` (8 s) for a follow-up.
+  private func openFollowUp() {
+    // Still answering or talking: this is called again when that's over.
+    guard conversation.active, !busy, speaker.isQuiet else { return }
+    guard !micPaused, listener.running else { return conversation.end("no_listener") }
+    guard conversation.takeWindow() else { return }
+    hearing = true
+    if !silent { playEarcon("followup") }
+    listener.armOnce(for: TuningStore.current.followup_s)
   }
 
   /// The phone's share of a command that reached the backend, for the Status tab.

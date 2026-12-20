@@ -57,6 +57,10 @@ SHORT_COMMANDS: tuple[str, ...] = _phrases(
         "repeat", "again", "help", "save that", "keep that", "forget that", "forget today",
         "camera on", "camera off", "what time", "the time", "go on", "stop talking",
         "never mind", "nevermind",
+        # Short replies (Round C fixes). "Thanks" and "that's all" end a conversation on the
+        # phone, before this list is looked at; on their own they're still overheard words.
+        "tell me more", "more", "keep going", "sure", "okay", "ok", "yes please", "continue",
+        "what else", "more please", "and then", "want more",
         # The phone's
         "unpause", "stop listening", "start listening", "privacy pause", "yep", "what's this",
         "what is", "read this", "translate this",

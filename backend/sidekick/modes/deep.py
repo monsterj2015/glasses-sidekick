@@ -91,8 +91,8 @@ class DeepMode(Mode):
         spent = budget.purpose_today(ctx.conn, self.name)
         if cap > 0 and spent >= cap:
             said = (
-                f"Today's {cents(cap)} limit for thinking hard is used up, "
-                "so I'll answer that the ordinary way if you ask again without the phrase."
+                f"Today's {cents(cap)} limit for thinking hard is used up. "
+                "Ask again without the phrase and I'll answer the usual way."
             )
             return Reply(said, said, {"refused": "deep_cap", "deep_today_usd": round(spent, 4)})
         if ctx.on_speech is not None:

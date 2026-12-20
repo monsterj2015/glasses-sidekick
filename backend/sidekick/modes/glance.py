@@ -13,7 +13,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from .. import brain_job
-from .base import CommandContext, Mode, Reply
+from .base import VOICE, CommandContext, Mode, Reply
 from .find import lookup
 from .inventory import shopping_list
 from .receipt import money
@@ -32,9 +32,10 @@ where something is or how to get somewhere.
 - timer: a title and `seconds`. Use it when they ask for a timer or countdown.
 
 Fill only the fields a card type uses and leave the others null or empty. `speech` is one short \
-sentence said aloud while the card appears. If a photo is attached, the request is about it. \
+sentence said aloud while the card appears, in this voice: {voice} \
+If a photo is attached, the request is about it. \
 Never show song lyrics: say they need a licensed lyrics service that isn't set up.
-"""
+""".replace("{voice}", VOICE)
 
 CARD_SIZE = 600
 SHOW = re.compile(r"^\W*(?:sidekick\W+)?show\s+me\s+(?P<what>.+?)\W*$", re.IGNORECASE)

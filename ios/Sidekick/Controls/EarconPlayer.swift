@@ -88,6 +88,9 @@ enum EarconSynth {
     // Inviting: a soft rising step.
     case "listening", "wake":
       return [Note(hz: 660, at: 0, length: 0.075), Note(hz: 880, at: 0.06, length: 0.10)]
+    // Conversation mode: the mic stays open for a follow-up. One soft, short, high note.
+    case "followup":
+      return [Note(hz: 1047, at: 0, length: 0.07, level: 0.45)]
     // The talk button going down: one gentle note.
     case "press":
       return [Note(hz: 698, at: 0, length: 0.12)]

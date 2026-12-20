@@ -78,7 +78,7 @@ class ForgetMode(Mode):
             return Reply(said, said, {"forgot": 0, "confirm": "forget_everything"})
         if CONFIRM.match(ctx.transcript):
             if not forget.confirm_pending(ctx.conn):
-                said = "There's nothing waiting to be confirmed."
+                said = "There's nothing to confirm."
                 return Reply(said, said, {"forgot": 0})
             n = forget.forget_everything(ctx.conn, ctx.settings, skip=ctx.capture_id)
             said = f"Everything is forgotten: {plural(n, 'capture')} and all that came from them."

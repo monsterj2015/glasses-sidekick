@@ -73,7 +73,7 @@ def test_leftover_is_what_was_added_after_streaming():
     )
     assert leftover("Saved.", []) == "Saved."
     # If the final text is something else entirely, nothing is repeated.
-    assert leftover("I couldn't process that one.", said) == ""
+    assert leftover("I couldn't do that one.", said) == ""
     # An opening said before the answer ("Thinking hard...") is not part of it and is skipped.
     assert leftover(ANSWER.speech, ["Thinking hard, this takes a bit.", *said]) == ""
     assert leftover(f"{ANSWER.speech} More.", ["Thinking hard, this takes a bit.", *said]) == (

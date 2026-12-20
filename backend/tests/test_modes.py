@@ -591,8 +591,8 @@ def test_save_that_with_nothing_heard_stores_no_note(deps, fake, heard):
     from sidekick import phone_views
 
     r = say(deps, "save that", buffer=heard)
-    assert r.speech == "I had nothing to save." and r.data["saved"] is False
-    assert "didn't hear anything" in r.display
+    assert r.speech == "I didn't catch anything to save." and r.data["saved"] is False
+    assert "no note was saved" in r.display
     assert "note" not in r.data
     assert phone_views.timeline(deps.conn)["days"] == []
 

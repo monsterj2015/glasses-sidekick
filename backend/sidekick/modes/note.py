@@ -151,8 +151,8 @@ class NoteMode(Mode):
         if not said:
             # Empty, blank, or only sounds such as "(sound: door)": nobody said anything.
             return Reply(
-                "I had nothing to save.",
-                "I didn't hear anything to save, so no note was saved.",
+                "I didn't catch anything to save.",
+                "Nothing was heard, so no note was saved.",
                 {"saved": False},
             )
         words = len(said.split())

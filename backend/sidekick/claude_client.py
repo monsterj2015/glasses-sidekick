@@ -313,21 +313,21 @@ class AnthropicBackend:
                     response = messages.create(**kwargs)
         except ValidationError as e:
             # The reply was cut off or otherwise did not match the schema.
-            raise ClaudeError("I couldn't make sense of Claude's answer. Try again.", str(e)) from e
+            raise ClaudeError("That answer came back garbled. Try again?", str(e)) from e
         except anthropic.AuthenticationError as e:
-            raise ClaudeError("The Claude API key was rejected. Check the backend's .env.") from e
+            raise ClaudeError("The API key didn't work. Check the key on the PC.") from e
         except anthropic.NotFoundError as e:
-            raise ClaudeError(f"Claude does not know the model {model}. Check the config.") from e
+            raise ClaudeError(f"There's no model called {model}. Check the PC's settings.") from e
         except anthropic.RateLimitError as e:
-            raise ClaudeError("Claude is rate limiting me. Try again in a minute.") from e
+            raise ClaudeError("I'm being slowed down. Try again in a minute.") from e
         except anthropic.BadRequestError as e:
-            raise ClaudeError("Claude rejected that request.", e.message) from e
+            raise ClaudeError("That request got turned down.", e.message) from e
         except anthropic.APIStatusError as e:
-            raise ClaudeError("Claude had a server problem. Try again.", e.message) from e
+            raise ClaudeError("The model's servers hiccupped. Try again?", e.message) from e
         except anthropic.APITimeoutError as e:
-            raise ClaudeError("Claude took too long to answer. Try again.") from e
+            raise ClaudeError("That took too long. Try again?") from e
         except anthropic.APIConnectionError as e:
-            raise ClaudeError("I couldn't reach Claude. Check the PC's internet.") from e
+            raise ClaudeError("I can't get online. Is the PC's internet up?") from e
 
         usage = total([*earlier, _usage(response.usage)])
         refused = response.stop_reason == "refusal"
@@ -387,13 +387,13 @@ class AnthropicBackend:
         except anthropic.APIError as e:
             raise ClaudeError("I couldn't fetch the nightly review.", str(e)) from e
         if result.type != "succeeded":
-            raise ClaudeError("The nightly review did not finish.", f"batch result: {result.type}")
+            raise ClaudeError("The nightly review didn't finish.", f"batch result: {result.type}")
         message = result.message
         text = "".join(b.text for b in message.content if b.type == "text")
         try:
             parsed = schema.model_validate_json(text)
         except ValidationError as e:
-            raise ClaudeError("The nightly review's answer was unreadable.", str(e)) from e
+            raise ClaudeError("The nightly review came back garbled.", str(e)) from e
         return ClaudeReply(model=message.model, usage=_usage(message.usage), parsed=parsed)
 
 
@@ -445,9 +445,9 @@ class Claude:
         )
         cost = self._log(reply, purpose, capture_id, reason=why)
         if reply.refused:
-            raise ClaudeError("I couldn't process that one.", "Claude declined the request")
+            raise ClaudeError("I couldn't do that one.", "Claude declined the request")
         if reply.truncated or (schema is not None and reply.parsed is None):
-            raise ClaudeError("Claude's answer was cut off. Try again.", "max_tokens reached")
+            raise ClaudeError("My answer got cut off. Try again?", "max_tokens reached")
         return ClaudeReply(
             model=reply.model,
             usage=reply.usage,
@@ -501,8 +501,7 @@ class Claude:
         """
         if price_for(model, self.settings.prices) is None:
             raise ClaudeError(
-                "I don't know what that Claude model costs, so I won't call it. "
-                "Check the model name and the price list on the backend.",
+                "I don't know what that model costs, so I won't use it. Check its name on the PC.",
                 f"no price configured for model {model}",
             )
         state = budget.status(self.conn, self.settings)

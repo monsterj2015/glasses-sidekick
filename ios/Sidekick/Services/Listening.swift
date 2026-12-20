@@ -555,6 +555,15 @@ final class Listener {
   var onCommand: ((String, Date, Bool) -> Void)?
   /// The wake word was heard and a command is being listened for.
   var onWake: (() -> Void)?
+  /// A window opened by `armOnce` closed with nothing said (conversation mode's follow-up).
+  var onOpenExpired: (() -> Void)?
+  /// The listener stopped (paused, a call, the background).
+  var onStopped: (() -> Void)?
+  /// The level is measured from the first words of a command, so an earcon played as the
+  /// window opens (or "Sidekick" itself) doesn't count.
+  private var levelStarted = false
+  /// How loud the last command was, in decibels: its loudest moment (a number, not audio).
+  private(set) var lastLevel: Float?
   /// The words of the command so far, as they are said, for the lens. Empty when done.
   var onLive: ((String) -> Void)?
   private(set) var running = false
@@ -769,6 +778,7 @@ final class Listener {
     holding = false
     woke = false
     Log.info("listen", "stopped", "")
+    onStopped?()
   }
 
   private func startEngine() throws {
@@ -823,14 +833,15 @@ final class Listener {
 
   /// The next thing said counts as a command without the wake word: a button on the glasses,
   /// or "Hey Meta, start Sidekick".
-  func armOnce() {
+  func armOnce(for seconds: TimeInterval = 8) {
     guard running else { return }
     if kind == .older { beginTask() }
     heard.skipToNow()
     open = true
     openedAt = heard.latest
-    openUntil = Date().addingTimeInterval(8)
+    openUntil = Date().addingTimeInterval(seconds)
     heardAt = Date()
+    levelStarted = false
   }
 
   /// The talk button is held: what is said until it is let go is the command.
@@ -979,11 +990,16 @@ final class Listener {
     if open, heard.current.isEmpty, now > openUntil {
       open = false
       openedAt = nil
+      onOpenExpired?()
     }
     if let command = heard.command(open: open) {
       if !woke, !open {
         woke = true
         onWake?()
+      }
+      if !command.isEmpty, !levelStarted {
+        levelStarted = true
+        _ = LevelMeter.shared.takePeak()  // the level counts from the first words
       }
       // Done when the words have stopped, or when the wake word stood alone for a while.
       let quiet = now.timeIntervalSince(heardAt)
@@ -1000,6 +1016,8 @@ final class Listener {
     let command = heard.command(open: open) ?? ""
     let lastWord = heardAt
     let woken = PocketRules.command(in: heard.current) != nil
+    lastLevel = LevelMeter.shared.takePeak()
+    levelStarted = false
     onLive?("")
     heard.consume(openedAt: open ? openedAt : nil)
     open = false

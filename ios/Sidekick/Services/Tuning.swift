@@ -35,10 +35,11 @@ struct Tuning: Codable, Equatable {
   var spoken_words: Int = 25
 
   static let builtInShortCommands = [
-    "again", "camera off", "camera on", "cancel", "forget that", "forget today", "go on", "help", "keep that",
-    "never mind", "nevermind", "next", "no", "nope", "pause", "privacy pause", "read this", "repeat", "resume",
-    "save that", "skip", "start listening", "stop", "stop listening", "stop talking", "the time", "translate this",
-    "unpause", "what is", "what time", "what's this", "yeah", "yep", "yes",
+    "again", "and then", "camera off", "camera on", "cancel", "continue", "forget that", "forget today", "go on",
+    "help", "keep going", "keep that", "more", "more please", "never mind", "nevermind", "next", "no", "nope",
+    "ok", "okay", "pause", "privacy pause", "read this", "repeat", "resume", "save that", "skip",
+    "start listening", "stop", "stop listening", "stop talking", "sure", "tell me more", "the time", "translate this", "unpause", "what is",
+    "want more", "what else", "what time", "what's this", "yeah", "yep", "yes", "yes please",
   ]
 
   init() {}

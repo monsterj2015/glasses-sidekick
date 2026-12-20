@@ -231,6 +231,18 @@ final class LevelMeter: @unchecked Sendable {
   static let shared = LevelMeter()
   private let lock = NSLock()
   private var value = 0.0
+  private var top = 0.0
+
+  /// The loudest level since the last call, in decibels (-50 for silence), and starts again.
+  /// Conversation mode compares a follow-up's loudness with the command that started it.
+  func takePeak() -> Float {
+    lock.lock()
+    defer {
+      top = 0
+      lock.unlock()
+    }
+    return Float(top * 40 - 50)
+  }
 
   var mic: Double {
     get {
@@ -256,7 +268,11 @@ final class LevelMeter: @unchecked Sendable {
   func take(_ buffer: AVAudioPCMBuffer) {
     guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
     let samples = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
-    mic = Self.level(rms: Self.rms(samples))
+    let level = Self.level(rms: Self.rms(samples))
+    lock.lock()
+    value = level
+    top = max(top, level)
+    lock.unlock()
   }
 
   static func rms(_ samples: UnsafeBufferPointer<Float>) -> Double {

@@ -125,9 +125,7 @@ def test_weather_for_a_named_place_is_free_and_names_its_source(deps, fake, web)
 
 def test_tomorrows_weather_is_about_tomorrow(deps, web):
     reply = say(deps, "what's the weather in Austin tomorrow")
-    assert (
-        "tomorrow in Austin, Texas will be rain, with a high of 66 and a low of 55" in reply.speech
-    )
+    assert "rain tomorrow in Austin, Texas, high 66 and low 55" in reply.speech
     assert "80% chance of rain" in reply.speech
 
 

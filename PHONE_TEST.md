@@ -6,7 +6,9 @@
 4. If a square is wrong (or to try it, make one wrong): tap the cube on Glance. "Fix colours" opens; pick the face, tap the square until it's right, and see the message change; tap Done. After the last fix it says how many moves and the first move.
 5. Follow the moves for a few steps, then show the front and say "check my cube": it says how far along you are.
 6. For the PC test (on the PC, once): take six photos of your cube under warm indoor light, one per face in the order the coach asks, and put them in `data\coach_photos\warm` as F.jpg, R.jpg, B.jpg, L.jpg, U.jpg, D.jpg. I'll write the truth file and run the test.
-7. Next morning (after 3 AM with the PC on), the last round's step 9: the dashboard's Chief page shows two briefs side by side; tap "This one was better" on one.
+7. Conversation: with listening on, say "Sidekick, what's the weather". After the answer you hear a soft tick and the lens ring shows; say "what about tomorrow" (no wake word): it answers. Say "thanks": a soft settle and the ring goes away. Then let a reply end and say nothing: after about 8 seconds the ring goes.
+8. Short replies: "Sidekick, how do I look after a monstera": a sentence or two, then "Want more?". Say "yes" (in the follow-up window): the next part. Is the voice natural, like a friend? A note on any line that sounds stiff helps.
+9. Next morning (after 3 AM with the PC on), the last round's step 9: the dashboard's Chief page shows two briefs side by side; tap "This one was better" on one.
 
 ## Earlier: Round C, Parts 1 and 2 (build from run 50567851286, Dec 19: 1-5 and 8 passed, 6 and 7 failed, 9 next morning)
 

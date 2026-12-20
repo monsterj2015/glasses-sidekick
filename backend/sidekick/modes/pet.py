@@ -9,7 +9,7 @@ from pydantic import BaseModel
 
 from ..db import now_iso
 from ..images import encode_for_claude
-from .base import CommandContext, Mode, Reply
+from .base import VOICE, CommandContext, Mode, Reply
 from .util import key, plural, tidy
 
 SYSTEM_PROMPT = """\
@@ -24,8 +24,8 @@ anything else plainly in view. Describe, don't interpret. Write "eyes look clear
 look: for example a wound, obvious limp, swelling, discharge, a hunched or pained posture.
 - concern: if worrying, the one thing you saw, described plainly. Never name a condition or \
 illness, and never suggest a treatment or medicine. Null otherwise.
-- speech: one or two short spoken sentences summing up what you see.
-"""
+- speech: what you see, summed up. {voice}
+""".replace("{voice}", VOICE)
 
 NAME = re.compile(
     r"\bcheck\s+(?:in\s+)?on\s+(?:my\s+(?:dog|cat|pet)\s+)?(?P<name>[\w' -]+?)\W*$", re.IGNORECASE
