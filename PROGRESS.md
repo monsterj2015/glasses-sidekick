@@ -10,7 +10,6 @@
 
 ## Waiting on Collan
 
-- **The cube solver on your PC.** Collan chose (a) on Dec 19: he installs Microsoft's Build Tools (the C++ workload), then `.venv\Scripts\python -m pip install -e "backend[dev,coach]"` and restarts `sidekick serve`. Check: `.venv\Scripts\python -c "import kociemba"` prints nothing, and `pytest backend\tests\test_coach.py` no longer skips the solver test.
 
 Round A.3 (2026-12-18):
 
@@ -148,7 +147,7 @@ Off unless `SIDEKICK_COACH=1`. One engine (`sidekick/coach/engine.py`) for every
 - **Sudoku**: clashes and the 17-digit floor checked, solved by backtracking (and whether the answer is unique), a wrong handwritten digit pointed out; asks "Is outside help OK here?" once per session.
 Live help is refused for rated games, exams and betting (phrases, not bare words). Follow-ups ("hint", "the answer", "18 percent") reach the coach only while a session is live, so they never take an ordinary command or a quiz's hint. "Forget that" removes the diagram; "forget today" and "forget everything" the sessions. The dashboard's new Coach page shows the latest diagrams. Tests: `test_coach.py`, `test_coach_puzzles.py`, the browser test, the `command_reply_coach.json` fixture read by `ContractTests`. Real model: `sidekick eval coach` reads five synthetic photos (a cube face, a bill, a recipe card, a parking sign, a Sudoku): 5 of 5 on Dec 19, 3 cents.
 
-**Not working yet on Collan's PC: the cube solver.** `kociemba` builds from C source and this PC has no compiler, so the cube scans and then says the solver isn't installed. CI installs it (Linux has a compiler) and runs its tests. Options are under "Waiting on Collan".
+**The cube solver** (kociemba) needs a C compiler to install; Collan installed Microsoft's Build Tools on Dec 19, so it runs on his PC as well as in CI, and the solver-agreement test runs on both.
 
 ## The three counts
 
