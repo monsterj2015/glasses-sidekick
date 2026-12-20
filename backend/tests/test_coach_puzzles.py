@@ -222,3 +222,40 @@ def test_sudoku_asks_once_whether_outside_help_is_ok(deps, fake, photo):
     fake.answers = [sudoku()]
     again = handle_command(coach, "check my sudoku", [photo])
     assert not again.speech.startswith("Is outside help OK")
+
+
+def test_the_coach_eval_scores_right_readings_as_passes(deps, fake):
+    """The real-model check's comparisons, with FakeClaude reading each sample perfectly."""
+    from sidekick.coach import samples
+    from sidekick.coach.cube import CubeFace
+
+    right = [
+        CubeFace(cube_in_view=True, stickers=samples.cube_face().truth["stickers"]),
+        BillReading(
+            bill_in_view=True, items=[], subtotal_cents=3350, tax_cents=276,
+            service_cents=None, total_cents=3626,
+        ),
+        RecipeReading(
+            recipe_in_view=True, title="Pancakes", serves=4,
+            ingredients=[
+                Ingredient(amount="1 1/2", unit="cups", name="flour"),
+                Ingredient(amount="2", unit="tsp", name="baking powder"),
+                Ingredient(amount="3", unit="tbsp", name="sugar"),
+                Ingredient(amount="1 1/4", unit="cups", name="milk"),
+                Ingredient(amount="1", unit="", name="egg"),
+            ],
+        ),
+        SignReading(sign_in_view=True, rules=[
+            Rule(kind="no_parking", days=["mon", "tue", "wed", "thu", "fri"], start="16:00",
+                 end="18:00", limit_minutes=None, permit=None, words="No parking"),
+            Rule(kind="time_limit", days=["mon", "tue", "wed", "thu", "fri", "sat"],
+                 start="08:00", end="18:00", limit_minutes=120, permit=None, words="2 hour"),
+        ]),
+        sudoku(samples.SUDOKU_ROWS),
+    ]  # fmt: skip
+    fake.answers = list(right)
+    checked = samples.run_coach_eval(deps.claude)
+    assert [c.ok for c in checked] == [True] * 5, [c.detail for c in checked if not c.ok]
+    # And a wrong one fails: the bill's total misread.
+    fake.answers = [right[0], right[1].model_copy(update={"total_cents": 3662}), *right[2:]]
+    assert [c.ok for c in samples.run_coach_eval(deps.claude)][1] is False

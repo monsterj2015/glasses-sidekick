@@ -281,6 +281,15 @@ def _eval_text(what: str, deps) -> int:
         passed, total = sum(planted.values()), len(planted)
         print(f"\n{passed}/{total}. Cost: ${cost:.4f}")
         return 0 if passed == total and not decoys else 1
+    if what == "coach":
+        from .coach.samples import run_coach_eval
+
+        checked = run_coach_eval(deps.claude)
+        for c in checked:
+            print(f"{'PASS' if c.ok else 'FAIL'}  {c.name}: {c.detail}")
+        passed = sum(c.ok for c in checked)
+        print(f"\n{passed}/{len(checked)}. Cost: ${sum(c.cost for c in checked):.4f}")
+        return 0 if passed == len(checked) else 1
     if what == "review":
         made, cost = run_review_eval(deps.claude)
         for question, answer, ok in made:
@@ -410,7 +419,7 @@ def _run_eval(args: argparse.Namespace) -> int:
         # The deep model is checked and priced whether or not SIDEKICK_DEEP is on in .env.
         settings = replace(settings, deep=True)
     deps = _real_deps(settings, check_models=True)
-    if args.what in ("router", "brain", "deep", "promises", "review"):
+    if args.what in ("router", "brain", "deep", "promises", "review", "coach"):
         return _eval_text(args.what, deps)
     folder = Path(args.dir) if args.dir else RECEIPT_FIXTURES
     results = run_receipt_eval(deps.claude, folder)
@@ -502,7 +511,17 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("eval", help="accuracy check with the real model (costs a few cents)")
     p.add_argument(
         "what",
-        choices=["receipts", "router", "brain", "deep", "promises", "review", "photos", "latency"],
+        choices=[
+            "receipts",
+            "router",
+            "brain",
+            "deep",
+            "promises",
+            "review",
+            "photos",
+            "latency",
+            "coach",
+        ],
     )
     p.add_argument("--dir", help="folder with receipt images or photos; for latency, one photo")
     p.add_argument("--runs", type=int, default=5, help="latency: how many times to ask")
