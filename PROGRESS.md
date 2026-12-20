@@ -10,7 +10,7 @@
 
 ## Waiting on Collan
 
-- **The cube solver on your PC (one choice).** `pip install kociemba` needs a C compiler, which this PC doesn't have, so the coach scans a cube and then says the solver isn't installed. Options: (a) install Microsoft's free "Build Tools for Visual Studio" (the C++ workload, about 2-7 GB, one time), then `.venv\Scripts\python -m pip install -e "backend[coach]"`; (b) I add Kociemba's own pure-Python solver as a fallback: no compiler, but its tables take about 30 minutes to build once and use 80 MB in `data\`; (c) leave the cube for later; bills, recipes, signs and Sudoku don't need it.
+- **The cube solver on your PC.** Collan chose (a) on Dec 19: he installs Microsoft's Build Tools (the C++ workload), then `.venv\Scripts\python -m pip install -e "backend[dev,coach]"` and restarts `sidekick serve`. Check: `.venv\Scripts\python -c "import kociemba"` prints nothing, and `pytest backend\tests\test_coach.py` no longer skips the solver test.
 
 Round A.3 (2026-12-18):
 
