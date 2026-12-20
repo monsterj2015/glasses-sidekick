@@ -12,7 +12,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import UTC, date, datetime, time, timedelta
 
-from . import budget
+from . import budget, chief
 from .config import Settings
 from .modes.util import day_words
 
@@ -112,6 +112,11 @@ def brief(conn: sqlite3.Connection, settings: Settings, now: datetime | None = N
     state = budget.status(conn, settings, now)
 
     parts = [_greeting(now), f"It's {now.strftime('%A, %B')} {now.day}."]
+    if settings.chief:
+        # The chief of staff's line for today, written overnight (Round C), first.
+        line = chief.morning_line(conn, settings, now)
+        if line:
+            parts.append(line)
     due = _due_line(rows, today)
     if due:
         parts.append(due)

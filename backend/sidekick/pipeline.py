@@ -24,6 +24,7 @@ from .modes.forget import CONFIRM
 from .modes.games import active_game, clearly_a_turn, end_game, game_input
 from .modes.translate import session_language
 from .router import match_keywords, quick_ask, route
+from .selftune import load_rules
 from .timing import Spans
 from .tuning import Tuning, load_tuning
 
@@ -50,8 +51,11 @@ class Deps:
     lock: threading.Lock = field(default_factory=threading.Lock)
     # Commands that are running now, by ID, so a retry of one waits instead of running it again.
     running: dict[str, threading.Event] = field(default_factory=dict)
-    # Tunable numbers, read once at start from data/tuning.json (see tuning.py).
+    # Tunable numbers, read once at start from data/tuning.json (see tuning.py), and swapped
+    # when a self-tuning proposal is approved or undone.
     tuning: Tuning = field(default_factory=Tuning)
+    # Routing rules approved through self-tuning (data/route_rules.json), as (pattern, mode).
+    route_rules: tuple[tuple[str, str], ...] = ()
 
 
 def build_deps(settings: Settings, backend: Backend) -> Deps:
@@ -61,6 +65,7 @@ def build_deps(settings: Settings, backend: Backend) -> Deps:
         conn=conn,
         claude=Claude(backend, settings, conn),
         tuning=load_tuning(settings.data_dir),
+        route_rules=load_rules(settings.data_dir),
     )
 
 
@@ -76,6 +81,7 @@ def session(deps: Deps) -> Iterator[Deps]:
             lock=deps.lock,
             running=deps.running,
             tuning=deps.tuning,
+            route_rules=deps.route_rules,
         )
     finally:
         conn.close()
@@ -299,6 +305,7 @@ def _handle(
             capture_id=capture_id,
             modes=modes,
             quick_max_words=deps.tuning.quick_ask_max_words,
+            learned=deps.route_rules,
         )
     mode = modes[mode_name]
     spans.mark("routed")

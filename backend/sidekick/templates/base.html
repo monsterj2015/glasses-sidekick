@@ -37,7 +37,7 @@
 {% if not bare %}
 <nav>
   <strong>Sidekick</strong>
-  {% for href, label in [("/", "Timeline"), ("/receipts", "Receipts"), ("/inventory", "Inventory"), ("/care", "Plants & pets"), ("/reminders", "Reminders"), ("/controls", "Controls"), ("/speed", "Speed"), ("/usage", "Usage")] %}
+  {% for href, label in [("/", "Timeline"), ("/receipts", "Receipts"), ("/inventory", "Inventory"), ("/care", "Plants & pets"), ("/reminders", "Reminders"), ("/chief", "Chief"), ("/tuning", "Tuning"), ("/controls", "Controls"), ("/speed", "Speed"), ("/usage", "Usage")] %}
   <a href="{{ href }}" class="{{ 'here' if request.url.path == href }}">{{ label }}</a>
   {% endfor %}
   <form method="post" action="/logout"><button>Sign out</button></form>

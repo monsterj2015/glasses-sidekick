@@ -20,12 +20,13 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import brain_job, budget, clock, controls, forget, routes
+from . import brain_job, budget, chief, clock, controls, forget, routes, selftune
 from .db import now_iso
 from .modes.inventory import shopping_list
 from .modes.receipt import money
 from .modes.util import today
 from .pipeline import Deps
+from .routes import model_label
 
 COOKIE = "sidekick_session"
 STATIC = Path(__file__).parent / "static"
@@ -474,6 +475,62 @@ def create_dashboard(deps: Deps) -> APIRouter:
             conn.execute("UPDATE reminders SET done_at = ? WHERE id = ?", (now_iso(), reminder_id))
             conn.commit()
         return Response("")
+
+    @router.get("/chief", response_class=HTMLResponse, dependencies=auth)
+    def chief_page(request: Request):
+        with deps.lock:
+            nights = chief.recent(conn)
+            compared = chief.nights_compared(conn)
+            best = chief.preferred(conn, deps.settings)
+        return page(
+            request,
+            "chief.html",
+            nights=nights,
+            compared=compared,
+            compare_nights=chief.COMPARE_NIGHTS,
+            preferred=model_label(best),
+            on=deps.settings.chief,
+            label=model_label,
+        )
+
+    @router.post("/chief/{run_id}/pick", dependencies=auth)
+    def chief_pick(run_id: int):
+        with deps.lock:
+            found = chief.pick(conn, run_id)
+        if not found:
+            raise HTTPException(404, "No such brief.")
+        return RedirectResponse("/chief", status_code=303)
+
+    @router.get("/tuning", response_class=HTMLResponse, dependencies=auth)
+    def tuning_page(request: Request):
+        with deps.lock:
+            rows = selftune.listing(conn)
+        return page(
+            request,
+            "tuning.html",
+            rows=rows,
+            on=deps.settings.self_tuning,
+            rules=deps.route_rules,
+            tuning=deps.tuning.as_json(),
+        )
+
+    @router.post("/tuning/{proposal_id}/{action}", dependencies=auth)
+    def tuning_decide(proposal_id: int, action: str):
+        if action not in ("approve", "reject", "undo"):
+            raise HTTPException(404, "No such action.")
+        with deps.lock:
+            try:
+                applied = selftune.decide(conn, deps.settings.data_dir, proposal_id, action)
+            except LookupError:
+                raise HTTPException(404, "No such proposal.") from None
+            except selftune.Refused as e:
+                raise HTTPException(409, f"Not changed: {e}.") from None
+            # In use on the PC at once: new commands and new sessions read these from deps.
+            if applied.tuning is not None:
+                deps.tuning = applied.tuning
+            if applied.rules is not None:
+                deps.route_rules = applied.rules
+        return RedirectResponse("/tuning", status_code=303)
 
     @router.get("/speed", response_class=HTMLResponse, dependencies=auth)
     def speed(request: Request):

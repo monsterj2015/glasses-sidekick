@@ -14,6 +14,22 @@ from .modes.base import VISUAL
 from .tuning import DEFAULTS
 
 
+def phrase_pattern(phrase: str) -> str:
+    """A learned rule's phrase as whole words, any spacing between them. Every word is
+    escaped, so a rule is always a plain search and can never be slow."""
+    return r"\b" + r"\s+".join(re.escape(w) for w in phrase.split()) + r"\b"
+
+
+def learned_mode(
+    transcript: str, learned: tuple[tuple[str, str], ...], modes: dict[str, Mode] = MODES
+) -> str | None:
+    """The mode of the first approved phrase (self-tuning) in the transcript."""
+    for phrase, mode in learned:
+        if mode in modes and re.search(phrase_pattern(phrase), transcript, re.IGNORECASE):
+            return mode
+    return None
+
+
 def match_keywords(transcript: str, modes: dict[str, Mode] = MODES) -> str | None:
     """The first mode with a keyword pattern in the transcript, at no cost."""
     for mode in modes.values():
@@ -93,7 +109,7 @@ def simple_ask(transcript: str, max_words: int = SIMPLE_MAX_WORDS) -> bool:
     )
 
 
-def photo_rules(modes: dict[str, Mode] = MODES) -> dict:
+def photo_rules(modes: dict[str, Mode] = MODES, learned: tuple[tuple[str, str], ...] = ()) -> dict:
     """The keyword rules in a form the phone can apply by itself, before it takes a photo.
 
     The phone checks `rules` in order, exactly as `match_keywords` does. The first rule whose
@@ -114,12 +130,28 @@ def photo_rules(modes: dict[str, Mode] = MODES) -> dict:
         for mode in modes.values()
         for pattern in mode.keywords
     ]
+    # Approved phrases (self-tuning) come after, in the order `route` tries them, so the
+    # phone takes the photo their mode needs.
+    rules += [
+        {
+            "pattern": phrase_pattern(phrase),
+            "mode": mode,
+            "photo": modes[mode].camera != "none",
+            "camera": modes[mode].camera,
+            "no_photo": list(modes[mode].no_photo),
+            "offline": modes[mode].offline,
+        }
+        for phrase, mode in learned
+        if mode in modes
+    ]
     return {"rules": rules, "visual": VISUAL}
 
 
-def needs_photo(transcript: str, modes: dict[str, Mode] = MODES) -> bool:
+def needs_photo(
+    transcript: str, modes: dict[str, Mode] = MODES, learned: tuple[tuple[str, str], ...] = ()
+) -> bool:
     """What the phone works out from `photo_rules`. Kept here so the two cannot drift apart."""
-    table = photo_rules(modes)
+    table = photo_rules(modes, learned)
     for rule in table["rules"]:
         if re.search(rule["pattern"], transcript, re.IGNORECASE):
             if not rule["photo"]:
@@ -162,6 +194,7 @@ def route(
     modes: dict[str, Mode] = MODES,
     shortcut: bool = True,
     quick_max_words: int = SIMPLE_MAX_WORDS,
+    learned: tuple[tuple[str, str], ...] = (),
 ) -> str:
     """Return the name of the mode that should handle this command.
 
@@ -170,6 +203,10 @@ def route(
     """
     transcript = transcript.strip()
     hit = match_keywords(transcript, modes)
+    if hit:
+        return hit
+    # Phrases approved through self-tuning (Round C), after the built-in rules.
+    hit = learned_mode(transcript, learned, modes)
     if hit:
         return hit
     if shortcut and DEFAULT_MODE in modes and quick_ask(transcript, quick_max_words):

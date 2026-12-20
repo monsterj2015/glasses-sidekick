@@ -69,7 +69,8 @@ def choose(purpose: str, tier: str) -> Choice:
     """The tier and the reason for one call. The tier a caller asks for stands (the deep
     tier's switch, a mode's own choice); the policy supplies the words for it."""
     job = PURPOSE_JOB.get(purpose)
-    if job is not None and job[1] == tier:
+    if job is not None:
+        # The job's own words, on whichever tier it ran (the chief runs on two).
         return Choice(tier, job[2])
     return Choice(tier, TIER_REASON.get(tier, tier))
 

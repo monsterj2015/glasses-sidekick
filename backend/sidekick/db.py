@@ -191,6 +191,46 @@ CREATE TABLE IF NOT EXISTS brain_runs (
     detail       TEXT
 );
 
+-- The nightly chief of staff (Round C): one row per model per night, side by side the first week
+CREATE TABLE IF NOT EXISTS chief_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day          TEXT NOT NULL,         -- the local date the brief is for
+    model        TEXT NOT NULL,
+    batch_id     TEXT NOT NULL,
+    status       TEXT NOT NULL,         -- 'queued', 'done' or 'failed'
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    brief_json   TEXT,
+    cost_usd     REAL,
+    picked       INTEGER NOT NULL DEFAULT 0,
+    detail       TEXT
+);
+
+-- Self-tuning (Round C): the nightly proposals and what became of them (the change log)
+CREATE TABLE IF NOT EXISTS tuning_runs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day          TEXT NOT NULL,
+    batch_id     TEXT NOT NULL,
+    status       TEXT NOT NULL,         -- 'queued', 'done' or 'failed'
+    started_at   TEXT NOT NULL,
+    detail       TEXT
+);
+CREATE TABLE IF NOT EXISTS tuning_proposals (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id       INTEGER,
+    created_at   TEXT NOT NULL,
+    kind         TEXT NOT NULL,         -- 'tuning' or 'route_rule'
+    key          TEXT,
+    value        TEXT,
+    phrase       TEXT,                  -- a route rule's words, matched whole
+    mode         TEXT,
+    evidence     TEXT,
+    status       TEXT NOT NULL,         -- proposed, approved, rejected, undone, replaced, invalid
+    decided_at   TEXT,
+    before_json  TEXT,
+    detail       TEXT
+);
+
 -- review: saved notes marked "keep", asked again as quizzes at growing intervals
 CREATE TABLE IF NOT EXISTS reviews (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,

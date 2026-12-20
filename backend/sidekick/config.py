@@ -83,6 +83,12 @@ class Settings:
     # Brain 2.0: spaced review. A note marked "keep this" comes back as a short spoken quiz at
     # growing intervals; marking makes one fast-model call. Off by default.
     review: bool = False
+    # Round C: the nightly chief of staff, a morning brief written by Opus 5.5 and Fable 5.2 side
+    # by side for a week, then by the one picked more often. Off by default.
+    chief: bool = False
+    # Round C: self-tuning. A nightly Opus batch proposes changes to data/tuning.json and the
+    # routing rules, with evidence; nothing changes until approved on the dashboard. Off.
+    self_tuning: bool = False
     # The most quizzes handed to the phone in one day, so a backlog is not a stream.
     review_daily_max: int = 3
     # Live answers (weather, news, prices...). Web searches for them stop for the day at this
@@ -145,6 +151,8 @@ def load_settings(env_file: Path | None = None) -> Settings:
         triggers=flag("SIDEKICK_TRIGGERS"),
         mcp=flag("SIDEKICK_MCP"),
         review=flag("SIDEKICK_REVIEW"),
+        chief=flag("SIDEKICK_CHIEF"),
+        self_tuning=flag("SIDEKICK_SELF_TUNING"),
         review_daily_max=int(
             os.environ.get("SIDEKICK_REVIEW_DAILY_MAX", defaults.review_daily_max)
         ),

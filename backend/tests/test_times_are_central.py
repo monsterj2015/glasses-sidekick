@@ -20,6 +20,7 @@ PY_ALLOWED = {
     "live.py": "the time in another place keeps that place's zone",
     "brain_job.py": "text for the model, never shown",
     "promises.py": "text for the model, never shown",
+    "chief.py": "text for the model, never shown",
 }
 SWIFT_ALLOWED = {
     "Clock.swift": "the one formatter",

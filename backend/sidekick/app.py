@@ -290,7 +290,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
     @app.get("/v1/router", dependencies=auth)
     def router_rules() -> dict:
         """Rules the phone applies itself to decide whether a command needs a photo."""
-        return photo_rules(active(deps.settings))
+        return photo_rules(active(deps.settings), deps.route_rules)
 
     @app.post("/v1/speak", dependencies=auth)
     def speak(req: SpeakRequest) -> dict:

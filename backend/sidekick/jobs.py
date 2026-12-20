@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 
-from . import brain_job, budget, forget, promises
+from . import brain_job, budget, chief, forget, promises, selftune
 from .claude_client import ClaudeError
 from .pipeline import Deps, session
 
@@ -23,15 +24,30 @@ def run_once(deps: Deps) -> dict:
         if own.settings.promises and promises.weekly_due(own.conn):
             # Sunday evening: the week's kept and missed promises, from the database alone.
             done["promises_week"] = promises.weekly_review(own.conn) or "(none)"
+        over = budget.status(own.conn, own.settings).blocked
+        has_data = own.conn.execute("SELECT 1 FROM captures LIMIT 1").fetchone() is not None
+        # Each nightly job on its own, so one refused or failing call (its model's daily cap,
+        # say) doesn't stop the others. None is essential, so all stop at a budget limit.
         try:
             done["findings"] = brain_job.collect(own.conn, own.claude)
-            over = budget.status(own.conn, own.settings).blocked
-            has_data = own.conn.execute("SELECT 1 FROM captures LIMIT 1").fetchone() is not None
-            # The review is not essential, so it stops when a budget limit is reached.
             if has_data and not over and brain_job.due_tonight(own.conn):
                 done["queued"] = brain_job.submit(own.conn, own.claude)
-        except ClaudeError as e:
+        except (ClaudeError, sqlite3.Error, OSError) as e:
             done["error"] = str(e)
+        if own.settings.chief:
+            try:
+                done["chief_stored"] = chief.collect(own.conn, own.claude)
+                if has_data and not over and chief.due_tonight(own.conn, own.settings):
+                    done["chief_queued"] = chief.submit(own.conn, own.claude)
+            except (ClaudeError, sqlite3.Error, OSError) as e:
+                done["chief_error"] = str(e)
+        if own.settings.self_tuning:
+            try:
+                done["tuning_proposed"] = selftune.collect(own.conn, own.claude)
+                if has_data and not over and selftune.due_tonight(own.conn):
+                    done["tuning_queued"] = selftune.submit(own.conn, own.claude, own.tuning)
+            except (ClaudeError, sqlite3.Error, OSError) as e:
+                done["tuning_error"] = str(e)
     return done
 
 
