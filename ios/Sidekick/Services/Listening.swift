@@ -479,7 +479,8 @@ final class AnalyzerSession {
       try await analyzer.setContext(context)
     } catch {
       // Listening matters more than the word list: carry on without it.
-      Log.warn("listen", "vocabulary_not_set", error.localizedDescription)
+      let why = error.localizedDescription
+      Task { @MainActor in Log.warn("listen", "vocabulary_not_set", why) }
     }
     // A small queue: if the analyzer falls behind, the oldest audio is dropped rather than
     // piling up in memory.

@@ -55,7 +55,8 @@ enum VocabularyStore {
     do {
       return try JSONDecoder().decode(Vocabulary.self, from: data)
     } catch {
-      Log.warn("vocabulary", "unreadable", error.localizedDescription)
+      let why = error.localizedDescription
+      Task { @MainActor in Log.warn("vocabulary", "unreadable", why) }
       return .builtIn
     }
   }
@@ -68,6 +69,7 @@ enum VocabularyStore {
 
   /// Fetches the PC's list when `version` (from GET /v1/controls) differs from the one in use.
   /// It is used from the next listening session; the words stay on the phone.
+  @MainActor
   static func refresh(_ version: String?, from client: BackendClient, persist: Bool) async {
     guard isStale(version) else { return }
     do {
@@ -92,7 +94,8 @@ enum VocabularyStore {
       do {
         UserDefaults.standard.set(try JSONEncoder().encode(vocabulary), forKey: key)
       } catch {
-        Log.warn("vocabulary", "not_kept", error.localizedDescription)
+        let why = error.localizedDescription
+        Task { @MainActor in Log.warn("vocabulary", "not_kept", why) }
       }
     }
     return changed
