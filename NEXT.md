@@ -2,7 +2,7 @@
 
 Updated at every stop, so a new session or a compaction starts here. Read CLAUDE.md, then this, then PROGRESS.md.
 
-**Where:** Round C fixes from the Dec 19 phone test (approved "Start the plan"; hard stop Dec 24, 6 PM Central). Push 1 (fixes 1-4: coach sessions switch, no confirmation, cube colours, phone-test results) is 8fcd554: backend run 50576170577 green; iOS run 50576170655 red on one compile error (`StickerFixReply` must be Codable), fixed in push 2. Push 2 (the Codable fix, conversation mode, short replies, the voice rewrite) is being reviewed, then committed and pushed to `work`; poll both runs, `scripts/promote.py` when green.
+**Where:** Round C fixes from the Dec 19 phone test (hard stop Dec 24, 6 PM Central). All seven items are built and on main as 899fea4: backend run 50578940577 and iOS run 50578940561 both green, no retries. Push 1 was 8fcd554 (fixes 1-4); its iOS compile error was fixed in 295c465.
 
 **Then:** Collan phone-tests the new build with PHONE_TEST.md's top section (9 steps; steps 2-5 are the old 6 and 7 again, 7-8 are conversation mode and short replies), then `scripts/tested.py <iOS run id>`. When his six warm photos are in `data\coach_photos\warm`, write `truth.json` by looking at them (stickers and corners per face) and run `test_a_real_cube_under_warm_light_is_read_right` on his PC only. A small real-model check of the new voice (ask and live prompts, about a cent) is still to do. The round's cost line and the three counts go into PROGRESS at the end.
 
