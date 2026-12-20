@@ -31,6 +31,12 @@ struct GlanceDeck: Equatable {
   var cards: [GlanceCard]
   /// When the deck arrived. A timer card counts from here.
   var started = Date()
+
+  /// Replies whose cards open the Glance tab by themselves: "show me" and the Visual Coach's
+  /// diagrams. Any other reply's cards wait for a tap on its card.
+  static func opensItself(mode: String?) -> Bool {
+    mode == "glance" || mode == "coach"
+  }
 }
 
 struct NowDeck: Decodable, Equatable {

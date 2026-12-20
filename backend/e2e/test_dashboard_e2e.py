@@ -14,6 +14,7 @@ backend/e2e/screenshots (CI keeps them as an artifact).
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import socket
@@ -23,6 +24,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 if os.environ.get("SIDEKICK_E2E") != "1":
     pytest.skip("browser tests run with SIDEKICK_E2E=1", allow_module_level=True)
@@ -76,6 +78,22 @@ def seed_extras(conn) -> None:
     conn.commit()
 
 
+def coach_command(deps) -> None:
+    """One real coach command (the first cube face) through FakeClaude, so its diagram is on
+    the Coach page."""
+    from sidekick.coach.cube import CubeFace
+    from sidekick.pipeline import handle_command
+
+    deps.claude.backend.responder = None
+    deps.claude.backend.answers = [
+        CubeFace(cube_in_view=True, stickers=["green", "red", "white"] * 3)
+    ]
+    blank = io.BytesIO()
+    Image.new("RGB", (300, 300), "white").save(blank, format="JPEG")
+    handle_command(deps, "help me solve this cube", [blank.getvalue()])
+    deps.claude.backend.responder = demo_responder
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -88,8 +106,11 @@ def server(tmp_path_factory):
     conn = seed_tour(folder)
     seed_extras(conn)
     conn.close()
-    settings = replace(Settings(bearer_token=TOKEN, data_dir=folder), chief=True, self_tuning=True)
+    settings = replace(
+        Settings(bearer_token=TOKEN, data_dir=folder), chief=True, self_tuning=True, coach=True
+    )
     deps = build_deps(settings, FakeBackend(responder=demo_responder))
+    coach_command(deps)
     port = free_port()
     config = uvicorn.Config(create_app(deps), host="127.0.0.1", port=port, log_level="warning")
     srv = uvicorn.Server(config)
@@ -162,3 +183,14 @@ def test_a_tuning_proposal_is_approved_then_undone(page, server):
     sync_api.expect(row).to_contain_text("undone")
     assert server["deps"].tuning.end_silence_s == 1.0
     shot(page, "tuning-undone")
+
+
+def test_the_coach_page_shows_the_diagram_it_drew(page, server):
+    page.goto(server["url"] + "/coach")
+    diagram = page.get_by_test_id("diagram")
+    sync_api.expect(diagram).to_have_count(1)
+    sync_api.expect(diagram).to_contain_text("help me solve this cube")
+    # The PNG loaded: a broken image has no natural width.
+    width = diagram.locator("img").evaluate("img => img.complete && img.naturalWidth")
+    assert width == 1200
+    shot(page, "coach")

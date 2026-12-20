@@ -120,6 +120,13 @@
       "title": "Games: “let's play trivia”"
     },
     {
+      "id": "mode:coach",
+      "photo": true,
+      "say": "help me solve this cube",
+      "short": "Coach",
+      "title": "Coach: “help me solve this cube”"
+    },
+    {
       "id": "mode:brain",
       "photo": false,
       "say": "what did I miss?",

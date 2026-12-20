@@ -74,6 +74,7 @@ MADE_HERE = (
     "phone_test.json",
     "think_hard.json",
     "command_reply_note_already.json",
+    "command_reply_coach.json",
 )
 WRITTEN_BY_HAND = ("logs_upload.json", "phone_test_result.json")
 
@@ -650,3 +651,21 @@ def test_the_think_hard_phrases_the_phone_must_read_as_the_pc_does():
         "think_hard.json",
         [{"text": p, "deep": deep(p)} for p in phrases],
     )
+
+
+def test_a_coach_reply_with_a_diagram_card(deps, fake, photo):
+    """The Visual Coach (Round C): the diagram comes as an image card the phone loads like a
+    photo, by its ID, and a coach reply opens Glance by itself."""
+    from dataclasses import replace
+
+    from sidekick.claude_client import Claude
+    from sidekick.coach.cube import CubeFace
+    from sidekick.pipeline import Deps
+
+    settings = replace(deps.settings, coach=True)
+    coach = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
+    api = TestClient(create_app(coach, ShortVoice()))
+    fake.answers = [CubeFace(cube_in_view=True, stickers=["green"] * 9)]
+    reply = send(api, "help me solve this cube", "contract-coach-0001", photo)
+    assert reply["data"]["cards"][0]["capture_id"] == "diagram-contract-coach-0001"
+    check("command_reply_coach.json", reply)

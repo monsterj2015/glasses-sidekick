@@ -21,6 +21,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from fastapi.templating import Jinja2Templates
 
 from . import brain_job, budget, chief, clock, controls, forget, routes, selftune
+from .coach import engine as coach_engine
 from .db import now_iso
 from .modes.inventory import shopping_list
 from .modes.receipt import money
@@ -531,6 +532,33 @@ def create_dashboard(deps: Deps) -> APIRouter:
             if applied.rules is not None:
                 deps.route_rules = applied.rules
         return RedirectResponse("/tuning", status_code=303)
+
+    @router.get("/coach", response_class=HTMLResponse, dependencies=auth)
+    def coach_page(request: Request):
+        """The Visual Coach's latest diagrams, newest first, with what was said."""
+        folder = deps.settings.data_dir / "diagrams"
+        files = sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime, reverse=True)
+        shown = []
+        with deps.lock:
+            for path in files[:12]:
+                row = conn.execute(
+                    "SELECT transcript, created_at, speech FROM captures WHERE id = ?",
+                    (path.stem,),
+                ).fetchone()
+                shown.append({"name": path.stem, "row": row})
+            sessions = conn.execute(
+                "SELECT kind, updated_at FROM coach_sessions ORDER BY updated_at DESC LIMIT 5"
+            ).fetchall()
+        return page(
+            request, "coach.html", diagrams=shown, sessions=sessions, on=deps.settings.coach
+        )
+
+    @router.get("/coach/diagram/{name}", dependencies=auth)
+    def coach_diagram(name: str):
+        path = coach_engine.diagram_path(deps.settings.data_dir, coach_engine.diagram_id(name))
+        if path is None or not path.is_file():
+            raise HTTPException(404, "No such diagram.")
+        return FileResponse(path, media_type="image/png")
 
     @router.get("/speed", response_class=HTMLResponse, dependencies=auth)
     def speed(request: Request):

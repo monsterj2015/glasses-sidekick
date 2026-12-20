@@ -206,6 +206,17 @@ CREATE TABLE IF NOT EXISTS chief_runs (
     detail       TEXT
 );
 
+-- The Visual Coach (Round C): one puzzle being worked on, kept 30 minutes after its last use
+CREATE TABLE IF NOT EXISTS coach_sessions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind         TEXT NOT NULL,         -- 'cube', 'bill', 'recipe', 'parking', 'sudoku'
+    started_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    state_json   TEXT NOT NULL,
+    hint_level   INTEGER NOT NULL DEFAULT 0,
+    help_ok      INTEGER                -- competitive puzzles: NULL until asked
+);
+
 -- Self-tuning (Round C): the nightly proposals and what became of them (the change log)
 CREATE TABLE IF NOT EXISTS tuning_runs (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,

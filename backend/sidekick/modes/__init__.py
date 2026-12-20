@@ -9,6 +9,7 @@ from __future__ import annotations
 from .ask import AskMode
 from .base import CommandContext, Mode, Reply
 from .brain import BrainMode
+from .coach import CoachMode
 from .compare import CompareMode
 from .deep import DeepMode
 from .find import FindMode
@@ -45,6 +46,8 @@ MODES: dict[str, Mode] = {
         TranslateMode(),
         GlanceMode(),
         GamesMode(),
+        # After games, so "hint" in a quiz stays the quiz's.
+        CoachMode(),
         BrainMode(),
         ReceiptMode(),
         InventoryMode(),
@@ -72,6 +75,7 @@ FLAGGED = {
     "promise": "promises",
     "trigger": "triggers",
     "review": "review",
+    "coach": "coach",
 }
 
 

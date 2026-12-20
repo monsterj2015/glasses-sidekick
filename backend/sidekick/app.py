@@ -26,6 +26,7 @@ from . import (
     review,
     triggers,
 )
+from .coach import engine as coach_engine
 from .db import now_iso, parse_time
 from .modes import active
 from .pipeline import ID_PATTERN, Deps, handle_command, store_frame
@@ -330,7 +331,13 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
 
     @app.get("/v1/captures/{capture_id}/image", dependencies=auth)
     def capture_image(capture_id: str) -> FileResponse:
-        """The stored photo for a capture, for the phone to show."""
+        """The stored photo for a capture, for the phone to show. A Visual Coach diagram
+        ("diagram-<command id>") comes the same way, so Glance's photo card shows it."""
+        drawn = coach_engine.diagram_path(deps.settings.data_dir, capture_id)
+        if drawn is not None:
+            if not drawn.is_file():
+                raise HTTPException(404, "That diagram is gone")
+            return FileResponse(drawn, media_type="image/png")
         with deps.lock:
             path = forget.image_file(deps.conn, deps.settings, capture_id)
         if path is None:

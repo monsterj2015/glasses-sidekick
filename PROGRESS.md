@@ -10,6 +10,8 @@
 
 ## Waiting on Collan
 
+- **The cube solver on your PC (one choice).** `pip install kociemba` needs a C compiler, which this PC doesn't have, so the coach scans a cube and then says the solver isn't installed. Options: (a) install Microsoft's free "Build Tools for Visual Studio" (the C++ workload, about 2-7 GB, one time), then `.venv\Scripts\python -m pip install -e "backend[coach]"`; (b) I add Kociemba's own pure-Python solver as a fallback: no compiler, but its tables take about 30 minutes to build once and use 80 MB in `data\`; (c) leave the cube for later; bills, recipes, signs and Sudoku don't need it.
+
 Round A.3 (2026-12-18):
 
 - **GitHub Pages is on.** I read the "Yes" at the end of your go-ahead as the answer to last round's Pages question and turned it on: it serves the repo's `docs/` folder from `main`, and the link page answers at `https://monsterj2015.github.io/glasses-sidekick/meta/`. To turn it off: the repo on GitHub > Settings > Pages > Unpublish site.
@@ -135,6 +137,18 @@ Off unless `SIDEKICK_SELF_TUNING=1`. After 3 AM an Opus 5.5 batch reads the week
 ### Round C: the dashboard in a real browser (2026-12-19)
 
 `backend/e2e` drives the dashboard in Chromium with Playwright on made-up data and FakeClaude: Usage shows the chief's nightly spend, the Chief page shows both briefs and takes a pick, and a tuning proposal is approved (the file and the PC's tuning change) and undone. CI's new `dashboard` job runs it and keeps the screenshots (artifact `dashboard-screenshots`, 14 days). Locally: see CLAUDE.md.
+
+### Round C, Part 2: the Visual Coach (2026-12-19)
+
+Off unless `SIDEKICK_COACH=1`. One engine (`sidekick/coach/engine.py`) for every puzzle: Sonnet 5.5 reads the photo into the puzzle's own form; the puzzle's rules check it; a reading that breaks them is read again by Fable 5.2 with the problems listed; an exact solver on the PC (no model) works out the answer; it is given as a ladder (a nudge, then more, then all of it), spoken and drawn as a Glance diagram. The diagram is a PNG served by the same route as a photo (`/v1/captures/diagram-<id>/image`), so the phone shows it in Glance's photo card; a coach reply opens Glance by itself (the one iOS change, in `GlanceDeck`). Puzzles:
+- **Rubik's cube**: six photos, the voice says how to hold it for each ("next face"); colours counted; solved with kociemba; first move, then the next three, then all of them; a front photo while solving says how far along the plan you are (and asks for the top when the front alone can't tell, as after a back-face turn). The moves are worked out from each sticker's place in space, and CI checks kociemba's answers solve our model's cube.
+- **Bills**: items, subtotal, tax, service and total checked against each other; tip on the subtotal (or the total), each share in whole cents with who pays the odd cent; "make it 18 percent" changes the split without a new photo.
+- **Recipes**: exact fractions, kitchen sizes, a cup only when it's exact.
+- **Parking signs**: each panel's rule against the time now (Central): no, until when; yes, until when; yes, but move by.
+- **Sudoku**: clashes and the 17-digit floor checked, solved by backtracking (and whether the answer is unique), a wrong handwritten digit pointed out; asks "Is outside help OK here?" once per session.
+Live help is refused for rated games, exams and betting (phrases, not bare words). Follow-ups ("hint", "the answer", "18 percent") reach the coach only while a session is live, so they never take an ordinary command or a quiz's hint. "Forget that" removes the diagram; "forget today" and "forget everything" the sessions. The dashboard's new Coach page shows the latest diagrams. Tests: `test_coach.py`, `test_coach_puzzles.py`, the browser test, the `command_reply_coach.json` fixture read by `ContractTests`.
+
+**Not working yet on Collan's PC: the cube solver.** `kociemba` builds from C source and this PC has no compiler, so the cube scans and then says the solver isn't installed. CI installs it (Linux has a compiler) and runs its tests. Options are under "Waiting on Collan".
 
 ## The three counts
 

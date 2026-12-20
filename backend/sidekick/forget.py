@@ -9,6 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import review
+from .coach import engine as coach_engine
 from .config import Settings
 from .db import now_iso, transaction
 
@@ -47,6 +48,10 @@ def delete_capture(conn: sqlite3.Connection, settings: Settings, capture_id: str
     if row is None:
         return False
     _remove_file(settings, row["image_path"])
+    # A Visual Coach diagram made for this command (a drawing, but it goes with it).
+    diagram = coach_engine.diagram_path(settings.data_dir, coach_engine.diagram_id(capture_id))
+    if diagram is not None and diagram.is_file():
+        diagram.unlink()
     with transaction(conn):
         _delete_rows(conn, capture_id)
     return True
@@ -145,6 +150,7 @@ def forget_today(conn: sqlite3.Connection, settings: Settings, skip: str) -> int
         delete_capture(conn, settings, row["id"])
     # Older app versions logged what was said, without a command ID to find the lines by.
     conn.execute("DELETE FROM logs WHERE received_at >= ?", (since,))
+    conn.execute("DELETE FROM coach_sessions WHERE updated_at >= ?", (since,))
     tidy(conn)
     return len(rows)
 
@@ -194,6 +200,7 @@ def forget_everything(conn: sqlite3.Connection, settings: Settings, skip: str) -
 
 def _delete_everything_else(conn: sqlite3.Connection, skip: str) -> None:
     for table in (
+        "coach_sessions",
         "receipt_items",
         "receipts",
         "inventory_items",

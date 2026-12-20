@@ -20,6 +20,7 @@ from .config import Settings
 from .db import connect, now_iso, open_db, parse_time
 from .images import load_image, store_image
 from .modes import CommandContext, Reply, active
+from .modes.coach import follows_up as coach_follows_up
 from .modes.forget import CONFIRM
 from .modes.games import active_game, clearly_a_turn, end_game, game_input
 from .modes.translate import session_language
@@ -288,6 +289,9 @@ def _handle(
     elif game is not None and keyword == "games":
         # Mid-game: the next answer or guess, or a game command.
         mode_name = "games"
+    elif keyword is None and "coach" in modes and coach_follows_up(conn, transcript):
+        # A Visual Coach session is live: "hint", "the answer", "make it 18 percent".
+        mode_name = "coach"
     elif (
         "translate" in modes
         and match_keywords(transcript, modes) not in ("translate", "forget")

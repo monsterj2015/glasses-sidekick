@@ -26,7 +26,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install
-        run: pip install -e "backend[dev]"
+        # coach: the cube solver (kociemba), so its tests run here; it needs a C compiler,
+        # which this runner has and Collan's PC does not yet.
+        run: pip install -e "backend[dev,coach]"
 
       - name: Lint
         run: ruff check backend scripts

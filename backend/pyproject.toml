@@ -25,6 +25,9 @@ dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27"]
 # The dashboard in a real browser (backend/e2e, CI's dashboard job).
 # Then: python -m playwright install chromium
 e2e = ["playwright>=1.48"]
+# The Visual Coach's exact cube solver. Builds from source: needs a C compiler (on Windows,
+# Microsoft's C++ Build Tools). Without it the coach scans the cube but can't solve it.
+coach = ["kociemba>=1.2"]
 # Reply audio made locally. Model files: python -m sidekick voice setup
 voice = ["kokoro-onnx>=0.6"]
 

@@ -43,6 +43,11 @@ final class ContractTests: XCTestCase {
       "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
       "data.note", "data.promises", "data.kept", "data.already",
     ],
+    // The coach's own fields are for the dashboard and the logs; the phone shows the cards.
+    "command_reply_coach.json": [
+      "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.route.escalated",
+      "data.coach", "data.diagram",
+    ],
     "command_reply_forget.json": [
       "data.capture_id", "data.timings", "data.route.calls", "data.route.models", "data.forgot",
     ],
@@ -86,6 +91,7 @@ final class ContractTests: XCTestCase {
     "command_reply_receipt.json", "command_reply_replayed.json", "command_reply_game.json",
     "command_reply_game_ended.json", "command_reply_ignored.json", "command_reply_forget.json",
     "command_reply_glance.json", "command_reply_find.json", "command_reply_note_already.json",
+    "command_reply_coach.json",
   ]
   private static let streamExamples = [
     "command_stream.ndjson", "command_stream_translate.ndjson", "command_stream_error.ndjson",
@@ -298,6 +304,17 @@ final class ContractTests: XCTestCase {
     let reply = try checkedReply("command_reply_note_already.json")
     XCTAssertEqual(reply.speech, "Saved. Already noted: Send the lab report (Priya).")
     XCTAssertEqual(reply.data.saved, true)
+  }
+
+  /// Round C's Visual Coach: its diagram is an image card loaded by ID like a photo, and the
+  /// reply opens Glance by itself.
+  func testACoachReplyBringsItsDiagramToGlance() throws {
+    let reply = try checkedReply("command_reply_coach.json")
+    let card = try XCTUnwrap(reply.data.cards?.first)
+    XCTAssertEqual(card.type, "image")
+    XCTAssertEqual(card.capture_id, "diagram-contract-coach-0001")
+    XCTAssertTrue(GlanceDeck.opensItself(mode: reply.data.mode))
+    XCTAssertFalse(GlanceDeck.opensItself(mode: "ask"))
   }
 
   func testAWhereIsReplyThatPointsAtAPhoto() throws {

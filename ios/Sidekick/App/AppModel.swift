@@ -780,7 +780,7 @@ final class AppModel: ObservableObject {
         "command", "reply", "\(reply.speech.count) characters",
         ["id": command.id, "mode": reply.data.mode ?? ""])
       forgetOnPhone(reply.data, keeping: command.id)
-      if reply.data.mode == "glance", let cards = reply.data.cards, !cards.isEmpty {
+      if GlanceDeck.opensItself(mode: reply.data.mode), let cards = reply.data.cards, !cards.isEmpty {
         show(GlanceDeck(asked: command.transcript, speech: reply.speech, cards: cards))
       }
       if extras.phoneCopy { Task { await syncPhoneCopy() } }

@@ -1,0 +1,55 @@
+{
+  "audio": {
+    "base64": "UklGRiwAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQgAAAAAAAAAAAAAAA==",
+    "format": "wav"
+  },
+  "data": {
+    "awaiting_reply": false,
+    "budget": {
+      "cap_usd": 15.0,
+      "spent_usd": 0.0042
+    },
+    "capture_id": "contract-coach-0001",
+    "cards": [
+      {
+        "body": "Face 1 of 6",
+        "capture_id": "diagram-contract-coach-0001",
+        "title": "Scanning",
+        "type": "image"
+      }
+    ],
+    "coach": "cube",
+    "cost_usd": 0.0042,
+    "diagram": "diagram-contract-coach-0001",
+    "mode": "coach",
+    "route": {
+      "calls": 1,
+      "escalated": false,
+      "label": "Sonnet 5.5",
+      "models": [
+        "claude-sonnet-5-5"
+      ],
+      "reason": "reading a puzzle",
+      "step": "smart"
+    },
+    "server_ms": 120,
+    "server_split": {
+      "model": 0,
+      "route": 10,
+      "voice": 20
+    },
+    "timings": {
+      "image": 0,
+      "model_done": 10,
+      "model_first": 20,
+      "model_start": 30,
+      "received": 40,
+      "routed": 50,
+      "stored": 60,
+      "tts_done": 70,
+      "tts_first": 80
+    }
+  },
+  "display": "Got the front face (1 of 6). Turn the whole cube a quarter to the left, so the right side faces me, and say: next face.",
+  "speech": "Got the front face (1 of 6). Turn the whole cube a quarter to the left, so the right side faces me, and say: next face."
+}

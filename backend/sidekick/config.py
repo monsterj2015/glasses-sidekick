@@ -89,6 +89,8 @@ class Settings:
     # Round C: self-tuning. A nightly Opus batch proposes changes to data/tuning.json and the
     # routing rules, with evidence; nothing changes until approved on the dashboard. Off.
     self_tuning: bool = False
+    # Round C: the Visual Coach (cube, then bills, recipes, parking signs, Sudoku). Off.
+    coach: bool = False
     # The most quizzes handed to the phone in one day, so a backlog is not a stream.
     review_daily_max: int = 3
     # Live answers (weather, news, prices...). Web searches for them stop for the day at this
@@ -153,6 +155,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
         review=flag("SIDEKICK_REVIEW"),
         chief=flag("SIDEKICK_CHIEF"),
         self_tuning=flag("SIDEKICK_SELF_TUNING"),
+        coach=flag("SIDEKICK_COACH"),
         review_daily_max=int(
             os.environ.get("SIDEKICK_REVIEW_DAILY_MAX", defaults.review_daily_max)
         ),
