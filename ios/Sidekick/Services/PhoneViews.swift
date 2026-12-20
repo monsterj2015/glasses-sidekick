@@ -53,7 +53,7 @@ struct GlanceDeck: Equatable {
 }
 
 /// POST /v1/coach/sticker's answer: what to show after a square was fixed.
-struct StickerFixReply: Decodable, Equatable {
+struct StickerFixReply: Codable, Equatable {
   var speech: String
   var cards: [GlanceCard]
 }
