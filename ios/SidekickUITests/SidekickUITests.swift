@@ -409,5 +409,10 @@ final class SidekickUITests: XCTestCase {
     let summary = app.staticTexts["phone_test_summary"]
     let one = NSPredicate(format: "label BEGINSWITH %@", "1 of ")
     await fulfillment(of: [expectation(for: one, evaluatedWith: summary)], timeout: 10)
+    // Round C: the answer is sent on its own at once, and the step says the PC has it.
+    let byID = app.descendants(matching: .any).matching(identifier: "phone_test_sent_1").firstMatch
+    let byText = app.staticTexts["On the PC"]
+    let sent = NSPredicate { _, _ in byID.exists || byText.exists }
+    await fulfillment(of: [XCTNSPredicateExpectation(predicate: sent, object: nil)], timeout: 20)
   }
 }

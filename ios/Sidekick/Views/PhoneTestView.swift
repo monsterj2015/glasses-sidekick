@@ -31,7 +31,7 @@ struct PhoneTestView: View {
     .themedNavigationBar()
     .task {
       guard let client = model.client else { return await test.load { throw URLError(.cannotConnectToHost) } }
-      await test.load { try await client.phoneTest() }
+      await test.load({ try await client.phoneTest() }, send: { try await client.sendLogs($0) })
     }
   }
 
@@ -48,6 +48,15 @@ struct PhoneTestView: View {
         HStack(spacing: 8) {
           choice(step.n, .pass, "Pass", Theme.Palette.ok)
           choice(step.n, .fail, "Fail", Theme.Palette.bad)
+        }
+        if test.waiting.contains(step.n) {
+          Label("Waiting to reach the PC; it is kept and sent again.", systemImage: "clock.arrow.circlepath")
+            .font(.footnote).foregroundStyle(Theme.Palette.warn)
+            .accessibilityIdentifier("phone_test_waiting_\(step.n)")
+        } else if test.answers[step.n] != nil {
+          Label("On the PC", systemImage: "checkmark.circle")
+            .font(.footnote).foregroundStyle(Theme.Palette.text3)
+            .accessibilityIdentifier("phone_test_sent_\(step.n)")
         }
       }
     }

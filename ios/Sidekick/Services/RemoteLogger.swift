@@ -131,6 +131,7 @@ final class RemoteLogger: ObservableObject {
   func forgetAll() {
     recent.removeAll()
     unsent.removeAll()
+    PhoneTestOutbox().clear()
     repeated = nil
     repeats = RepeatGate()
   }
@@ -146,6 +147,8 @@ final class RemoteLogger: ObservableObject {
       // By value, not by position: a forget may have removed lines while this was being sent.
       unsent.removeAll { batch.contains($0) }
       onSent?(batch)
+      // The PC is taking lines again: phone-test answers still waiting go too.
+      await PhoneTestOutbox().deliver { try await client.sendLogs($0) }
     } catch {
       // Keep them for the next try. Not logged, or a dead backend would log about itself forever.
     }

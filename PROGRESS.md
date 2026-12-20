@@ -118,6 +118,8 @@ One policy (`sidekick/policy.py`): routing and quick answers on Haiku 5.5, photo
 
 CI for Part 0 and 1A: run 50546549188 red (the new cut-text check found "Voice" on Settings at the largest size, and two phone tests counted the old number of deep photo rules), run 50551257979 red on the same tour screen (two unplaced items where the list runs under the tab bar; nothing cut in the screenshot; time box reached, Collan chose to filter those), run 50555824803 green with every test on its first try; `main` promoted to 26789d4.
 
+**Part 0 phone test, build 84 (run 50555824803), Dec 19: all 7 passed;** tagged `tested-50555824803`. Memory settled at 29 MB fresh and 34 MB after use (was 78-102); the offline check 12 of 12; large text, Central times and the promise dedupe good. The recogniser heard "Bank card about whether to refinance", rightly not deep ("bank card" stays out of the rule, Collan). Two findings: (1) step 5 replied "Saved." rather than "Already noted": read in the logs, the promise sentence was given with the talk button, so it went as a command (the router sent it to Brain, which listed the reminders) and was never in the listening buffer; the 149-word "save that" had no promise in it, so the model found none (9 output tokens). The PC side is right; the step's wording now says to say the sentence without the talk button. (2) Only step 1's answer reached the PC: the PC stopped hearing from the phone at 01:00:42 and ordinary log lines wait in memory, so answers tapped after that were lost when the app closed. Phone-test answers now have their own durable send (below).
+
 ## The three counts
 
 | Round | Lines in `AppModel.swift` | `Task.sleep` in the app | `try?` in the app |

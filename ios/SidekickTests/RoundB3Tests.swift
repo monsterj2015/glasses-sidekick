@@ -37,7 +37,7 @@ final class RoundB3Tests: XCTestCase {
 final class PhoneTestTests: XCTestCase {
   @MainActor
   func testAnAnswerIsLoggedWithItsRoundStepAndNote() async {
-    let test = PhoneTest()
+    let test = PhoneTest(store: UserDefaults(suiteName: "phone_test_\(UUID().uuidString)")!)
     await test.load { PhoneTestPlan(round: "Round B.3", steps: [.init(n: 1, text: "a"), .init(n: 2, text: "b")]) }
     XCTAssertNil(test.problem)
     test.notes[2] = "  said it twice  "
@@ -53,7 +53,7 @@ final class PhoneTestTests: XCTestCase {
 
   @MainActor
   func testThePCUnreachableSaysSo() async {
-    let test = PhoneTest()
+    let test = PhoneTest(store: UserDefaults(suiteName: "phone_test_\(UUID().uuidString)")!)
     await test.load { throw URLError(.cannotConnectToHost) }
     XCTAssertNil(test.plan)
     XCTAssertEqual(test.problem, "Could not get the steps from the PC.")
