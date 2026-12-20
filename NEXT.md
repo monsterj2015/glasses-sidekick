@@ -2,7 +2,7 @@
 
 Updated at every stop, so a new session or a compaction starts here. Read CLAUDE.md, then this, then PROGRESS.md.
 
-**Where:** Round C (approved Dec 19; hard stop Dec 24, 6 PM Central). Part 0 phone-tested (build 84, `tested-50555824803`). Parts 1 (chief, self-tuning, Playwright) and 2 (the Visual Coach, with `eval coach` 5/5 for 3 cents and 11 fixes from its review) are pushed as dec0332. Runs: backend 50567851391, iOS 50567851286 (the iOS run before, 50564405091 on 1ac531e, was green). Next: when both are green, `py -3.12 scripts/promote.py`, then hand Collan `PHONE_TEST.md` (Round C, Parts 1 and 2; 9 steps) with that build. If red: read every job's failures first (CLAUDE.md).
+**Where:** Round C (approved Dec 19; hard stop Dec 24, 6 PM Central). Part 0 phone-tested (build 84, `tested-50555824803`). Parts 1 and 2 are on main as dec0332 (backend 50567851391 and iOS 50567851286 green, no retries). The cube solver is installed on Collan's PC (Build Tools, Dec 19). Waiting on Collan's phone test of the .ipa from iOS run 50567851286, steps in `PHONE_TEST.md` (Round C, Parts 1 and 2; 9 steps). After it passes: `py -3.12 scripts/tested.py 50567851286`, fix whatever fails (each fix with a failing test first), then the round's cost line in PROGRESS and the round moves to `docs/history`.
 
 **Then:** Collan's choice on the cube solver (PROGRESS > Waiting on Collan: build tools, a pure-Python fallback, or later). The cost line and the three counts go into PROGRESS at the round's end (`sidekick report --cost --since 2026-12-19`, `scripts/ci_minutes.py --since 2026-12-19`). Approving self-tuning from the phone is not built (the dashboard does it).
 
