@@ -167,6 +167,7 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
 | B.3, Part B | 2,282 | 30 | 108 |
 | B.3, Part C (items 1-12) | 2,283 | 29 | 108 |
 | C, Part 0 | 2,240 | 29 | 108 |
+| C, Parts 1 and 2 | 2,240 | 29 | 108 |
 
 `Task.sleep` is down by three: the hold's 50-ms poll, the talk button's 50-ms poll and the background's half-second poll now wait for the event. `try?` is down by three with them. Counted with `grep -c` over `ios/Sidekick`.
 
