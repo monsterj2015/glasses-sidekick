@@ -14,6 +14,10 @@ git config core.hooksPath .githooks
 .venv\Scripts\python -m ruff check backend scripts
 .venv\Scripts\python -m pytest backend
 
+# The dashboard in a real browser (Playwright, Chromium; screenshots in backend\e2e\screenshots, and CI's dashboard job keeps them)
+.venv\Scripts\python -m pip install -e "backend[dev,e2e]"; .venv\Scripts\python -m playwright install chromium
+$env:SIDEKICK_E2E = "1"; .venv\Scripts\python -m pytest backend\e2e
+
 # Run one command as the phone would (calls Claude: about half a cent per receipt)
 .venv\Scripts\python -m sidekick ingest <photo> "log this receipt"
 .venv\Scripts\python -m sidekick say "where are my keys"   # a command with no photo; free if no model is needed

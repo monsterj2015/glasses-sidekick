@@ -49,3 +49,4 @@ ios/*.xcodeproj/
 *.wav
 *.m4a
 *.caf
+backend/e2e/screenshots/

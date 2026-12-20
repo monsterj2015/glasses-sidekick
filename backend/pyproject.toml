@@ -22,6 +22,9 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6", "httpx>=0.27"]
+# The dashboard in a real browser (backend/e2e, CI's dashboard job).
+# Then: python -m playwright install chromium
+e2e = ["playwright>=1.48"]
 # Reply audio made locally. Model files: python -m sidekick voice setup
 voice = ["kokoro-onnx>=0.6"]
 

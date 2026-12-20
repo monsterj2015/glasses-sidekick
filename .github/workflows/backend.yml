@@ -33,3 +33,34 @@ jobs:
 
       - name: Test
         run: pytest backend
+
+  # The dashboard in Chromium (Playwright): Usage, the chief's side by side, self-tuning's
+  # approve and undo. Made-up data and FakeClaude; the screenshots are kept for 14 days.
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -e "backend[dev,e2e]"
+          python -m playwright install --with-deps chromium
+
+      - name: Browser tests
+        env:
+          SIDEKICK_E2E: "1"
+        run: pytest backend/e2e -v
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dashboard-screenshots
+          path: backend/e2e/screenshots/
+          retention-days: 14
+          if-no-files-found: warn
