@@ -1,0 +1,23 @@
+# What graphify (the code map in graphify-out/) must never read. .gitignore already covers .env, PRIVATE.md, data/, logs/, builds/.
+.env*
+PRIVATE.md
+data/
+builds/
+logs/
+*.log
+.claude/
+graphify-out/
+# Photos and pictures, even synthetic ones
+*.jpg
+*.jpeg
+*.png
+*.heic
+*.heif
+*.gif
+*.webp
+*.bmp
+*.tif
+*.tiff
+*.svg
+*.mp4
+*.mov

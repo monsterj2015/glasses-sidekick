@@ -50,3 +50,6 @@ ios/*.xcodeproj/
 *.m4a
 *.caf
 backend/e2e/screenshots/
+
+# The code map built by graphify: local paths, rebuilt often (.graphifyignore says what it may read)
+graphify-out/
