@@ -23,6 +23,16 @@ enum ListeningRules {
     text.lowercased().components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
   }
 
+  /// What becomes of the words of one press of the talk button, once the microphone is off.
+  enum Release: Equatable { case send, paused, nothing, fragment }
+
+  static func release(_ heard: String, paused: Bool, fragment: Bool) -> Release {
+    // Pause means the microphone is off, and that includes what it heard just before.
+    if paused { return .paused }
+    if heard.isEmpty { return .nothing }
+    return fragment ? .fragment : .send
+  }
+
   /// Heard text too short to be a command: under `fragment_min_words` words (three) and not a
   /// known short command. An answer Sidekick is waiting for ("Paris", "yes") is never a
   /// fragment. Both numbers and the list are tuned from the PC.

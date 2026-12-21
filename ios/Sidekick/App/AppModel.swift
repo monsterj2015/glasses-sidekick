@@ -226,7 +226,17 @@ final class AppModel: ObservableObject {
   private var earlyInputs = EarlyInputs<HandReading?>()
   let options: LaunchOptions
   private var timer: Timer?
-  private var draining = false
+  private lazy var queueSender = QueueSender(
+    outbox: outbox,
+    claim: { [weak self] in
+      guard let self, !self.busy else { return false }
+      self.busy = true
+      return true
+    },
+    release: { [weak self] in self?.busy = false },
+    deliver: { [weak self] command, jpeg, byHand in
+      await self?.deliver(command, jpeg: jpeg, speak: true, byHand: byHand)
+    })
   private var talkStart: Task<Bool, Never>?
   /// The talk button is down or its own recogniser is listening.
   var talkHasMic: Bool { talkStart != nil || talk.isListening }
@@ -1149,35 +1159,19 @@ final class AppModel: ObservableObject {
 
   /// The Send button on a command that was not sent: one more try, now.
   func sendUnsent(_ id: String) {
-    guard let command = outbox.command(id), !outbox.isSending(id) else { return }
-    // One reply at a time: a second command in flight would cut the first one off and have
-    // its own reply read out twice (the sentences arriving are shared). The button is off
-    // while busy; this is the same rule for a tap that slips through.
-    guard !busy else {
-      Log.info("command", "send_by_hand_busy", "", ["id": id])
-      return
+    queueSender.sendByHand(id) { id in
+      update(id) {
+        $0.state = .working
+        $0.speech = ""
+        $0.display = ""
+      }
     }
-    Log.info("command", "send_by_hand", "", ["id": id])
-    update(id) {
-      $0.state = .working
-      $0.speech = ""
-      $0.display = ""
-    }
-    Task { await deliver(command, jpeg: outbox.photo(for: id), speak: true, byHand: true) }
   }
 
   func drainQueue() async {
-    guard !draining, client != nil else { return }
-    draining = true
-    defer { draining = false }
+    guard client != nil else { return }
     sweepOutbox()
-    for command in outbox.waiting {
-      // It may have gone stale while an earlier one was being sent.
-      guard !outbox.isStale(command) else { continue }
-      await deliver(command, jpeg: outbox.photo(for: command.id), speak: true)
-      // Stop at the first one that is still stuck; the rest would fail the same way.
-      if outbox.contains(command.id) { break }
-    }
+    await queueSender.drain()
     sweepOutbox()
   }
 
@@ -1248,20 +1242,21 @@ final class AppModel: ObservableObject {
         return
       }
       // Only the words are kept. Nothing heard means nothing is sent.
-      guard !heard.isEmpty else {
+      switch ListeningRules.release(heard, paused: micPaused, fragment: isFragment(heard)) {
+      case .paused:
+        Log.info("talk", "paused_dropped", "\(heard.count) characters")
+      case .nothing:
         lastError = "I didn't catch that. Keep holding the button while you speak."
         Log.info("talk", "nothing_heard")
-        dropWarmUp()
-        return
-      }
-      if isFragment(heard) {
+      case .fragment:
         lastError = "That was too short to send: \u{201C}\(heard)\u{201D}. Say a little more."
         Log.info("talk", "fragment_ignored", "\(heard.count) characters")
-        dropWarmUp()
+      case .send:
+        Log.info("talk", "heard", "\(heard.count) characters")
+        await send(heard, timer: timer)
         return
       }
-      Log.info("talk", "heard", "\(heard.count) characters")
-      await send(heard, timer: timer)
+      dropWarmUp()
     }
   }
 
