@@ -68,7 +68,12 @@ final class ScreenshotTour: XCTestCase {
     let deep = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "thinking it through"))
     if deep.firstMatch.waitForExistence(timeout: 90) { keep("03 Home reply, thought hard") }
     // The card is off by default, so the Status pages of the other tours don't have it.
-    if scrolledTo("left_kept", tab: "Status").exists { keep("03 Status, what left my phone") }
+    // Its id covers everything in it, so this stops at its top; one more screenful has its end.
+    if scrolledTo("what_left_card", tab: "Status").exists {
+      keep("03 Status, what left my phone")
+      swipeUp()
+      keep("03 Status, what left my phone, end")
+    }
     app.terminate()
     await launch(env: ["SIDEKICK_PIN_STATE": "listening"])
     if element("send_button").waitForExistence(timeout: 15) { keep("04 Home listening") }
