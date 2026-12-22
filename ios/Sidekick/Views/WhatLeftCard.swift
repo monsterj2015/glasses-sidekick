@@ -37,7 +37,7 @@ struct WhatLeftCard: View {
         .font(.footnote).foregroundStyle(Theme.Palette.text3).padding(.vertical, 6)
         .accessibilityIdentifier("left_audio")
         Text(
-          "Think hard, plans and the nightly review: your PC sends what they need to Anthropic, which keeps it for 30 days. \u{201C}Forget that\u{201D} deletes the copies on your PC and phone, not that one."
+          "Think hard, plans, the overnight jobs (review, brief and tuning) and a second look at a coach photo that didn\u{2019}t add up: your PC sends what they need, that photo included, to Anthropic, which keeps it for 30 days. \u{201C}Forget that\u{201D} deletes the copies on your PC and phone, not that one."
         )
         .font(.footnote).foregroundStyle(Theme.Palette.text3).padding(.bottom, 6)
         .accessibilityIdentifier("left_kept")
