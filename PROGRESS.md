@@ -104,6 +104,10 @@ Decided on 2026-12-15 (these were the open questions):
 
 Older rounds: [docs/history](docs/history). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Ideas: [docs/IDEAS.md](docs/IDEAS.md). Developer Center checklist: [docs/DEVELOPER_CENTER.md](docs/DEVELOPER_CENTER.md). Where to pick up: [NEXT.md](NEXT.md).
 
+### Round C: pause and queue fixes (2026-12-20)
+
+From the AppModel review. 1. **A pause sent the words heard so far** (`setPaused` → `talkReleased` → `send`): now dropped, logged as `talk/paused_dropped` with the character count only. 2. **The offline queue sent without `busy`**, so a queued reply and a live one could run at once and mix: the drain and the Send button now take `busy` like a live command, in `QueueSender.swift` (moved out of AppModel). Tests: `PauseAndQueueTests`. Phone test: PHONE_TEST.md steps 8-10.
+
 ### Round C, Part 0: fixes from the Round B.3 phone test (2026-12-19)
 
 1. **Background memory (step 7).** Read from the logs first: the 67 MB was taken the moment the app went to the background, before the microphone had stopped; a minute later the same launch was at 30 MB (Dec 18's 36 MB was also a minute later; at the same early moment that day it read 78). The real regression is after use: 78-102 MB a minute into the background, against 53-61 on Dec 18, and the trim freed nothing. Now: the background line is taken after the microphone stops; every memory line splits the footprint by the kernel's tags (`graphics_mb`, `media_mb`, `neural_mb`) and says `limit_left_mb`; `sidekick report` shows each background line with `settled_mb`, the last footprint before the app came back; Recent keeps its newest 25 cards (it only ever grew); the photos on Glance and in a Brain item are decoded at screen size, not whole (a glasses photo is about 17 MB whole); the listener's audio engine is reset when it stops; URLSession's memory cache is emptied. Vision's hand and face models are framework-held and can't be released (they would show under `neural_mb`). The phone test says whether it is under 60 now; if not, the split names the holder. Tests: `RoundCMemoryTests`, `test_report.py`.
@@ -189,6 +193,7 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
 | C, Part 0 | 2,240 | 29 | 108 |
 | C, Parts 1 and 2 | 2,240 | 29 | 108 |
 | C, fixes and finish | 2,296 | 29 | 109 |
+| C, pause and queue fixes | 2,291 | 29 | 109 |
 
 `Task.sleep` is down by three: the hold's 50-ms poll, the talk button's 50-ms poll and the background's half-second poll now wait for the event. `try?` is down by three with them. Counted with `grep -c` over `ios/Sidekick`.
 

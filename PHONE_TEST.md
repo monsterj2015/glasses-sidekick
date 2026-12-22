@@ -1,4 +1,4 @@
-# Phone test: Round C finish (autocorrect and the phone's own lines)
+# Phone test: Round C finish (autocorrect, the phone's own lines, pause and queue fixes)
 
 1. Status > Phone test shows these steps. Tap Pass or Fail, and type a note if something's off.
 2. With listening on and the deep tier on, say "Sidekick, think card about whether to refinance". It's answered as a think-hard question, and the Recent card shows "Heard: think card → think hard".
@@ -7,6 +7,9 @@
 5. Say something, then "Sidekick, no, I said ..." with different words: the new words are answered and the first card is marked.
 6. The phone's own lines: stop `sidekick serve` on the PC, say "Sidekick, save that" and hear "Got it. I'll send it once your PC's back."; start it again. Does that line, and any other the phone says on its own ("I'm listening again.", "Hang on, I'm still on the last one…"), sound like a friend? A note on any that don't helps.
 7. Next morning (after 3 AM, PC on, self-tuning on): if you corrected the same mishearing twice, the dashboard's Tuning page proposes it under "When I hear …". Approving it is optional.
+8. Pause drops the words: hold the talk button, say "remember to buy milk", and while still holding, pause (your pause gesture, or the switch in Settings). Let go. You hear "Paused." and nothing is sent: no new card in Recent. Resume afterwards.
+9. The queue sends once: stop `sidekick serve`, say "Sidekick, remember the car is on level 3" ("Got it. I'll send it once your PC's back."), then start it again. Within a minute the note is sent by itself and its reply is said once.
+10. The queue and a question don't mix: do step 9 again, and as soon as the note's reply starts, say "Sidekick, what's the capital of Austria". You hear the note's reply and then either the answer or "Hang on, I'm still on the last one", never two replies mixed together.
 
 ## Later: the coach steps (skipped Dec 20, no cube on hand; not passed)
 
