@@ -1,7 +1,7 @@
 """The Visual Coach engine (Round C, Part 2). Off unless SIDEKICK_COACH=1.
 
 One loop for every puzzle: a photo is read by the smart model (Sonnet 5.6) into the puzzle's
-own schema; the puzzle's rules check the reading; if they fail, Fable 5.2 reads the same
+own schema; the puzzle's rules check the reading; if they fail, Opus 5.6 reads the same
 photo again with the problems listed; what changed since the last photo is worked out; an
 exact solver (no model) finds the answer; and the answer is given as a hint ladder: a nudge,
 then more, then the whole answer, each spoken briefly and drawn as a Glance diagram.
@@ -242,7 +242,8 @@ def read(
     said: str,
     capture_id: str,
 ) -> Read:
-    """Sonnet reads; if the rules check fails, Fable reads again with the problems listed."""
+    """Sonnet reads; if the rules check fails, Opus reads again with the problems listed. On
+    Dec 21 it read the hard photos as well as Fable did, for under half the price per token."""
     text = puzzle.reader_text(session, said)
     first = _ask(claude, puzzle, image, text, "smart", capture_id)
     problems = puzzle.problems(first.parsed, session)
@@ -255,11 +256,11 @@ def read(
     )
     try:
         second = _ask(
-            claude, puzzle, image, again, "deep", capture_id,
+            claude, puzzle, image, again, "plan", capture_id,
             reason="a second read after a failed rules check",
         )  # fmt: skip
     except ClaudeError:
-        # Fable's day is used up (or it failed): the first problems stand.
+        # Opus's day is used up (or it failed): the first problems stand.
         return Read(None, problems, True)
     still = puzzle.problems(second.parsed, session)
     return Read(None if still else second.parsed, still, True)

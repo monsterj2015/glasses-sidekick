@@ -36,6 +36,11 @@ struct WhatLeftCard: View {
         )
         .font(.footnote).foregroundStyle(Theme.Palette.text3).padding(.vertical, 6)
         .accessibilityIdentifier("left_audio")
+        Text(
+          "Think hard, plans and the nightly review: your PC sends what they need to Anthropic, which keeps it for 30 days. \u{201C}Forget that\u{201D} deletes the copies on your PC and phone, not that one."
+        )
+        .font(.footnote).foregroundStyle(Theme.Palette.text3).padding(.bottom, 6)
+        .accessibilityIdentifier("left_kept")
       }
     }
     .accessibilityIdentifier("what_left_card")

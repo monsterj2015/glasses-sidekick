@@ -177,7 +177,7 @@ def test_follow_ups_reach_the_coach_only_while_a_session_is_live(deps, fake, pho
     assert not follows_up(coach.conn, "where are my keys")
 
 
-def test_a_failed_rules_check_is_read_again_by_fable(deps, fake, photo):
+def test_a_failed_rules_check_is_read_again_by_opus(deps, fake, photo):
     coach = on(deps, fake)
     fake.answers = [reading(STATE, "F")]
     handle_command(coach, "help me solve this cube", [photo])
@@ -186,7 +186,7 @@ def test_a_failed_rules_check_is_read_again_by_fable(deps, fake, photo):
     fake.answers = [bad, reading(STATE, "R")]
     reply = handle_command(coach, "next face", [photo])
     assert fake.calls[-2].model == coach.settings.smart_model
-    assert fake.calls[-1].model == coach.settings.deep_model
+    assert fake.calls[-1].model == coach.settings.plan_model
     assert "broke these rules" in fake.calls[-1].text and "nine stickers" in fake.calls[-1].text
     assert "right, 2 of 6" in reply.speech
     reasons = [r[0] for r in coach.conn.execute("SELECT reason FROM usage ORDER BY id")]

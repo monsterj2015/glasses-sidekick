@@ -181,6 +181,15 @@ struct ReplyCard: View {
             } else if item.state == .working {
               Text("Working on it\u{2026}").font(.subheadline).foregroundStyle(Theme.Palette.text3)
             }
+            if !compact, item.state == .working, !model.arriving.title.isEmpty {
+              Label(model.arriving.title, systemImage: "sparkle")
+                .font(.subheadline)
+                .foregroundStyle(Theme.Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .contentTransition(.opacity)
+                .animation(Theme.Motion.unlessReduced(Theme.Motion.base), value: model.arriving.title)
+                .accessibilityIdentifier("thinking_title")
+            }
             if !compact, let body = ReplyText.body(speech: item.speech, display: item.display) {
               // Web addresses in the reply can be tapped. Nothing opens without a tap.
               Text(Linkified.text(body)).font(.subheadline).foregroundStyle(Theme.Palette.text2)

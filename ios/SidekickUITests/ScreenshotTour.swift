@@ -60,6 +60,7 @@ final class ScreenshotTour: XCTestCase {
     app.terminate()
     await launch(source: "testImage", command: "think hard about whether I should refinance")
     send()
+    if element("thinking_title").waitForExistence(timeout: 60) { keep("03 Home thinking hard, what about") }
     let deep = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "thinking it through"))
     if deep.firstMatch.waitForExistence(timeout: 90) { keep("03 Home reply, thought hard") }
     app.terminate()

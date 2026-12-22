@@ -48,7 +48,7 @@ struct BrainSettingsView: View {
         PCSetupRow(switches: ["SIDEKICK_DEEP=1"])
       } footer: {
         Text(
-          "\u{201C}Sidekick, think hard about \u{2026}\u{201D} sends that one question to Claude Fable, the deep model. It says \u{201C}Thinking hard, this takes a bit\u{201D} first, and the answer's cost is on its card. Only that phrase reaches it, and it stops for the day at its own limit (75 cents by default). With it on, the nightly review runs on the deep model too, at the batch price."
+          "\u{201C}Sidekick, think hard about \u{2026}\u{201D} sends that one question to Claude Fable, the deep model. It says \u{201C}Thinking hard, this takes a bit\u{201D} first, and the answer's cost is on its card. Only that phrase reaches it, and it stops for the day at its own limit (75 cents by default)."
         )
       }
       .listRowBackground(Theme.Palette.surface)

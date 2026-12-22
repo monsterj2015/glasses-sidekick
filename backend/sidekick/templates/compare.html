@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Think hard, side by side · Sidekick{% endblock %}
+{% block main %}
+<h1>Think hard, side by side</h1>
+<p class="dim" data-testid="compare-status">{% if rows and picked == rows | length %}All picked: {% for model, n in score.items() %}{{ label(model) }} {{ n }}{% if not loop.last %}, {% endif %}{% endfor %}. Think hard stays on {{ label(deep_model) }} until you say to change it.
+{% else %}Two models answered each question. Pick the better answer; their names, time and cost show once you have. {{ picked }} of {{ rows | length }} picked.{% endif %}</p>
+{% for row in rows %}
+{% set at = loop.index0 %}
+<h2>{{ row.name }}</h2>
+<p class="dim">Think hard about {{ row.question }}</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;">
+  {% for a in row.answers %}
+  {% set mine = row.picked == loop.index0 %}
+  <section data-testid="compare-answer" style="border: 1px solid var(--line); border-radius: 10px; padding: 12px;{% if mine %} border-color: var(--accent);{% endif %}">
+    <strong>{% if row.picked is none %}Answer {{ "AB"[loop.index0] }}{% else %}{{ label(a.model) }}{% endif %}</strong>
+    {% if row.picked is not none %}<span class="dim">{{ a.seconds }} s · {{ a.cost | usd }}</span>{% endif %}
+    <p>{{ a.speech }}</p>
+    <div style="white-space: pre-wrap; overflow-wrap: anywhere;">{{ a.full }}</div>
+    {% if mine %}<p><span class="tag">Picked</span></p>
+    {% elif row.picked is none %}<form style="margin-top: 12px;" method="post" action="/compare/{{ at }}/{{ loop.index0 }}"><button>This one is better</button></form>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% else %}
+<p class="dim">Nothing to compare yet. <code>sidekick eval compare</code> asks the questions.</p>
+{% endfor %}
+{% endblock %}

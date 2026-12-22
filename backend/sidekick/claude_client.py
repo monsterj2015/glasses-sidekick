@@ -30,6 +30,10 @@ log = logging.getLogger("sidekick")
 # why the request was declined, and some reasons have none.
 # https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# Short lines saying what the model is working on, streamed while it thinks.
+# https://platform.claude.com/docs/en/build-with-claude/thinking/titles
+TITLES_BETA = "thinking-display-titles-2026-12-01"
+MOST_TITLE_CHARS = 80
 FALLBACK_MODELS = (
     "claude-sonnet-5-6",
     "claude-sonnet-5-5",
@@ -114,10 +118,13 @@ class Backend(Protocol):
         on_text: Callable[[str], None] | None = None,
         max_searches: int | None = None,
         long: bool = False,
+        on_title: Callable[[str], None] | None = None,
     ) -> ClaudeReply:
         """One request. If `on_text` is given, it is called with the answer's text as it is
         written, so the caller can start speaking before the answer is complete. `long`: the
-        deep tier, which thinks for a while before the first word (one try, a long timeout)."""
+        deep tier, which thinks for a while before the first word (one try, a long timeout).
+        `on_title`, with `on_text`: called with each line saying what it is thinking about.
+        Titles are for the screen only: never spoken, saved or logged."""
         ...
 
     def submit_batch(
@@ -302,6 +309,7 @@ class AnthropicBackend:
         on_text: Callable[[str], None] | None = None,
         max_searches: int | None = None,
         long: bool = False,
+        on_title: Callable[[str], None] | None = None,
     ) -> ClaudeReply:
         anthropic = self._anthropic
         # Images go before the text: the vision docs say Claude reads them best that way.
@@ -347,6 +355,10 @@ class AnthropicBackend:
             kwargs["fallbacks"] = "default"
         else:
             messages = client.messages
+        if on_title is not None:
+            messages = client.beta.messages
+            kwargs["betas"] = [*kwargs.get("betas", []), TITLES_BETA]
+            kwargs["thinking"] = {"type": "adaptive", "display": "titles"}
 
         earlier: list[Usage] = []
         pages: list[str] = []
@@ -355,8 +367,13 @@ class AnthropicBackend:
                 # Streaming: the same structured answer, but its text arrives piece by piece.
                 # https://platform.claude.com/docs/en/build-with-claude/streaming
                 with messages.stream(**kwargs) as stream:
-                    for piece in stream.text_stream:
-                        on_text(piece)
+                    for event in stream:
+                        if event.type == "text":
+                            on_text(event.text)
+                        elif event.type == "thinking" and on_title is not None:
+                            title = event.thinking.strip()
+                            if title:  # empty ones only say it is still thinking
+                                on_title(title[:MOST_TITLE_CHARS])
                     response = stream.get_final_message()
             else:
                 response = messages.create(**kwargs)
@@ -379,6 +396,23 @@ class AnthropicBackend:
         except anthropic.RateLimitError as e:
             raise ClaudeError("I'm being slowed down. Try again in a minute.") from e
         except anthropic.BadRequestError as e:
+            if on_title is not None:
+                # Turned down before it ran, so nothing was billed. The titles are a beta: ask
+                # again without them, exactly as before they existed.
+                log.warning("asked again without thinking titles: %s", e.message)
+                return self.complete(
+                    model=model,
+                    system=system,
+                    text=text,
+                    images=images,
+                    schema=schema,
+                    max_tokens=max_tokens,
+                    effort=effort,
+                    web_search=web_search,
+                    on_text=on_text,
+                    max_searches=max_searches,
+                    long=long,
+                )
             raise ClaudeError("That request got turned down.", e.message) from e
         except anthropic.APIStatusError as e:
             raise ClaudeError("The model's servers hiccupped. Try again?", e.message) from e
@@ -467,6 +501,7 @@ class Claude:
         on_text: Callable[[str], None] | None = None,
         max_searches: int | None = None,
         reason: str | None = None,
+        on_title: Callable[[str], None] | None = None,
     ) -> ClaudeReply:
         """One request. Raises ClaudeError if there is no usable answer. `reason` overrides
         the policy's words for why this model (an escalation says what check failed)."""
@@ -485,6 +520,8 @@ class Claude:
                 on_text(piece)
 
             extra["on_text"] = heard
+            if on_title is not None:
+                extra["on_title"] = on_title
         if max_searches is not None:
             extra["max_searches"] = max_searches
         if tier == "deep":

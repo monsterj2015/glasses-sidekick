@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -47,6 +48,9 @@ class FakeBackend:
     batches_done: bool = True
     # The pages a faked web search "returned". Price links must be on one of these sites.
     sources: tuple[str, ...] = ("https://example.com/search",)
+    # Thinking titles sent before a streamed answer, and how long the last one stays up.
+    titles: tuple[str, ...] = ()
+    title_seconds: float = 0.0
 
     def complete(
         self,
@@ -62,11 +66,16 @@ class FakeBackend:
         on_text=None,
         max_searches=None,
         long=False,
+        on_title=None,
     ) -> ClaudeReply:
         call = FakeCall(
             model, system, text, images, schema, max_tokens, effort, web_search, max_searches, long
         )
         self.calls.append(call)
+        if on_title is not None and self.titles:
+            for title in self.titles:
+                on_title(title)
+            time.sleep(self.title_seconds)
         reply = self._answer(call)
         if on_text is not None and reply.parsed is not None:
             # As the real API does when streaming: the JSON arrives a few characters at a time.

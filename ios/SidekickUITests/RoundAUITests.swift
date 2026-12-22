@@ -326,6 +326,7 @@ final class RoundAUITests: XCTestCase {
     let answer = app.descendants(matching: .any)
       .matching(NSPredicate(format: "label CONTAINS %@", "thinking it through")).firstMatch
     XCTAssertTrue(answer.waitForExistence(timeout: 60), "The deep answer should arrive. On screen: \(onScreen())")
+    XCTAssertFalse(element("thinking_title").exists, "The title goes once the answer is in.")
     XCTAssertTrue(element("reply_route").label.contains("Thought hard"), element("reply_route").label)
   }
 

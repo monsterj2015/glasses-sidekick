@@ -5,8 +5,9 @@ model, with a plain reason that goes in the usage log and on the reply card:
 
 - fast (Haiku 5.5): instant answers and routing.
 - smart (Sonnet 5.6): reading photos (receipts, labels, plants, signs).
-- plan (Opus 5.6): the nightly and weekly batches and multi-step plans.
-- deep (Fable 5.2): "think hard", a visual solve's hard step, lecture guides.
+- plan (Opus 5.6): the nightly and weekly batches, multi-step plans, and the second read of a
+  coach photo whose first read broke the puzzle's rules.
+- deep (Fable 5.2): "think hard", lecture guides.
 
 A call moves up one tier only when a check on its answer fails (a rule, the schema, or the
 model's own low confidence), once, and never when the budget is tight. Each model also has a

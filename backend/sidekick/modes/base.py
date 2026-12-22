@@ -43,6 +43,8 @@ class CommandContext:
     # Streaming: call with each sentence of the spoken answer as soon as it is known, so its
     # audio can be made while the rest is still being written. None when nobody is listening.
     on_speech: Callable[[str], None] | None = None
+    # What a "think hard" is working on, for the screen while it runs. Never spoken or kept.
+    on_title: Callable[[str], None] | None = None
     spans: Spans | None = None
     # data/tuning.json (the coach's idle time, the spoken-reply length); defaults if None.
     tuning: Tuning | None = None

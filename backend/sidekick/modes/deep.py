@@ -118,6 +118,7 @@ class DeepMode(Mode):
             effort="high",
             capture_id=ctx.capture_id,
             on_text=on_text if ctx.on_speech is not None else None,
+            on_title=ctx.on_title,
         )
         answer = reply.parsed
         assert isinstance(answer, AskAnswer)

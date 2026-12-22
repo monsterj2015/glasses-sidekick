@@ -177,6 +177,8 @@ final class AppModel: ObservableObject {
   @Published private(set) var queued = 0
   /// What waits while the PC can't be reached, for the PC-offline card.
   @Published private(set) var held = HeldCommands()
+  /// The reply that is arriving, and what a "think hard" is working on.
+  @Published private(set) var arriving = ArrivingReply()
   @Published private(set) var busy = false {
     didSet { if !busy { notBusy.resolve(true) } }
   }
@@ -247,8 +249,6 @@ final class AppModel: ObservableObject {
   /// The backend's rules for which commands need a photo. Nil until they have been fetched.
   private var photoRules = PhotoRules.load()
   private var rulesFetched = false
-  /// The sentences of the reply that is arriving, kept so "repeat" can say them again.
-  private var arriving: [Speaker.Piece] = []
 
   /// Text to put in the command field at launch. Only UI tests set it.
   var prefill: String { options.command ?? "" }
@@ -716,8 +716,8 @@ final class AppModel: ObservableObject {
       // A new reply cuts off whatever was still being said.
       speaker.stop()
     }
-    arriving.append(Speaker.Piece(wav: wav, text: sentence.text, lang: sentence.lang))
-    let soFar = arriving.map(\.text).joined(separator: " ")
+    arriving.hear(sentence)
+    let soFar = arriving.text
     update(id) { $0.speech = soFar }
     // Silent mode buzzes instead, and after a cancel the reply is shown but not spoken.
     guard speak, !silent, !cancelRequested else { return }
@@ -733,13 +733,13 @@ final class AppModel: ObservableObject {
     guard outbox.begin(command.id) else { return }
     defer { outbox.end(command.id) }
     defer { thingsAfterReply() }
+    defer { arriving = ArrivingReply() }
     let command = withOfflineKind(command, hasPhoto: jpeg != nil)
     guard let client else {
       hold(command, jpeg: jpeg, why: "The backend isn't set up yet.", byHand: byHand)
       return
     }
     do {
-      arriving = []
       timer?.mark("upload")
       let id = command.id
       let voice = speaker.voice.isEmpty ? nil : speaker.voice
@@ -772,9 +772,9 @@ final class AppModel: ObservableObject {
         timer?.serverMs = reply.data.server_ms
         timer?.serverSplit = reply.data.server_split
       } else {
-        reply = try await client.streamCommand(command, jpeg: jpeg, voice: voice) { sentence in
-          self.hear(sentence, id: id, speak: speak, timer: timer)
-        }
+        reply = try await client.streamCommand(
+          command, jpeg: jpeg, voice: voice, onTitle: { self.arriving.working(on: $0) },
+          onSentence: { self.hear($0, id: id, speak: speak, timer: timer) })
       }
       if away { pocketDone += 1 }
       timer?.mark("first_byte")
@@ -817,9 +817,9 @@ final class AppModel: ObservableObject {
       }
       // The sentences were said as they arrived. They are kept so "repeat" can say them again.
       let pieces =
-        arriving.isEmpty ? [Speaker.Piece(wav: nil, text: reply.speech, lang: reply.data.speech_lang)] : arriving
+        arriving.isEmpty ? [Speaker.Piece(wav: nil, text: reply.speech, lang: reply.data.speech_lang)] : arriving.pieces
       let unsaid = arriving.isEmpty
-      arriving = []
+      arriving = ArrivingReply()
       speaker.remember(pieces)
       var seconds: TimeInterval = 0
       if reply.data.ignored == true {

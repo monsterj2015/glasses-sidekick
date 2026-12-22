@@ -203,7 +203,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
 
         Each `sentence` line carries one sentence of the spoken reply with its audio, sent as
         soon as it exists, so the phone can start talking while the rest is being written.
-        The last line is `done` with the whole reply, or `error`.
+        A `title` line says what a "think hard" is working on: shown until the next line,
+        never spoken. The last line is `done` with the whole reply, or `error`.
         """
         spans = Spans()
         blobs = read_uploads(transcript, images, buffer)
@@ -230,6 +231,7 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     barcode=barcode,
                     buffer=buffer,
                     on_speech=lambda sentence: events.put(("sentence", sentence)),
+                    on_title=lambda title: events.put(("title", title)),
                     spans=spans,
                     heard=heard,
                 )
@@ -273,6 +275,8 @@ def create_app(deps: Deps, speaker: Voice | None = None) -> FastAPI:
                     continue
                 if kind == "sentence":
                     yield sentence_line(value)
+                elif kind == "title":
+                    yield json.dumps({"event": "title", "text": value}) + "\n"
                 elif kind == "done":
                     # Whatever was not spoken yet: the whole reply for most modes, or an
                     # addition such as a budget warning.

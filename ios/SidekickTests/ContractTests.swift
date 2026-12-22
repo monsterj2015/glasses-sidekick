@@ -235,6 +235,8 @@ final class ContractTests: XCTestCase {
         let fields = try Self.tree(JSONEncoder().encode(sentence)) as? [String: Any]
         app = try XCTUnwrap(fields, "\(place): a sentence is not a JSON object", file: file, line: line)
         app["event"] = "sentence"
+      case .title(let title):
+        app = ["event": "title", "text": title]
       case .done(let reply):
         let whole = try Self.tree(JSONEncoder().encode(reply))
         app = ["event": "done", "reply": whole]
@@ -358,9 +360,10 @@ final class ContractTests: XCTestCase {
   /// and the route names the deep step so the card can show what it cost.
   func testAStreamedDeepAnswerOpensWithAWarningThatItTakesABit() throws {
     let events = try checkedStream("command_stream_deep.ndjson")
-    guard events.count == 4, case .sentence(let opening) = events[0], case .done(let reply) = events[3]
-    else { return XCTFail("Expected an opening, two sentences and the whole reply, got \(events)") }
+    guard events.count == 5, case .sentence(let opening) = events[0], case .done(let reply) = events[4]
+    else { return XCTFail("Expected an opening, a title, two sentences and the whole reply, got \(events)") }
     XCTAssertEqual(opening.text, "Thinking hard, this takes a bit.")
+    XCTAssertEqual(events[1], .title("Comparing the monthly payments"), "shown while it thinks")
     XCTAssertNotNil(opening.audio?.wav, "said at once, before the model is asked")
     XCTAssertEqual(reply.data.mode, "deep")
     XCTAssertEqual(reply.data.route?.step, "deep")

@@ -48,13 +48,17 @@ def message(stop="end_turn", text='{"word": "yes"}', model="claude-sonnet-5-6", 
 
 class Stream:
     def __init__(self, final, pieces):
-        self.final, self.text_stream = final, pieces
+        self.final, self.events = final, pieces
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
         return False
+
+    def __iter__(self):
+        for kind, piece in self.events:
+            yield SimpleNamespace(type=kind, text=piece, thinking=piece)
 
     def get_final_message(self):
         return self.final
@@ -124,7 +128,9 @@ def test_a_second_miss_says_garbled_and_both_are_logged(real, deps):
 
 def test_no_second_try_once_text_has_streamed(real, deps):
     """The words already passed on may have been spoken; a second answer would be said on top."""
-    claude, _, beta = real(message("schema_enforcement_failed"), message(), pieces=['{"word'])
+    claude, _, beta = real(
+        message("schema_enforcement_failed"), message(), pieces=[("text", '{"word')]
+    )
     heard = []
     with pytest.raises(ClaudeError, match="schema"):
         ask(claude, on_text=heard.append)
@@ -176,6 +182,57 @@ def test_a_paused_search_sends_the_earlier_turns_back_unchanged(real):
     assert second["messages"][-1]["content"] is paused.content
     for key in ("system", "tools", "model"):
         assert second[key] == first[key]
+
+
+# --- thinking titles --------------------------------------------------------------------------
+
+
+def think(claude, titles, heard):
+    return claude.ask(
+        purpose="deep", tier="deep", system="s", text="t", schema=Answer,
+        on_text=heard.append, on_title=titles.append,
+    )  # fmt: skip
+
+
+def test_titles_go_to_the_screen_and_not_into_the_answer(real, deps, caplog):
+    pieces = [
+        ("thinking", "Comparing the monthly payments.\n"),
+        ("thinking", ""),
+        ("thinking", "x" * 200 + "\n"),
+        ("text", '{"word": "yes"}'),
+    ]
+    claude, _, beta = real(message(model="claude-fable-5-2"), pieces=pieces)
+    titles, heard = [], []
+    with caplog.at_level("DEBUG"):
+        reply = think(claude, titles, heard)
+    assert titles == ["Comparing the monthly payments.", "x" * claude_client.MOST_TITLE_CHARS]
+    assert heard == ['{"word": "yes"}'] and reply.parsed == Answer(word="yes")
+    assert "monthly" not in caplog.text
+    sent = beta.sent[0]
+    assert sent["betas"] == [FALLBACK_BETA, claude_client.TITLES_BETA]
+    assert sent["thinking"] == {"type": "adaptive", "display": "titles"}
+
+
+def test_think_hard_works_as_before_when_the_titles_are_turned_down(real, deps, monkeypatch):
+    import anthropic
+    import httpx
+
+    claude, _, beta = real(message(model="claude-fable-5-2"), pieces=[("text", "{")])
+    real_stream = beta.stream
+
+    def stream(**kwargs):
+        if claude_client.TITLES_BETA in kwargs["betas"]:
+            request = httpx.Request("POST", "https://example.com")
+            raise anthropic.BadRequestError(
+                "unknown beta", response=httpx.Response(400, request=request), body=None
+            )
+        return real_stream(**kwargs)
+
+    monkeypatch.setattr(beta, "stream", stream)
+    titles, heard = [], []
+    assert think(claude, titles, heard).parsed == Answer(word="yes")
+    assert titles == [] and heard == ["{"] and logged(deps) == 1
+    assert "thinking" not in beta.sent[0]
 
 
 # --- schemas --------------------------------------------------------------------------------

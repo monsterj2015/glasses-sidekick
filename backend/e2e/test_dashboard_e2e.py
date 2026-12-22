@@ -32,6 +32,7 @@ if os.environ.get("SIDEKICK_E2E") != "1":
 sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
 
+from sidekick import think_compare  # noqa: E402
 from sidekick.app import create_app  # noqa: E402
 from sidekick.chief import ChiefBrief  # noqa: E402
 from sidekick.config import Settings  # noqa: E402
@@ -109,6 +110,30 @@ def server(tmp_path_factory):
     conn = seed_tour(folder)
     seed_extras(conn)
     conn.close()
+    said = (
+        ("claude-fable-5-2", "Refinance only if you pay it off early.", 14.2, 0.055),
+        ("claude-opus-5-6", "Yes, by a little: about 300 dollars in all.", 9.8, 0.027),
+    )
+    think_compare._save(
+        folder,
+        [
+            {
+                "name": "Loan math",
+                "question": "whether to refinance my car.",
+                "answers": [
+                    {
+                        "model": m,
+                        "speech": s,
+                        "full": "The sums.\n\n1. Now\n2. After",
+                        "seconds": t,
+                        "cost": c,
+                    }
+                    for m, s, t, c in said
+                ],
+                "picked": None,
+            }
+        ],
+    )
     settings = replace(
         Settings(bearer_token=TOKEN, data_dir=folder), chief=True, self_tuning=True, coach=True
     )
@@ -167,6 +192,19 @@ def test_the_chief_page_shows_both_briefs_and_takes_a_pick(page, server):
     sync_api.expect(page.get_by_text("Picked", exact=True)).to_have_count(1)
     sync_api.expect(page.get_by_role("button", name="This one was better")).to_have_count(1)
     shot(page, "chief-picked")
+
+
+def test_think_hard_side_by_side_names_the_models_after_a_pick(page, server):
+    page.goto(server["url"] + "/chief")
+    page.get_by_role("link", name="Think hard, side by side").click()
+    answers = page.get_by_test_id("compare-answer")
+    sync_api.expect(answers).to_have_count(2)
+    sync_api.expect(page.get_by_text("Fable 5.2")).to_have_count(0)
+    shot(page, "compare-before-pick")
+    answers.nth(1).get_by_role("button", name="This one is better").click()
+    sync_api.expect(answers.get_by_text("Opus 5.6", exact=True)).to_be_visible()
+    sync_api.expect(page.get_by_text("Picked", exact=True)).to_have_count(1)
+    shot(page, "compare-picked")
 
 
 def test_a_tuning_proposal_is_approved_then_undone(page, server):

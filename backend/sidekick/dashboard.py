@@ -20,7 +20,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from . import brain_job, budget, chief, clock, controls, forget, routes, selftune
+from . import brain_job, budget, chief, clock, controls, forget, routes, selftune, think_compare
 from .coach import engine as coach_engine
 from .db import now_iso
 from .modes.inventory import shopping_list
@@ -504,6 +504,27 @@ def create_dashboard(deps: Deps) -> APIRouter:
             raise HTTPException(404, "No such brief.")
         return RedirectResponse("/chief", status_code=303)
 
+    @router.get("/compare", response_class=HTMLResponse, dependencies=auth)
+    def compare_page(request: Request):
+        rows = think_compare.load(deps.settings.data_dir)
+        return page(
+            request,
+            "compare.html",
+            rows=rows,
+            picked=sum(r["picked"] is not None for r in rows),
+            score=think_compare.score(rows),
+            label=model_label,
+            deep_model=deps.settings.deep_model,
+        )
+
+    @router.post("/compare/{row}/{answer}", dependencies=auth)
+    def compare_pick(row: int, answer: int):
+        with deps.lock:
+            found = think_compare.pick(deps.settings.data_dir, row, answer)
+        if not found:
+            raise HTTPException(404, "No such answer.")
+        return RedirectResponse("/compare", status_code=303)
+
     @router.get("/tuning", response_class=HTMLResponse, dependencies=auth)
     def tuning_page(request: Request):
         with deps.lock:
@@ -564,7 +585,7 @@ def create_dashboard(deps: Deps) -> APIRouter:
             on=deps.settings.coach,
             label=model_label,
             smart_model=deps.settings.smart_model,
-            deep_model=deps.settings.deep_model,
+            plan_model=deps.settings.plan_model,
         )
 
     @router.get("/coach/diagram/{name}", dependencies=auth)

@@ -325,9 +325,11 @@ def test_a_streamed_translation_names_its_language(deps, fake):
 
 def test_a_streamed_deep_answer_opens_with_a_warning_that_it_takes_a_bit(deps, fake):
     """ "Think hard" (Brain 2.0, the deep tier): the first line is said before the deep model is
-    asked; the answer's sentences follow, and the route names the deep step."""
+    asked; then what it is working on; the answer's sentences follow, and the route names the
+    deep step."""
     settings = replace(deps.settings, deep=True)
     on = Deps(settings=settings, conn=deps.conn, claude=Claude(fake, settings, deps.conn))
+    fake.titles = ("Comparing the monthly payments",)
     fake.answers = [
         AskAnswer(
             speech="Below. The payment is about 365 dollars.",
@@ -339,7 +341,11 @@ def test_a_streamed_deep_answer_opens_with_a_warning_that_it_takes_a_bit(deps, f
         "think hard about whether the payment is above 370 dollars",
         "contract-stream-0004",
     )
-    assert [e["event"] for e in events] == ["sentence", "sentence", "sentence", "done"]
+    kinds = [e["event"] for e in events]
+    assert kinds == ["sentence", "title", "sentence", "sentence", "done"]
+    # Shown, never spoken or kept: the title has no audio and isn't in the reply.
+    assert events[1] == {"event": "title", "text": "Comparing the monthly payments"}
+    assert "Comparing" not in str(events[-1])
     assert events[0]["text"] == "Thinking hard, this takes a bit."
     assert events[-1]["reply"]["data"]["route"]["step"] == "deep"
     check("command_stream_deep.ndjson", events)

@@ -95,6 +95,8 @@ enum StreamEvent: Equatable {
   }
 
   case sentence(Sentence)
+  /// What a "think hard" is working on: shown until the answer starts, never spoken or kept.
+  case title(String)
   case done(CommandReply)
   case failed(String)
 
@@ -120,6 +122,9 @@ enum StreamEvent: Equatable {
       return .sentence(
         Sentence(index: parsed.index ?? 0, text: text, audio: parsed.audio, lang: parsed.lang, server_ms: parsed.server_ms,
           server_split: parsed.server_split))
+    case "title":
+      guard let text = parsed.text, !text.isEmpty else { return nil }
+      return .title(text)
     case "done":
       guard let reply = parsed.reply else { return nil }
       return .done(reply)

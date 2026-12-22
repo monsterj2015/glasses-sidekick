@@ -3,7 +3,7 @@
 {% block main %}
 <h1>Visual Coach</h1>
 {% if not on %}<div class="warn-box">Off. Add <code>SIDEKICK_COACH=1</code> to the PC's <code>.env</code> and restart <code>sidekick serve</code>. The cube solver needs <code>pip install -e "backend[coach]"</code>, which needs a C compiler.</div>{% endif %}
-<p class="dim">Rubik's cube, bills, recipes, parking signs and Sudoku: read by {{ label(smart_model) }} ({{ label(deep_model) }} when the first reading breaks the puzzle's rules), solved exactly on the PC, coached a step at a time. Each step's diagram is what Glance shows. Live help is off for rated games, exams and betting.</p>
+<p class="dim">Rubik's cube, bills, recipes, parking signs and Sudoku: read by {{ label(smart_model) }} ({{ label(plan_model) }} when the first reading breaks the puzzle's rules), solved exactly on the PC, coached a step at a time. Each step's diagram is what Glance shows. Live help is off for rated games, exams and betting.</p>
 {% if sessions %}<p class="dim">Recent: {% for s in sessions %}{{ s.kind }} ({{ s.updated_at | when }}){% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
 <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px;">
   {% for d in diagrams %}

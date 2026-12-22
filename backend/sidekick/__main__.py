@@ -80,7 +80,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print("FAKE MODE: replies are canned, Claude is never called. For tests only.")
         from .voice import FakeVoice
 
-        deps = build_deps(settings, FakeBackend(responder=demo_responder))
+        # A "think hard" shows its title for a moment, so the screenshot tour can take it.
+        fake = FakeBackend(
+            responder=demo_responder,
+            titles=("Comparing the monthly payments",),
+            title_seconds=8.0,
+        )
+        deps = build_deps(settings, fake)
         speaker = FakeVoice()
     else:
         deps = _real_deps(settings, check_models=True)
@@ -389,6 +395,31 @@ def _eval_latency(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_models() -> int:
+    from .claude_client import AnthropicBackend
+    from .evals_models import run_models_eval, table
+
+    reads = run_models_eval(load_settings(), AnthropicBackend())
+    for r in reads:
+        if not r.ok:
+            print(f"MISS  {r.reader}, {r.sample}: {r.detail}")
+    print(f"\n{table(reads)}\n\nCost: ${sum(r.cost for r in reads):.4f}. Nothing was saved.")
+    return 0
+
+
+def _eval_compare(limit: float) -> int:
+    from . import think_compare
+    from .claude_client import AnthropicBackend
+
+    rows, spent = think_compare.run(load_settings(), AnthropicBackend(), limit)
+    for r in rows:
+        # No model names, times or costs here: they would give the page's answers away.
+        shown = all(a["titles"] for a in r["answers"])
+        print(f"{r['name']}: both answered{'' if shown else ', without titles'}")
+    print(f"\n{len(rows)}/{len(think_compare.QUESTIONS)}. Cost: ${spent:.4f}. Pick on /compare.")
+    return 0 if len(rows) == len(think_compare.QUESTIONS) else 1
+
+
 def cmd_eval(args: argparse.Namespace) -> int:
     from . import claude_client, report
 
@@ -412,6 +443,10 @@ def _run_eval(args: argparse.Namespace) -> int:
 
     if args.what == "photos":
         return _eval_photos(args)
+    if args.what == "compare":
+        return _eval_compare(args.limit)
+    if args.what == "models":
+        return _eval_models()
     if args.what == "latency":
         return _eval_latency(args)
     settings = load_settings()
@@ -521,9 +556,14 @@ def main(argv: list[str] | None = None) -> int:
             "photos",
             "latency",
             "coach",
+            "models",
+            "compare",
         ],
     )
     p.add_argument("--dir", help="folder with receipt images or photos; for latency, one photo")
+    p.add_argument(
+        "--limit", type=float, default=0.6, help="compare: stop before this many dollars"
+    )
     p.add_argument("--runs", type=int, default=5, help="latency: how many times to ask")
     p.add_argument(
         "--question", help='latency: a question asked with no photo, e.g. "why is the sky blue"'

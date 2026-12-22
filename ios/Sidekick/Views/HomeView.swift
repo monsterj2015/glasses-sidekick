@@ -238,7 +238,7 @@ struct HomeView: View {
       // The words as they are said: from the listener, or from the talk button's recogniser.
       let words = model.liveWords.isEmpty ? talk.partial : model.liveWords
       return words.isEmpty ? "Go ahead." : "\u{201C}\(words)\u{201D}"
-    case .thinking: return "Usually takes a few seconds."
+    case .thinking: return model.arriving.title.isEmpty ? "Usually takes a few seconds." : model.arriving.title
     case .speaking: return "Tap the lens to stop."
     case .paused: return "The microphone is off until you resume."
     case .offline: return "Your PC can\u{2019}t be reached. The card below says what waits."
@@ -267,6 +267,7 @@ struct HomeView: View {
     .multilineTextAlignment(.center)
     .frame(maxWidth: .infinity, minHeight: 58, alignment: .top)
     .animation(Theme.Motion.unlessReduced(Theme.Motion.base), value: state)
+    .animation(Theme.Motion.unlessReduced(Theme.Motion.base), value: model.arriving.title)
   }
 
   // MARK: Cards

@@ -126,12 +126,13 @@ def handle_command(
     on_speech: Callable[[str], None] | None = None,
     spans: Spans | None = None,
     heard: bool = False,
+    on_title: Callable[[str], None] | None = None,
 ) -> Reply:
     """Run one command and return {speech, display, data}.
 
     `on_speech`, if given, is called with each sentence of the spoken reply as soon as it is
     known, which for a quick question is before the reply is complete. `spans` collects how
-    long each stage took.
+    long each stage took. `on_title` is called with what a "think hard" is working on.
 
     `command_id` is chosen by the phone. If a command with that ID already ran, its
     stored reply comes back and nothing runs twice, so the offline queue can retry safely.
@@ -181,6 +182,7 @@ def handle_command(
                 on_speech,
                 spans or Spans(),
                 heard,
+                on_title,
             )
     finally:
         if mine is not None:
@@ -245,6 +247,7 @@ def _handle(
     on_speech=None,
     spans=None,
     heard=False,
+    on_title=None,
 ) -> Reply:
     spans = spans or Spans()
     conn, settings = deps.conn, deps.settings
@@ -433,6 +436,7 @@ def _handle(
             buffer=buffer,
             # Sentences past the spoken limit are held back as they stream (Round C fixes).
             on_speech=held,
+            on_title=on_title,
             spans=spans,
             tuning=deps.tuning,
         )

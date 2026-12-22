@@ -305,9 +305,11 @@ struct BackendClient {
 
   /// POST /v1/command/stream: the same command, but each sentence of the spoken reply is
   /// handed to `onSentence` as soon as the backend has it, before the reply is complete.
+  /// `onTitle` gets what a "think hard" is working on meanwhile.
   /// The same id rule applies, so a retry after a broken connection runs nothing twice.
   func streamCommand(
     _ command: PendingCommand, jpeg: Data?, voice: String? = nil,
+    onTitle: @MainActor @Sendable (String) -> Void,
     onSentence: @MainActor @Sendable (StreamEvent.Sentence) -> Void
   ) async throws -> CommandReply {
     let req = commandRequest("v1/command/stream", command, jpeg: jpeg, voice: voice)
@@ -341,6 +343,7 @@ struct BackendClient {
         guard let event = StreamEvent.parse(line) else { continue }
         switch event {
         case .sentence(let sentence): await onSentence(sentence)
+        case .title(let title): await onTitle(title)
         case .done(let reply): return reply
         case .failed(let detail): throw BackendError.rejected(422, detail)
         }

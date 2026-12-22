@@ -33,6 +33,8 @@ $env:SIDEKICK_E2E = "1"; .venv\Scripts\python -m pytest backend\e2e
 .venv\Scripts\python -m sidekick eval promises    # the commitment catcher on three notes, real fast model; under a cent
 .venv\Scripts\python -m sidekick eval review      # the quiz writer on three notes, real fast model; under a cent
 .venv\Scripts\python -m sidekick eval coach       # the Visual Coach's readers on five synthetic photos, real smart model; about 3 cents
+.venv\Scripts\python -m sidekick eval models      # ten made-up photos through every model that could read them: accuracy, seconds, cost; about 40 cents
+.venv\Scripts\python -m sidekick eval compare     # six think-hard questions, plan model against deep model, picked unlabelled on /compare; about 50 cents
 .venv\Scripts\python -m sidekick brain digest     # what the nightly review would send; free
 .venv\Scripts\python -m sidekick retention --dry-run
 .venv\Scripts\python -m sidekick voice setup      # one time: download the Kokoro speech model (340 MB)
