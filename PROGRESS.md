@@ -104,6 +104,17 @@ Decided on 2026-12-15 (these were the open questions):
 
 Older rounds: [docs/history](docs/history). Decisions: [docs/DECISIONS.md](docs/DECISIONS.md). Ideas: [docs/IDEAS.md](docs/IDEAS.md). Developer Center checklist: [docs/DEVELOPER_CENTER.md](docs/DEVELOPER_CENTER.md). Where to pick up: [NEXT.md](NEXT.md).
 
+### Round C+: Opus 5.6 and Sonnet 5.6 (2026-12-21)
+
+- **Models.** Sonnet 5.6 reads and answers; Opus 5.6 does the nightly review, plans, tuning and a coach photo's second read; think hard stays on Fable 5.2. The stop reason is read before any answer, live or batch; a garbled answer gets one retry. The chief's comparison week starts again as Opus 5.6 against Fable 5.2. To go back: `SIDEKICK_SMART_MODEL`, `SIDEKICK_PLAN_MODEL` in `.env`.
+- **Checked with the real models.** Receipts 10/10, coach 5/5, promises 3/3, the same as on 5.5. One real nightly batch came back on Opus 5.6 at the batch price (4¢, 1 finding), run on a copy of the database that is deleted. Reply speed (medians of five runs): first audio 1,105 ms before, 1,121 after; all done 2,158 before, 2,253 after.
+- **`eval models`** (cents a photo as if nothing was cached): Sonnet 5.5 0.54, Sonnet 5.6 0.56, Opus 5.6 low 1.10. All read everything right.
+- **Think hard, side by side** on the dashboard's /compare: two of six pairs answered, names hidden until a pick.
+- **Think hard shows what it's working on**, on the card and under the lens. The first title came about 2 s in on real questions that took 16 to 29 s. New line in the reply stream, with its fixture.
+- **"What left my phone"** says Anthropic keeps some requests for 30 days; the think-hard setting no longer says the nightly review uses the deep model.
+- Backend tests: 974 passed, 1 skipped; dashboard browser tests 5 passed. The iOS side has not been compiled yet (its build waits on Part 0's run).
+- **Cost:** real models $0.90 of the $1.00 limit. Runner minutes since Dec 19: 1,421 before this round's pushes.
+
 ### Round C: pause and queue fixes (2026-12-20)
 
 From the AppModel review. 1. **A pause sent the words heard so far** (`setPaused` → `talkReleased` → `send`): now dropped, logged as `talk/paused_dropped` with the character count only. 2. **The offline queue sent without `busy`**, so a queued reply and a live one could run at once and mix: the drain and the Send button now take `busy` like a live command, in `QueueSender.swift` (moved out of AppModel). Tests: `PauseAndQueueTests`. Phone test: PHONE_TEST.md steps 8-10.
@@ -194,6 +205,7 @@ Live help is refused for rated games, exams and betting (phrases, not bare words
 | C, Parts 1 and 2 | 2,240 | 29 | 108 |
 | C, fixes and finish | 2,296 | 29 | 109 |
 | C, pause and queue fixes | 2,291 | 29 | 109 |
+| C+, Opus 5.6 | 2,291 | 29 | 109 |
 
 `Task.sleep` is down by three: the hold's 50-ms poll, the talk button's 50-ms poll and the background's half-second poll now wait for the event. `try?` is down by three with them. Counted with `grep -c` over `ios/Sidekick`.
 
