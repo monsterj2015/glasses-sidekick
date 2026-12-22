@@ -162,7 +162,7 @@ def test_receipt_without_a_photo(deps, fake):
 
 
 def test_refusal_is_reported_not_raised(deps, fake, photo):
-    fake.answers = [ClaudeReply(model="claude-sonnet-5-5", usage=Usage(900, 0), refused=True)]
+    fake.answers = [ClaudeReply(model="claude-sonnet-5-6", usage=Usage(900, 0), refused=True)]
     reply = handle_command(deps, "log this receipt", [photo])
 
     assert reply.speech == "I couldn't do that one."

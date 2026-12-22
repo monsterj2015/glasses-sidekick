@@ -46,7 +46,7 @@ def test_a_receipt_is_reported_as_the_smart_model(deps, fake, photo):
     fake.answers = [receipt()]
     reply = handle_command(deps, "log this receipt", [photo])
     assert reply.data["route"]["step"] == "smart"
-    assert reply.data["route"]["label"] == "Sonnet 5.5"
+    assert reply.data["route"]["label"] == "Sonnet 5.6"
 
 
 def test_with_the_flag_off_an_open_question_never_reaches_the_smart_model(deps, fake):
@@ -74,7 +74,7 @@ def test_a_question_the_fast_model_passes_up_goes_to_the_smart_model(deps, fake)
     heard = []
     reply = handle_command(on, "what is this", [], on_speech=heard.append)
     assert reply.speech == "Clause four says no."
-    assert [c.model for c in fake.calls] == ["claude-haiku-5-5", "claude-sonnet-5-5"]
+    assert [c.model for c in fake.calls] == ["claude-haiku-5-5", "claude-sonnet-5-6"]
     # Nothing from the try that passed was spoken, and the real answer was spoken once.
     assert heard == ["Clause four says no."]
     route = reply.data["route"]
@@ -122,7 +122,7 @@ def test_a_passed_up_answer_is_kept_when_the_smart_models_day_is_used_up(deps, f
     on = ladder(deps, fake)
     deps.conn.execute(
         "INSERT INTO usage (ts, purpose, model, input_tokens, output_tokens, cache_write_tokens,"
-        " cache_read_tokens, cost_usd) VALUES (?, 'test', 'claude-sonnet-5-5', 0, 0, 0, 0, 0.61)",
+        " cache_read_tokens, cost_usd) VALUES (?, 'test', 'claude-sonnet-5-6', 0, 0, 0, 0, 0.61)",
         (now_iso(),),
     )
     fake.answers = [FirstTry(pass_up=True, speech="Probably a fern.", full="Likely a fern.")]

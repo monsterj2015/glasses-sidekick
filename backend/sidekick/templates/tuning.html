@@ -3,7 +3,7 @@
 {% block main %}
 <h1>Self-tuning</h1>
 {% if not on %}<div class="warn-box">Off. Add <code>SIDEKICK_SELF_TUNING=1</code> to the PC's <code>.env</code> and restart <code>sidekick serve</code>; proposals are written after 3 AM.</div>{% endif %}
-<p class="dim">Each night Opus 5.5 reads the week's routing and timing evidence and proposes up to three changes. Nothing changes until you approve. An approved change is used by the PC at once and reaches the phone the next time it fetches its settings; it can be undone while it is still the one in use.</p>
+<p class="dim">Each night {{ label(plan_model) }} reads the week's routing and timing evidence and proposes up to three changes. Nothing changes until you approve. An approved change is used by the PC at once and reaches the phone the next time it fetches its settings; it can be undone while it is still the one in use.</p>
 <table>
   <tr><th>Change</th><th>Evidence</th><th>Status</th><th></th></tr>
   {% for p in rows %}

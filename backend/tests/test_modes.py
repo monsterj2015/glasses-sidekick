@@ -435,7 +435,7 @@ def test_nightly_review_goes_through_a_batch_and_surfaces_all_three(deps, fake, 
 
     # Half price: the batch call is logged at 50% of a normal call with the same tokens.
     costs = [r[0] for r in deps.conn.execute("SELECT cost_usd FROM usage WHERE purpose = 'brain'")]
-    # The plan tier's model (Opus 5.5) at full price for the same tokens, then halved.
+    # The plan tier's model (Opus 5.6) at full price for the same tokens, then halved.
     from sidekick.claude_client import cost_of
 
     normal = cost_of(fake.usage, deps.settings.prices[deps.settings.plan_model])

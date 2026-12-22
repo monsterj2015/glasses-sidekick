@@ -258,7 +258,7 @@ def test_the_monthly_guard_still_holds_above_the_daily_cap(on, fake):
 
 def test_the_deep_step_is_its_own_rung_of_the_ladder(on):
     assert routes.step_for("claude-fable-5-2", on.settings) == "deep"
-    assert routes.step_for("claude-sonnet-5-5", on.settings) == "smart"
+    assert routes.step_for("claude-sonnet-5-6", on.settings) == "smart"
     assert routes.step_for("claude-haiku-5-5", on.settings) == "fast"
     assert routes.model_label("claude-fable-5-2") == "Fable 5.2"
 
@@ -290,11 +290,11 @@ def test_status_reports_the_switch_and_the_days_deep_spend(deps, on, fake):
 # --- the nightly review --------------------------------------------------------------------------
 
 
-def test_the_nightly_review_goes_to_the_deep_model_when_the_tier_is_on(deps, on, fake):
+def test_the_nightly_review_stays_on_the_plan_model_when_the_deep_tier_is_on(deps, on, fake):
     handle_command(deps, "remember my passport is in the top drawer", [])
     fake.batches_done = False
-    assert fake.batches[brain_job.submit(deps.conn, deps.claude)].model == "claude-opus-5-5"
-    assert fake.batches[brain_job.submit(on.conn, on.claude)].model == "claude-fable-5-2"
+    assert fake.batches[brain_job.submit(deps.conn, deps.claude)].model == "claude-opus-5-6"
+    assert fake.batches[brain_job.submit(on.conn, on.claude)].model == "claude-opus-5-6"
 
 
 # --- the stream -----------------------------------------------------------------------------------

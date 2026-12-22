@@ -48,7 +48,7 @@ def seed_extras(conn) -> None:
     day = time.strftime("%Y-%m-%d")
     for model, text in (
         (
-            "claude-opus-5-5",
+            "claude-opus-5-6",
             "Send Priya the lab report before noon; the gym sign-up closes Friday.",
         ),
         ("claude-fable-5-2", "Two things today: the lab report for Priya, then the gym form."),
@@ -160,7 +160,7 @@ def test_the_chief_page_shows_both_briefs_and_takes_a_pick(page, server):
     page.goto(server["url"] + "/chief")
     runs = page.get_by_test_id("chief-run")
     sync_api.expect(runs).to_have_count(2)
-    sync_api.expect(runs.get_by_text("Opus 5.5", exact=True)).to_be_visible()
+    sync_api.expect(runs.get_by_text("Opus 5.6", exact=True)).to_be_visible()
     sync_api.expect(runs.get_by_text("Fable 5.2", exact=True)).to_be_visible()
     shot(page, "chief-before-pick")
     runs.nth(1).get_by_role("button", name="This one was better").click()

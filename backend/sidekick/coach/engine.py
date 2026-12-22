@@ -1,6 +1,6 @@
 """The Visual Coach engine (Round C, Part 2). Off unless SIDEKICK_COACH=1.
 
-One loop for every puzzle: a photo is read by the smart model (Sonnet 5.5) into the puzzle's
+One loop for every puzzle: a photo is read by the smart model (Sonnet 5.6) into the puzzle's
 own schema; the puzzle's rules check the reading; if they fail, Fable 5.2 reads the same
 photo again with the problems listed; what changed since the last photo is worked out; an
 exact solver (no model) finds the answer; and the answer is given as a hint ladder: a nudge,

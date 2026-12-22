@@ -59,8 +59,8 @@ def test_an_answer_from_a_model_with_no_price_is_costed_at_the_dearest_rate(deps
     )
     cost = deps.claude._log(reply, "ask", None)
     top = dearest(DEFAULT_PRICES)
-    assert cost == top.input + top.output == 48.0, "the deep model, since the deep tier"
-    assert budget.month_spend(deps.conn) == 48.0
+    assert cost == top.input + top.output == 60.0, "Fable 5.1, a fallback for the deep model"
+    assert budget.month_spend(deps.conn) == 60.0
 
 
 # --- the hard stop: a ceiling on receipts --------------------------------------------------
@@ -164,7 +164,7 @@ def response(stop: str, tokens: int, searches: int):
         server_tool_use=SimpleNamespace(web_search_requests=searches),
     )
     text = SimpleNamespace(type="text", text="Found it.")
-    return SimpleNamespace(stop_reason=stop, usage=usage, content=[text], model="claude-sonnet-5-5")
+    return SimpleNamespace(stop_reason=stop, usage=usage, content=[text], model="claude-sonnet-5-6")
 
 
 def test_every_continuation_of_a_search_is_counted(monkeypatch):
@@ -188,7 +188,7 @@ def test_every_continuation_of_a_search_is_counted(monkeypatch):
     for name in ("_client", "_search_client", "_batch_client"):
         monkeypatch.setattr(backend, name, stub)
     reply = backend.complete(
-        model="claude-sonnet-5-5",
+        model="claude-sonnet-5-6",
         system="s",
         text="t",
         images=[],

@@ -31,10 +31,10 @@ def test_escalation_is_one_step_and_says_why():
 
 def test_opus_is_priced_and_has_a_tier():
     settings = Settings()
-    assert settings.model_for("plan") == "claude-opus-5-5"
-    price = DEFAULT_PRICES["claude-opus-5-5"]
+    assert settings.model_for("plan") == "claude-opus-5-6"
+    price = DEFAULT_PRICES["claude-opus-5-6"]
     assert (price.input, price.output, price.cache_read) == (4.0, 20.0, 0.20)
-    assert routes.step_for("claude-opus-5-5", settings) == routes.PLAN
+    assert routes.step_for("claude-opus-5-6", settings) == routes.PLAN
 
 
 @pytest.fixture

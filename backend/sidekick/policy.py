@@ -4,17 +4,17 @@ Every Claude call names the job it does. The policy gives the job its tier, and 
 model, with a plain reason that goes in the usage log and on the reply card:
 
 - fast (Haiku 5.5): instant answers and routing.
-- smart (Sonnet 5.5): reading photos (receipts, labels, plants, signs).
-- plan (Opus 5.5): the nightly and weekly batches and multi-step plans.
+- smart (Sonnet 5.6): reading photos (receipts, labels, plants, signs).
+- plan (Opus 5.6): the nightly and weekly batches and multi-step plans.
 - deep (Fable 5.2): "think hard", a visual solve's hard step, lecture guides.
 
 A call moves up one tier only when a check on its answer fails (a rule, the schema, or the
 model's own low confidence), once, and never when the budget is tight. Each model also has a
 daily cap inside the $15 monthly guard, so one runaway job can't spend the day on one model.
 
-Prices stay in config.py. Pricing checked 2026-12-19 on
-https://platform.claude.com/docs/en/about-claude/pricing (Opus 5.5 $4 / $20 per million
-tokens; the Batch API halves both, and lists Opus 5.5 and Fable 5.2).
+Prices stay in config.py. Pricing checked 2026-12-21 on
+https://platform.claude.com/docs/en/about-claude/pricing (Opus 5.6 $4 / $20 per million
+tokens; the Batch API halves both, and lists Opus 5.6 and Fable 5.2).
 """
 
 from __future__ import annotations

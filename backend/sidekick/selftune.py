@@ -1,6 +1,6 @@
 """Self-tuning (Round C, Part 1C). Off unless SIDEKICK_SELF_TUNING=1.
 
-Once a night an Opus 5.5 batch (the plan tier) reads the last week's evidence: the commands
+Once a night an Opus 5.6 batch (the plan tier) reads the last week's evidence: the commands
 the routing model had to decide, with the mode it chose, and counts from the phone's logs
 (fragments ignored, holds that heard nothing, the time from letting go of the button to the
 command being sent). It proposes at most three changes, each with its evidence:
@@ -278,10 +278,14 @@ def due_tonight(conn: sqlite3.Connection, hour: int = 3, now: datetime | None = 
     now = now or datetime.now().astimezone()
     if now.hour < hour:
         return False
-    found = conn.execute(
-        "SELECT 1 FROM tuning_runs WHERE day = ?", (now.date().isoformat(),)
-    ).fetchone()
-    return found is None
+    today = [
+        r["status"]
+        for r in conn.execute(
+            "SELECT status FROM tuning_runs WHERE day = ?", (now.date().isoformat(),)
+        )
+    ]
+    # A failed run gets one more try the same night; a declined one doesn't.
+    return not today or today == ["failed"]
 
 
 def submit(
@@ -296,7 +300,6 @@ def submit(
         system=SYSTEM_PROMPT,
         text=build_evidence(conn, current),
         schema=Proposals,
-        max_tokens=2000,
     )
     conn.execute(
         "INSERT INTO tuning_runs (day, batch_id, status, started_at) VALUES (?, ?, 'queued', ?)",
@@ -314,8 +317,8 @@ def collect(conn: sqlite3.Connection, claude: Claude) -> int:
             reply = claude.fetch_batch(run["batch_id"], Proposals, purpose="tuning")
         except ClaudeError as e:
             conn.execute(
-                "UPDATE tuning_runs SET status = 'failed', detail = ? WHERE id = ?",
-                (str(e), run["id"]),
+                "UPDATE tuning_runs SET status = ?, detail = ? WHERE id = ?",
+                ("declined" if e.declined else "failed", str(e), run["id"]),
             )
             continue
         if reply is None:

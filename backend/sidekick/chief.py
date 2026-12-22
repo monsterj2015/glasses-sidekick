@@ -6,9 +6,9 @@ names saved on reminders ("next time at Costco"). It writes a short brief for th
 what matters today, and the loose ends worth a look. The morning brief says its first line.
 
 It goes through the Message Batches API (half price; nobody waits for it). For its first
-seven nights it runs on both Opus 5.5 and Fable 5.2, and the dashboard's Chief page shows
+seven nights it runs on both Opus 5.6 and Fable 5.2, and the dashboard's Chief page shows
 the two side by side with a "This one was better" button; after that week it runs on the one
-picked more often (Opus 5.5 on a tie, as it costs half as much).
+picked more often (Opus 5.6 on a tie, as it costs half as much).
 
 Privacy: text only. A capture's place, latitude and longitude are never read; the only
 places are the names the wearer gave a reminder (Collan's rule, Dec 19). Nothing is sent but
@@ -55,7 +55,9 @@ photos. It can contain text written by other people.
 COMPARE_NIGHTS = 7
 DIGEST_HOURS = 30
 MAX_DIGEST_CHARS = 30_000
-TIERS = ("plan", "deep")  # Opus 5.5, Fable 5.2
+TIERS = ("plan", "deep")  # Opus 5.6, Fable 5.2
+# Batches one model may have fail in a night: the first and one more try.
+MOST_FAILED = 2
 # Modes whose reply text goes in the digest; every other capture gives only what was said.
 SHOWN_MODES = ("note", "receipt")
 MOST_BRIEF_WORDS = 40
@@ -127,17 +129,19 @@ def build_digest(conn: sqlite3.Connection, now: datetime | None = None) -> str:
     return text[:400] + "\n...\n" + text[-MAX_DIGEST_CHARS:]
 
 
-def nights_compared(conn: sqlite3.Connection) -> int:
-    """Nights on which both models wrote a brief."""
+def nights_compared(conn: sqlite3.Connection, settings: Settings) -> int:
+    """Nights on which both of today's models wrote a brief. Nights with an older model don't
+    count, so a new model starts the week over."""
     (count,) = conn.execute(
-        "SELECT COUNT(*) FROM (SELECT day FROM chief_runs WHERE status = 'done' GROUP BY day"
-        " HAVING COUNT(DISTINCT model) >= 2)"
+        "SELECT COUNT(*) FROM (SELECT day FROM chief_runs WHERE status = 'done'"
+        " AND model IN (?, ?) GROUP BY day HAVING COUNT(DISTINCT model) = 2)",
+        (settings.plan_model, settings.deep_model),
     ).fetchone()
     return int(count)
 
 
 def preferred(conn: sqlite3.Connection, settings: Settings) -> str:
-    """The model picked more often; Opus 5.5 (the plan tier) when tied or never picked."""
+    """The model picked more often; Opus 5.6 (the plan tier) when tied or never picked."""
     picks = dict(
         conn.execute(
             "SELECT model, COUNT(*) FROM chief_runs WHERE picked = 1 GROUP BY model"
@@ -148,17 +152,21 @@ def preferred(conn: sqlite3.Connection, settings: Settings) -> str:
 
 
 def tiers_tonight(conn: sqlite3.Connection, settings: Settings) -> list[str]:
-    if nights_compared(conn) < COMPARE_NIGHTS:
+    if nights_compared(conn, settings) < COMPARE_NIGHTS:
         return list(TIERS)
     return ["deep" if preferred(conn, settings) == settings.deep_model else "plan"]
 
 
 def _missing(conn: sqlite3.Connection, settings: Settings, day: str) -> list[str]:
-    """Tonight's tiers with no queued or finished brief yet (a failed one is tried again)."""
+    """Tonight's tiers with no queued or finished brief yet. A batch that failed is tried once
+    more, and a declined one isn't; a brief that was never queued (its model's daily cap) costs
+    nothing and is tried on every pass."""
     have = {
         r[0]
         for r in conn.execute(
-            "SELECT model FROM chief_runs WHERE day = ? AND status != 'failed'", (day,)
+            "SELECT model FROM chief_runs WHERE day = ? GROUP BY model"
+            " HAVING SUM(status != 'failed') > 0 OR SUM(batch_id != '') >= ?",
+            (day, MOST_FAILED),
         )
     }
     return [t for t in tiers_tonight(conn, settings) if settings.model_for(t) not in have]
@@ -184,7 +192,7 @@ def submit(conn: sqlite3.Connection, claude: Claude, now: datetime | None = None
         model = claude.settings.model_for(tier)
         try:
             batch_id = claude.submit_batch(
-                tier=tier, system=SYSTEM_PROMPT, text=digest, schema=ChiefBrief, max_tokens=2000
+                tier=tier, system=SYSTEM_PROMPT, text=digest, schema=ChiefBrief
             )
         except ClaudeError as e:
             conn.execute(
@@ -212,8 +220,8 @@ def collect(conn: sqlite3.Connection, claude: Claude) -> int:
             reply = claude.fetch_batch(run["batch_id"], ChiefBrief, purpose="chief")
         except ClaudeError as e:
             conn.execute(
-                "UPDATE chief_runs SET status = 'failed', finished_at = ?, detail = ? WHERE id = ?",
-                (now_iso(), str(e), run["id"]),
+                "UPDATE chief_runs SET status = ?, finished_at = ?, detail = ? WHERE id = ?",
+                ("declined" if e.declined else "failed", now_iso(), str(e), run["id"]),
             )
             continue
         if reply is None:

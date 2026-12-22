@@ -82,7 +82,7 @@ def test_a_plain_question_about_what_is_in_view_skips_the_routing_call(deps, fak
 
 def test_cost_uses_the_price_table():
     usage = Usage(input_tokens=1_000_000, output_tokens=100_000, cache_read_tokens=1_000_000)
-    sonnet = price_for("claude-sonnet-5-5", DEFAULT_PRICES)
+    sonnet = price_for("claude-sonnet-5-6", DEFAULT_PRICES)
     assert cost_of(usage, sonnet) == 2.00 + 1.00 + 0.10
     # A fallback answer from the previous Sonnet is priced as that model.
     assert price_for("claude-sonnet-5", DEFAULT_PRICES) is DEFAULT_PRICES["claude-sonnet-5"]
@@ -95,7 +95,7 @@ def test_every_call_is_logged_with_its_cost(deps, fake, photo):
     reply = handle_command(deps, "log this receipt", [photo])
 
     row = deps.conn.execute("SELECT * FROM usage").fetchone()
-    assert (row["purpose"], row["model"]) == ("receipt", "claude-sonnet-5-5")
+    assert (row["purpose"], row["model"]) == ("receipt", "claude-sonnet-5-6")
     assert (row["input_tokens"], row["output_tokens"]) == (2000, 500)
     expected = (2000 * 2.00 + 500 * 10.00) / 1_000_000
     assert abs(row["cost_usd"] - expected) < 1e-12

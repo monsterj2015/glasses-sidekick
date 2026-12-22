@@ -61,7 +61,7 @@ def test_the_first_week_runs_both_models_side_by_side_as_batches(deps, fake):
     assert chief.due_tonight(on.conn, on.settings, now=NIGHT)
     ids = chief.submit(on.conn, on.claude, now=NIGHT)
     models = sorted(fake.batches[i].model for i in ids)
-    assert models == ["claude-fable-5-2", "claude-opus-5-5"]
+    assert models == ["claude-fable-5-2", "claude-opus-5-6"]
     assert all(fake.batches[i].schema is chief.ChiefBrief for i in ids)
     assert not chief.due_tonight(on.conn, on.settings, now=NIGHT)
 
@@ -78,14 +78,14 @@ def test_after_a_week_only_the_picked_model_runs(deps, fake):
     on = chief_on(deps, fake)
     for night in range(chief.COMPARE_NIGHTS):
         day = f"2026-12-{10 + night:02d}"
-        for model, picked in (("claude-opus-5-5", 0), ("claude-fable-5-2", 1)):
+        for model, picked in (("claude-opus-5-6", 0), ("claude-fable-5-2", 1)):
             on.conn.execute(
                 "INSERT INTO chief_runs (day, model, batch_id, status, started_at, picked)"
                 " VALUES (?, ?, 'b', 'done', ?, ?)",
                 (day, model, now_iso(), picked),
             )
     assert chief.tiers_tonight(on.conn, on.settings) == ["deep"]
-    on.conn.execute("UPDATE chief_runs SET picked = (model = 'claude-opus-5-5')")
+    on.conn.execute("UPDATE chief_runs SET picked = (model = 'claude-opus-5-6')")
     assert chief.tiers_tonight(on.conn, on.settings) == ["plan"]
 
 
@@ -108,7 +108,7 @@ def test_the_morning_brief_says_the_chiefs_line_first(deps, fake):
     fake.answers = [brief("Opus: send Priya the report."), brief("Fable: send Priya the report.")]
     chief.collect(on.conn, on.claude)
     said = morning_brief.brief(on.conn, on.settings, NIGHT)
-    # Nothing picked yet: the preferred model (Opus 5.5) speaks.
+    # Nothing picked yet: the preferred model (Opus 5.6) speaks.
     assert "Opus: send Priya the report." in said["speech"]
     assert said["cards"][0]["lines"][0] == "Opus: send Priya the report."
     # Off: no line.
@@ -125,7 +125,7 @@ def test_the_dashboard_shows_the_two_side_by_side_and_takes_a_pick(deps, fake):
     web.post("/login", data={"token": "test-token"})
     page = web.get("/chief").text
     assert "From Opus." in page and "From Fable." in page
-    assert "Opus 5.5" in page and "Fable 5.2" in page and "This one was better" in page
+    assert "Opus 5.6" in page and "Fable 5.2" in page and "This one was better" in page
     run_id = chief.recent(on.conn)[0]["runs"][0]["id"]
     done = web.post(f"/chief/{run_id}/pick", follow_redirects=False)
     assert done.status_code == 303
@@ -153,7 +153,7 @@ def test_a_model_refused_tonight_is_recorded_and_tried_again(deps, fake):
         (now_iso(),),
     )
     ids = chief.submit(on.conn, on.claude, now=NIGHT)
-    assert [fake.batches[i].model for i in ids] == ["claude-opus-5-5"]
+    assert [fake.batches[i].model for i in ids] == ["claude-opus-5-6"]
     failed = on.conn.execute("SELECT model, detail FROM chief_runs WHERE status = 'failed'")
     row = failed.fetchone()
     assert row["model"] == "claude-fable-5-2" and "Fable" in row["detail"]

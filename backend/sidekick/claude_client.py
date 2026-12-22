@@ -9,7 +9,9 @@ and https://platform.claude.com/docs/en/build-with-claude/structured-outputs
 
 from __future__ import annotations
 
+import logging
 import sqlite3
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
@@ -21,10 +23,19 @@ from .config import Price, Settings
 from .db import now_iso
 from .images import EncodedImage
 
+log = logging.getLogger("sidekick")
+
 # Models whose declined requests Anthropic can re-run on an earlier model in the same call.
-# Haiku has no such option.
+# Haiku has no such option, and a batch never asks for it. Which model takes over depends on
+# why the request was declined, and some reasons have none.
+# https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
-FALLBACK_MODELS = ("claude-sonnet-5-5", "claude-fable-5-2")
+FALLBACK_MODELS = (
+    "claude-sonnet-5-6",
+    "claude-sonnet-5-5",
+    "claude-opus-5-6",
+    "claude-fable-5-2",
+)
 # Every model call's cost in this process, wherever its usage row went. Some evals keep their
 # rows in a throwaway database; `sidekick eval` notes the part that did not reach the real one.
 spent_in_process = 0.0
@@ -54,11 +65,13 @@ def captured(text: str) -> str:
 
 
 class ClaudeError(Exception):
-    """A Claude call failed. `speech` is safe to say out loud to the user."""
+    """A Claude call failed. `speech` is safe to say out loud to the user. `declined`: the
+    model refused, so the same request would only be refused again."""
 
-    def __init__(self, speech: str, detail: str = "") -> None:
+    def __init__(self, speech: str, detail: str = "", declined: bool = False) -> None:
         super().__init__(detail or speech)
         self.speech = speech
+        self.declined = declined
 
 
 @dataclass(frozen=True)
@@ -78,6 +91,7 @@ class ClaudeReply:
     text: str = ""
     refused: bool = False
     truncated: bool = False
+    malformed: bool = False  # billed, but the answer does not match the schema
     cost_usd: float = 0.0
     # Addresses of the pages a web search actually returned, if the call searched.
     sources: tuple[str, ...] = ()
@@ -142,6 +156,12 @@ CALL_RETRIES = 1
 SEARCH_TIMEOUT_SECONDS = 40.0
 DEEP_TIMEOUT_SECONDS = 120.0
 BATCH_DISCOUNT = 0.5
+# An answer that missed its schema is asked for once more only if a whole second try still
+# fits in this many seconds from the start, inside the phone's 45-second limit.
+RETRY_BUDGET_SECONDS = 40.0
+# Thinking is always on past the fast tier and counts toward the limit, so a tight limit cuts
+# the answer off. Only what is used is paid for.
+THINKING_MIN_TOKENS = 16_000
 
 
 def dearest(prices: dict[str, Price]) -> Price:
@@ -195,6 +215,45 @@ def _usage(u) -> Usage:
         cache_write_tokens=getattr(u, "cache_creation_input_tokens", 0) or 0,
         cache_read_tokens=getattr(u, "cache_read_input_tokens", 0) or 0,
         web_searches=getattr(tools, "web_search_requests", 0) or 0,
+    )
+
+
+def _json_format(schema: type[BaseModel]) -> dict:
+    from anthropic import transform_schema
+
+    return {"type": "json_schema", "schema": transform_schema(schema)}
+
+
+def _reply(
+    message, schema: type[BaseModel] | None, usage: Usage, sources: tuple[str, ...] = ()
+) -> ClaudeReply:
+    """A finished message as a reply, live or from a batch. The stop reason is read before the
+    answer, and the usage is always there: a refused, cut-off or malformed answer is billed too.
+    https://platform.claude.com/docs/en/models/opus-5-6/migration-guide#schema-checks"""
+    stop = message.stop_reason
+    refused = stop == "refusal"
+    truncated = stop in ("max_tokens", "model_context_window_exceeded")
+    malformed = stop == "schema_enforcement_failed"
+    parsed, text = None, ""
+    if not (refused or truncated or malformed):
+        texts = [b.text for b in message.content if b.type == "text"]
+        text = "".join(texts)
+        if schema is not None:
+            try:
+                parsed = schema.model_validate_json(texts[-1] if texts else "")
+            except ValidationError as e:
+                # Which fields, never their contents.
+                log.warning("answer missed its schema: %s", [x["loc"] for x in e.errors()])
+                malformed = True
+    return ClaudeReply(
+        model=message.model,
+        usage=usage,
+        parsed=parsed,
+        text=text,
+        refused=refused,
+        truncated=truncated,
+        malformed=malformed,
+        sources=sources,
     )
 
 
@@ -263,6 +322,10 @@ class AnthropicBackend:
             "messages": [{"role": "user", "content": content}],
             "output_config": {"effort": effort},
         }
+        if schema is not None:
+            # Not the SDK's `parse` or `output_format`: they raise on an answer that misses the
+            # schema before its stop reason and cost can be read.
+            kwargs["output_config"]["format"] = _json_format(schema)
         if web_search:
             # Runs on Anthropic's servers; the cap bounds the per-search charge.
             # https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
@@ -291,12 +354,10 @@ class AnthropicBackend:
             if schema is not None and on_text is not None and not web_search:
                 # Streaming: the same structured answer, but its text arrives piece by piece.
                 # https://platform.claude.com/docs/en/build-with-claude/streaming
-                with messages.stream(output_format=schema, **kwargs) as stream:
+                with messages.stream(**kwargs) as stream:
                     for piece in stream.text_stream:
                         on_text(piece)
                     response = stream.get_final_message()
-            elif schema is not None:
-                response = messages.parse(output_format=schema, **kwargs)
             else:
                 response = messages.create(**kwargs)
                 # A long search can stop part-way; sending the turn back makes it continue.
@@ -311,9 +372,6 @@ class AnthropicBackend:
                         {"role": "assistant", "content": response.content},
                     ]
                     response = messages.create(**kwargs)
-        except ValidationError as e:
-            # The reply was cut off or otherwise did not match the schema.
-            raise ClaudeError("That answer came back garbled. Try again?", str(e)) from e
         except anthropic.AuthenticationError as e:
             raise ClaudeError("The API key didn't work. Check the key on the PC.") from e
         except anthropic.NotFoundError as e:
@@ -330,18 +388,7 @@ class AnthropicBackend:
             raise ClaudeError("I can't get online. Is the PC's internet up?") from e
 
         usage = total([*earlier, _usage(response.usage)])
-        refused = response.stop_reason == "refusal"
-        truncated = response.stop_reason == "max_tokens"
-        ok = not refused and not truncated
-        return ClaudeReply(
-            model=response.model,
-            usage=usage,
-            parsed=getattr(response, "parsed_output", None) if ok and schema else None,
-            text="".join(b.text for b in response.content if b.type == "text") if ok else "",
-            refused=refused,
-            truncated=truncated,
-            sources=tuple(pages + _search_urls(response.content)),
-        )
+        return _reply(response, schema, usage, tuple(pages + _search_urls(response.content)))
 
     # Message Batches: https://platform.claude.com/docs/en/build-with-claude/batch-processing
     def submit_batch(self, *, model, system, text, schema, max_tokens, effort) -> str:
@@ -364,10 +411,7 @@ class AnthropicBackend:
                             "messages": [{"role": "user", "content": text}],
                             "output_config": {
                                 "effort": effort,
-                                "format": {
-                                    "type": "json_schema",
-                                    "schema": anthropic.transform_schema(schema),
-                                },
+                                "format": _json_format(schema),
                             },
                         },
                     }
@@ -384,17 +428,19 @@ class AnthropicBackend:
             if batches.retrieve(batch_id).processing_status != "ended":
                 return None
             result = next(iter(batches.results(batch_id))).result
+        except (
+            anthropic.APIConnectionError,
+            anthropic.RateLimitError,
+            anthropic.InternalServerError,
+        ) as e:
+            # The batch is still there and already paid for: look again on the next pass.
+            log.warning("batch %s not fetched yet: %s", batch_id, e)
+            return None
         except anthropic.APIError as e:
             raise ClaudeError("I couldn't fetch the nightly review.", str(e)) from e
         if result.type != "succeeded":
             raise ClaudeError("The nightly review didn't finish.", f"batch result: {result.type}")
-        message = result.message
-        text = "".join(b.text for b in message.content if b.type == "text")
-        try:
-            parsed = schema.model_validate_json(text)
-        except ValidationError as e:
-            raise ClaudeError("The nightly review came back garbled.", str(e)) from e
-        return ClaudeReply(model=message.model, usage=_usage(message.usage), parsed=parsed)
+        return _reply(result.message, schema, _usage(result.message.usage))
 
 
 class Claude:
@@ -427,25 +473,53 @@ class Claude:
         model = self.settings.model_for(tier)
         why = reason or policy.choose(purpose, tier).reason
         self._check(model)
-        extra = {"on_text": on_text} if on_text is not None else {}
+        if tier != "fast":
+            max_tokens = max(max_tokens, THINKING_MIN_TOKENS)
+        extra: dict = {}
+        streamed = False
+        if on_text is not None:
+
+            def heard(piece: str) -> None:
+                nonlocal streamed
+                streamed = True
+                on_text(piece)
+
+            extra["on_text"] = heard
         if max_searches is not None:
             extra["max_searches"] = max_searches
         if tier == "deep":
             extra["long"] = True
-        reply = self.backend.complete(
-            model=model,
-            system=guarded(system),
-            text=text,
-            images=images or [],
-            schema=schema,
-            max_tokens=max_tokens,
-            effort=effort,
-            web_search=web_search,
-            **extra,
-        )
-        cost = self._log(reply, purpose, capture_id, reason=why)
+        one_try = SEARCH_TIMEOUT_SECONDS if web_search else CALL_TIMEOUT_SECONDS
+        if tier == "deep":
+            one_try = DEEP_TIMEOUT_SECONDS
+        started = time.monotonic()
+        cost = 0.0
+        for attempt in (1, 2):
+            reply = self.backend.complete(
+                model=model,
+                system=guarded(system),
+                text=text,
+                images=images or [],
+                schema=schema,
+                max_tokens=max_tokens,
+                effort=effort,
+                web_search=web_search,
+                **extra,
+            )
+            cost += self._log(reply, purpose, capture_id, reason=why)
+            if not reply.malformed:
+                break
+            log.warning("%s: %s missed its schema (try %d)", purpose, reply.model, attempt)
+            # Text already passed on may have been spoken, so a second answer would be said on
+            # top of it. The budget is checked again too: the failed try was paid for.
+            late = time.monotonic() - started + one_try > RETRY_BUDGET_SECONDS
+            if attempt == 2 or streamed or late:
+                raise ClaudeError("That answer came back garbled. Try again?", "schema not matched")
+            self._check(model)
         if reply.refused:
-            raise ClaudeError("I couldn't do that one.", "Claude declined the request")
+            raise ClaudeError(
+                "I couldn't do that one.", "Claude declined the request", declined=True
+            )
         if reply.truncated or (schema is not None and reply.parsed is None):
             raise ClaudeError("My answer got cut off. Try again?", "max_tokens reached")
         return ClaudeReply(
@@ -465,7 +539,7 @@ class Claude:
         system: str,
         text: str,
         schema: type[BaseModel],
-        max_tokens: int = 8000,
+        max_tokens: int = THINKING_MIN_TOKENS,
         effort: str = "medium",
     ) -> str:
         model = self.settings.model_for(tier)
@@ -482,13 +556,20 @@ class Claude:
     def fetch_batch(
         self, batch_id: str, schema: type[BaseModel], purpose: str
     ) -> ClaudeReply | None:
-        """A finished batch's answer with its cost logged at the batch rate, or None."""
+        """A finished batch's answer with its cost logged at the batch rate, or None. Raises
+        ClaudeError, with the cost logged, if it finished without a usable answer."""
         reply = self.backend.fetch_batch(batch_id, schema)
         if reply is None:
             return None
         tier = "deep" if reply.model.startswith("claude-fable") else "plan"
         why = policy.choose(purpose, tier).reason
         cost = self._log(reply, purpose, None, discount=BATCH_DISCOUNT, reason=why)
+        if reply.refused:
+            raise ClaudeError("The nightly batch was declined.", declined=True)
+        if reply.truncated:
+            raise ClaudeError("The nightly batch got cut off.", "max_tokens reached")
+        if reply.malformed:
+            raise ClaudeError("The nightly batch came back garbled.", "schema not matched")
         return ClaudeReply(
             model=reply.model, usage=reply.usage, parsed=reply.parsed, cost_usd=cost, reason=why
         )

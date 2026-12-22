@@ -481,7 +481,7 @@ def create_dashboard(deps: Deps) -> APIRouter:
     def chief_page(request: Request):
         with deps.lock:
             nights = chief.recent(conn)
-            compared = chief.nights_compared(conn)
+            compared = chief.nights_compared(conn, deps.settings)
             best = chief.preferred(conn, deps.settings)
         return page(
             request,
@@ -492,6 +492,8 @@ def create_dashboard(deps: Deps) -> APIRouter:
             preferred=model_label(best),
             on=deps.settings.chief,
             label=model_label,
+            plan_model=deps.settings.plan_model,
+            deep_model=deps.settings.deep_model,
         )
 
     @router.post("/chief/{run_id}/pick", dependencies=auth)
@@ -511,6 +513,8 @@ def create_dashboard(deps: Deps) -> APIRouter:
             "tuning.html",
             rows=rows,
             on=deps.settings.self_tuning,
+            label=model_label,
+            plan_model=deps.settings.plan_model,
             rules=deps.route_rules,
             fixes=deps.heard_fixes,
             tuning=deps.tuning.as_json(),
@@ -553,7 +557,14 @@ def create_dashboard(deps: Deps) -> APIRouter:
                 "SELECT kind, updated_at FROM coach_sessions ORDER BY updated_at DESC LIMIT 5"
             ).fetchall()
         return page(
-            request, "coach.html", diagrams=shown, sessions=sessions, on=deps.settings.coach
+            request,
+            "coach.html",
+            diagrams=shown,
+            sessions=sessions,
+            on=deps.settings.coach,
+            label=model_label,
+            smart_model=deps.settings.smart_model,
+            deep_model=deps.settings.deep_model,
         )
 
     @router.get("/coach/diagram/{name}", dependencies=auth)

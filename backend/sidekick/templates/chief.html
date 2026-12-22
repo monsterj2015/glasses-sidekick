@@ -4,7 +4,7 @@
 <h1>Chief of staff</h1>
 {% if not on %}<div class="warn-box">Off. Add <code>SIDEKICK_CHIEF=1</code> to the PC's <code>.env</code> and restart <code>sidekick serve</code>; the first brief is written after 3 AM.</div>{% endif %}
 <p class="dim" data-testid="chief-status">
-{% if compared < compare_nights %}Comparing Opus 5.5 and Fable 5.2: night {{ compared }} of {{ compare_nights }}. Pick the better brief each morning.
+{% if compared < compare_nights %}Comparing {{ label(plan_model) }} and {{ label(deep_model) }}: night {{ compared }} of {{ compare_nights }}. Pick the better brief each morning.
 {% else %}The comparison week is over: {{ preferred }} writes the brief (picked more often).{% endif %}
 </p>
 {% for night in nights %}
@@ -20,6 +20,7 @@
     {% if run.brief.watch %}<div class="dim">Worth a look</div><ul>{% for w in run.brief.watch %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
     {% if run.picked %}<p><span class="tag">Picked</span></p>
     {% elif night.runs | length > 1 %}<form method="post" action="/chief/{{ run.id }}/pick"><button>This one was better</button></form>{% endif %}
+    {% elif run.status in ("failed", "declined") %}<p class="dim">No brief from this one.</p>
     {% else %}<p class="dim">Not back yet; batches usually finish within the hour.</p>{% endif %}
   </section>
   {% endfor %}

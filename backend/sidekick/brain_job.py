@@ -172,11 +172,9 @@ def store_findings(conn: sqlite3.Connection, findings: BrainFindings) -> int:
 
 def submit(conn: sqlite3.Connection, claude: Claude) -> str:
     """Queue tonight's review. Returns the batch ID. Nightly batches are the plan tier's job
-    (Opus 5.5, the model policy); with the deep tier on, the review goes to the deep model: at
-    the batch's half price, and it is the one call a day where careful reading pays."""
-    tier = "deep" if claude.settings.deep else "plan"
+    (Opus 5.6, the model policy), whether or not the deep tier is on."""
     batch_id = claude.submit_batch(
-        tier=tier, system=SYSTEM_PROMPT, text=captured(build_digest(conn)), schema=BrainFindings
+        tier="plan", system=SYSTEM_PROMPT, text=captured(build_digest(conn)), schema=BrainFindings
     )
     conn.execute(
         "INSERT INTO brain_runs (started_at, batch_id, status) VALUES (?, ?, 'queued')",
@@ -198,8 +196,8 @@ def collect(conn: sqlite3.Connection, claude: Claude) -> int | None:
         reply = claude.fetch_batch(run["batch_id"], BrainFindings, purpose="brain")
     except ClaudeError as e:
         conn.execute(
-            "UPDATE brain_runs SET status = 'failed', finished_at = ?, detail = ? WHERE id = ?",
-            (now_iso(), str(e), run["id"]),
+            "UPDATE brain_runs SET status = ?, finished_at = ?, detail = ? WHERE id = ?",
+            ("declined" if e.declined else "failed", now_iso(), str(e), run["id"]),
         )
         conn.commit()
         return 0
@@ -231,12 +229,14 @@ def review_now(conn: sqlite3.Connection, claude: Claude) -> int:
 
 
 def due_tonight(conn: sqlite3.Connection, hour: int = 3) -> bool:
-    """True once it is past `hour` local time and no review has been started today."""
+    """True once it is past `hour` local time and no review has been started today, or the only
+    one failed: one more try, and none after a refusal."""
     now = datetime.now().astimezone()
     if now.hour < hour:
         return False
-    last = conn.execute("SELECT MAX(started_at) FROM brain_runs").fetchone()[0]
-    return last is None or local(last).date() < now.date()
+    last = conn.execute("SELECT started_at, status FROM brain_runs ORDER BY id DESC LIMIT 2")
+    today = [r["status"] for r in last if local(r["started_at"]).date() == now.date()]
+    return not today or today == ["failed"]
 
 
 def heads_up(conn: sqlite3.Connection, stories: bool = False) -> str | None:

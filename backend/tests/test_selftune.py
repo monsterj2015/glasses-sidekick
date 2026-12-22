@@ -75,7 +75,7 @@ def test_a_phrase_is_plain_words_never_a_pattern(tmp_path):
 def test_the_nightly_batch_runs_on_opus_and_stores_checked_proposals(deps, fake):
     tuned = on(deps, fake)
     batch_id = selftune.submit(tuned.conn, tuned.claude, tuned.tuning)
-    assert fake.batches[batch_id].model == "claude-opus-5-5"
+    assert fake.batches[batch_id].model == "claude-opus-5-6"
     fake.answers = [proposals(GOOD_TUNING, BAD_RULE)]
     assert selftune.collect(tuned.conn, tuned.claude) == 1
     statuses = sorted(r["status"] for r in selftune.listing(tuned.conn))
