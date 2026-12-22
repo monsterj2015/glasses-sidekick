@@ -84,7 +84,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
         fake = FakeBackend(
             responder=demo_responder,
             titles=("Comparing the monthly payments",),
-            title_seconds=8.0,
+            title_seconds=15.0,
         )
         deps = build_deps(settings, fake)
         speaker = FakeVoice()

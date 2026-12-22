@@ -12,7 +12,7 @@
 10. The queue and a question don't mix: do step 9 again, and as soon as the note's reply starts, say "Sidekick, what's the capital of Austria". You hear the note's reply and then either the answer or "Hang on, I'm still on the last one", never two replies mixed together.
 11. New build (Opus 5.6 round; restart `sidekick serve` first). With the deep tier on, say "Sidekick, think hard about whether to buy or lease my next truck". After "Thinking hard, this takes a bit", a short line under the lens and on the card says what it's working on, and may change. It's never read out, and it's gone when the answer starts.
 12. Look at that answer's card in Recent, and at Brain: the answer and its cost are there, and none of the lines you saw while it was thinking.
-13. Status > What left my phone: the last lines say Anthropic keeps what think hard, plans and the nightly review need for 30 days. They read clearly and nothing is cut off.
+13. Turn on Settings > Brain 2.0 > What left my phone, then find that card on Status: the last lines say Anthropic keeps what think hard, plans and the nightly review need for 30 days. They read clearly and nothing is cut off.
 14. Log a receipt and ask one quick question, as you usually do. Both feel as fast as before, and the receipt's card says Sonnet 5.6.
 
 ## Later: the coach steps (skipped Dec 20, no cube on hand; not passed)

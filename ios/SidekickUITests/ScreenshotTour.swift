@@ -58,11 +58,17 @@ final class ScreenshotTour: XCTestCase {
       XCTFail("No reply to photograph. On screen: \(onScreen())")
     }
     app.terminate()
-    await launch(source: "testImage", command: "think hard about whether I should refinance")
-    send()
+    await launch(
+      source: "testImage", command: "think hard about whether I should refinance", env: ["SIDEKICK_BRAIN": "whatLeft"])
+    // Not `send()`: its look for the "Allow" question outlasted the title. The launch above answered it.
+    let button = element("send_button")
+    XCTAssertTrue(button.waitForExistence(timeout: 15), "The main screen should show the Send button")
+    button.tap()
     if element("thinking_title").waitForExistence(timeout: 60) { keep("03 Home thinking hard, what about") }
     let deep = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "thinking it through"))
     if deep.firstMatch.waitForExistence(timeout: 90) { keep("03 Home reply, thought hard") }
+    // The card is off by default, so the Status pages of the other tours don't have it.
+    if scrolledTo("left_kept", tab: "Status").exists { keep("03 Status, what left my phone") }
     app.terminate()
     await launch(env: ["SIDEKICK_PIN_STATE": "listening"])
     if element("send_button").waitForExistence(timeout: 15) { keep("04 Home listening") }

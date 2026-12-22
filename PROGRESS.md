@@ -112,7 +112,7 @@ Older rounds: [docs/history](docs/history). Decisions: [docs/DECISIONS.md](docs/
 - **Think hard, side by side** on the dashboard's /compare: two of six pairs answered, names hidden until a pick.
 - **Think hard shows what it's working on**, on the card and under the lens. The first title came about 2 s in on real questions that took 16 to 29 s. New line in the reply stream, with its fixture.
 - **"What left my phone"** says Anthropic keeps some requests for 30 days; the think-hard setting no longer says the nightly review uses the deep model.
-- Backend tests: 974 passed, 1 skipped; dashboard browser tests 5 passed. The iOS side has not been compiled yet (its build waits on Part 0's run).
+- Backend tests: 974 passed, 1 skipped; dashboard browser tests 5 passed. iOS run 50986635136: 474 tests passed, none on a second try. Main is 8d55661.
 - **Cost:** real models $0.90 of the $1.00 limit. Runner minutes since Dec 19: 1,421 before this round's pushes.
 
 ### Round C: pause and queue fixes (2026-12-20)
